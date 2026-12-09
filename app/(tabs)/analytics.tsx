@@ -30,6 +30,11 @@ import UserChips from '@/components/admin/UserChips';
 import CoachTable from '@/components/admin/CoachTable';
 import CookbookPanel from '@/components/admin/CookbookPanel';
 import ReflectionsPanel from '@/components/admin/ReflectionsPanel';
+import ClientTrainingPanel from '@/components/training/admin/ClientTrainingPanel';
+import TrainingLibraryPanel from '@/components/training/admin/TrainingLibraryPanel';
+import TrainingLibraryCard from '@/components/training/admin/TrainingLibraryCard';
+import type { TrainingDayMarker } from '@/components/admin/CoachTable';
+import type { TrainingRange, WeekTrainingMarker } from '@/types/training';
 import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
 import type { AnalyticsSummary, UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, MealCoachingAnalysis, MealPhoto, WeekReflectionMarker, AccessPass } from '@/types';
 
@@ -39,7 +44,7 @@ const ANALYTICS_CACHE_TTL = 5 * 60 * 1000;
 const getTodayDate = (): string => appToday();
 
 export default function AnalyticsScreen() {
-  const { signOut } = useAuth();
+  const { signOut, user: viewer } = useAuth();
 
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [userMetrics, setUserMetrics] = useState<UserMetric[]>([]);
@@ -93,6 +98,14 @@ export default function AnalyticsScreen() {
   const [weekReflections, setWeekReflections] = useState<WeekReflectionMarker[]>([]);
   const [reflectionsUser, setReflectionsUser] = useState<{ id: string; email: string; focusDate?: string } | null>(null);
 
+  // Training: day words for the viewed week, each open row's workouts, and
+  // the two full-screen panels (the library, one client's training)
+  const [weekTraining, setWeekTraining] = useState<WeekTrainingMarker[]>([]);
+  const [trainingData, setTrainingData] = useState<Map<string, TrainingRange>>(new Map());
+  const [trainingUser, setTrainingUser] = useState<{ id: string; email: string } | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryKey, setLibraryKey] = useState(0);
+
   useEffect(() => {
     checkAdminAndLoadAnalytics();
   }, [weekStart]);
@@ -140,6 +153,7 @@ export default function AnalyticsScreen() {
           users: UserMetric[];
           coach: CoachAnalyticsRow[];
           weekReflections?: WeekReflectionMarker[];
+          weekTraining?: WeekTrainingMarker[];
         }>(CACHE_KEYS.analytics);
 
         if (cachedData) {
@@ -148,6 +162,7 @@ export default function AnalyticsScreen() {
           setUserMetrics(cachedData.users);
           setCoachAnalytics(cachedData.coach);
           setWeekReflections(cachedData.weekReflections ?? []);
+          setWeekTraining(cachedData.weekTraining ?? []);
           setLoading(false);
 
           // Initialize selected users from cache
@@ -182,6 +197,13 @@ export default function AnalyticsScreen() {
 
       const weekStartStr = format(weekStart, 'yyyy-MM-dd');
       const rawCoachData = await db.analytics.getCoachAnalytics(weekStartStr);
+
+      // Training words for the viewed week, fetched alongside the practice
+      // markers; like them, a failure never takes down the dashboard
+      const weekTrainingPromise = db.training.weekMarkers(weekStartStr).catch((err) => {
+        console.error('[Analytics] Error loading week training:', err);
+        return [] as WeekTrainingMarker[];
+      });
 
       // Morning-practice markers for the viewed week; never let a failure
       // here take down the whole dashboard
@@ -242,6 +264,8 @@ export default function AnalyticsScreen() {
 
 
 
+      const weekTrainingData = await weekTrainingPromise;
+
       // Update cache with 5-minute TTL
       setCached(
         CACHE_KEYS.analytics,
@@ -250,6 +274,7 @@ export default function AnalyticsScreen() {
           users: usersData,
           coach: coachData,
           weekReflections: weekReflectionData,
+          weekTraining: weekTrainingData,
         },
         ANALYTICS_CACHE_TTL
       );
@@ -259,6 +284,7 @@ export default function AnalyticsScreen() {
       setUserMetrics(usersData);
       setCoachAnalytics(coachData);
       setWeekReflections(weekReflectionData);
+      setWeekTraining(weekTrainingData);
 
       // Initialize selected users if not already set
       if (coachData.length > 0 && selectedUsers.size === 0) {
@@ -569,6 +595,7 @@ export default function AnalyticsScreen() {
     // Clear expanded rows cache when changing weeks
     setExpandedRowsData(new Map());
     setMealPhotosData(new Map());
+    setTrainingData(new Map());
     setWeekStart(newWeekStart);
   };
 
@@ -576,6 +603,7 @@ export default function AnalyticsScreen() {
     // Clear expanded rows cache when changing weeks
     setExpandedRowsData(new Map());
     setMealPhotosData(new Map());
+    setTrainingData(new Map());
     setWeekStart(getWeekStart(getTodayDate()));
   };
 
@@ -613,13 +641,19 @@ export default function AnalyticsScreen() {
 
       // Use admin function to fetch entries for any user. Photos load
       // alongside; a photo hiccup never blocks the food log.
-      const [userEntries, userPhotos] = await Promise.all([
+      const [userEntries, userPhotos, userTraining] = await Promise.all([
         db.analytics.getUserFoodEntries(userId, startDate, endDate),
         db.analytics.getUserMealPhotos(userId, startDate, endDate).catch((err) => {
           console.error('[Analytics] Error loading meal photos:', err);
           return [];
         }),
+        // Training sits under the food; a hiccup here never blocks the food log
+        db.training.getRange(userId, startDate, endDate).catch((err) => {
+          console.error('[Analytics] Error loading training:', err);
+          return null;
+        }),
       ]);
+      if (userTraining) setTrainingData(prev => new Map(prev).set(userId, userTraining));
       setMealPhotosData(prev =>
         new Map(prev).set(userId, Object.fromEntries(userPhotos.map(photo => [photo.meal_group_id, photo])))
       );
@@ -815,6 +849,36 @@ export default function AnalyticsScreen() {
       if (missed >= 2) flaggedUsers.add(user.user_id);
     }
   }
+
+  // Training words for a day cell: trained (any set ticked), missed (a
+  // past workout never started), planned (today or later); cardio when ticked
+  const trainingMarkerFor = (userId: string, dateStr: string): TrainingDayMarker | null => {
+    const row = weekTraining.find(r => r.client_id === userId && r.day === dateStr);
+    if (!row) return null;
+    const word: TrainingDayMarker['word'] =
+      row.done > 0 || row.logged > 0 ? 'trained'
+        : row.sessions > 0 ? (dateStr < getTodayDate() ? 'missed' : 'planned')
+        : null;
+    if (!word && row.cardio_minutes <= 0) return null;
+    return { word, cardio: row.cardio_minutes > 0 };
+  };
+
+  // After a training change: fresh day words, and fresh training in open rows
+  const refreshTraining = async () => {
+    const startDate = format(weekStart, 'yyyy-MM-dd');
+    const endDate = format(addDays(weekStart, 6), 'yyyy-MM-dd');
+    try {
+      setWeekTraining(await db.training.weekMarkers(startDate));
+    } catch (err) {
+      console.error('[Analytics] Error refreshing week training:', err);
+    }
+    for (const userId of expandedRows) {
+      db.training
+        .getRange(userId, startDate, endDate)
+        .then((range) => setTrainingData(prev => new Map(prev).set(userId, range)))
+        .catch((err) => console.error('[Analytics] Error refreshing training:', err));
+    }
+  };
 
   // Morning-practice marker for a logged day cell. Only clients with the
   // practice switched on get markers; days not yet over get none.
@@ -1073,8 +1137,16 @@ export default function AnalyticsScreen() {
                 setReflectionsUser({ id: userId, email, focusDate: dateStr })
               }
               onOpenReflections={(userId, email) => setReflectionsUser({ id: userId, email })}
+              getTrainingMarker={trainingMarkerFor}
+              trainingData={trainingData}
+              onOpenTraining={(userId, email) => setTrainingUser({ id: userId, email })}
             />
           )}
+        </div>
+
+        {/* Training library: exercises, workouts and programs for every client */}
+        <div className="mt-4">
+          <TrainingLibraryCard onOpen={() => setLibraryOpen(true)} refreshKey={libraryKey} />
         </div>
 
         {/* Coach view: a slim client table for macros + practice management */}
@@ -1135,6 +1207,31 @@ export default function AnalyticsScreen() {
           fullName={userMetrics.find(u => u.user_id === reflectionsUser.id)?.full_name ?? null}
           focusDate={reflectionsUser.focusDate ?? null}
           onClose={() => setReflectionsUser(null)}
+        />
+      )}
+
+      {trainingUser && (
+        <ClientTrainingPanel
+          userId={trainingUser.id}
+          email={trainingUser.email}
+          fullName={userMetrics.find(u => u.user_id === trainingUser.id)?.full_name ?? null}
+          onClose={() => setTrainingUser(null)}
+          onChanged={refreshTraining}
+        />
+      )}
+
+      {libraryOpen && role && viewer && (
+        <TrainingLibraryPanel
+          role={role}
+          viewerId={viewer.id}
+          clients={coachAnalytics
+            .map(u => ({ id: u.user_id, name: u.full_name ?? u.email }))
+            .sort((a, b) => a.name.localeCompare(b.name))}
+          onClose={() => {
+            setLibraryOpen(false);
+            setLibraryKey(k => k + 1);
+          }}
+          onAssigned={refreshTraining}
         />
       )}
 

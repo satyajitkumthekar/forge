@@ -438,6 +438,17 @@ export function lastTimeFor(history: { sets: HistorySet[] } | null | undefined, 
   return history.sets.find((s) => s.set_index === setIndex) ?? history.sets[history.sets.length - 1];
 }
 
+/** Whether a logged set beat last time's (the same set number, else the last set done) */
+export function beatLastTime(
+  kind: ExerciseKind,
+  set: { set_index: number; reps: number | null; weight_kg: number | null; seconds: number | null },
+  last: { sets: HistorySet[] } | null | undefined
+): boolean {
+  const before = lastTimeFor(last, set.set_index);
+  if (!before) return false;
+  return compareScore(setScore(kind, set), setScore(kind, before)) > 0;
+}
+
 export type SetEntry = { reps: number | null; weight_kg: number | null; seconds: number | null };
 
 /**

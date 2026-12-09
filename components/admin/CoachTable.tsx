@@ -13,6 +13,16 @@ import SegmentedControl from '@/components/admin/SegmentedControl';
 import DayTimeline from '@/components/admin/DayTimeline';
 import CoachingAnalysisTable from '@/components/admin/CoachingAnalysisTable';
 import { getCaloriesColor, getProteinColor, getDeficitDisplay } from '@/components/admin/helpers';
+import TrainingDayBlock from '@/components/training/admin/TrainingDayBlock';
+import type { TrainingRange } from '@/types/training';
+import { cardioTargetOn } from '@/utils/training';
+import { appToday } from '@/utils/date';
+
+/** Training words under a day: trained, missed or planned, and cardio when ticked */
+export interface TrainingDayMarker {
+  word: 'trained' | 'missed' | 'planned' | null;
+  cardio: boolean;
+}
 
 interface CoachTableProps {
   users: CoachAnalyticsRow[];
@@ -44,6 +54,12 @@ interface CoachTableProps {
   onViewReflection?: (userId: string, email: string, dateStr: string) => void;
   /** Opens the reflections panel for a client (week view) */
   onOpenReflections?: (userId: string, email: string) => void;
+  /** Training words for a day cell, shown even on days with no food */
+  getTrainingMarker?: (userId: string, dateStr: string) => TrainingDayMarker | null;
+  /** Each open row's training for the viewed week */
+  trainingData?: Map<string, TrainingRange>;
+  /** Opens one client's training page */
+  onOpenTraining?: (userId: string, email: string) => void;
 }
 
 const headerCellClass =
@@ -68,7 +84,11 @@ export default function CoachTable({
   getReflectionMarker,
   onViewReflection,
   onOpenReflections,
+  getTrainingMarker,
+  trainingData,
+  onOpenTraining,
 }: CoachTableProps) {
+  const today = appToday();
   return (
     <div className="overflow-x-auto">
       <table className="w-full">
@@ -148,6 +168,7 @@ export default function CoachTable({
                     const proColor = getProteinColor(Number(pro), user.target_protein);
                     const dateStr = format(addDays(weekStart, idx), 'yyyy-MM-dd');
                     const marker = cal === 0 ? null : getReflectionMarker?.(user.user_id, dateStr) ?? null;
+                    const training = getTrainingMarker?.(user.user_id, dateStr) ?? null;
 
                     return (
                       <td key={idx} className="px-2 py-4">
@@ -176,6 +197,25 @@ export default function CoachTable({
                             ) : marker === 'missed' ? (
                               <div className="text-center text-[10px] text-ink-faint">no reflection</div>
                             ) : null}
+                          </div>
+                        )}
+                        {/* Training words: shown even on a day with no food */}
+                        {training && (
+                          <div className="mt-1 text-center text-[10px] leading-tight space-y-0.5">
+                            {training.word && (
+                              <div
+                                className={
+                                  training.word === 'trained'
+                                    ? 'font-semibold text-accent-700'
+                                    : training.word === 'missed'
+                                      ? 'font-medium text-warn'
+                                      : 'text-ink-faint'
+                                }
+                              >
+                                {training.word}
+                              </div>
+                            )}
+                            {training.cardio && <div className="font-medium text-accent-700">cardio</div>}
                           </div>
                         )}
                       </td>
@@ -218,6 +258,17 @@ export default function CoachTable({
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
                                   </svg>
                                   Reflections
+                                </button>
+                              )}
+                              {onOpenTraining && (
+                                <button
+                                  onClick={() => onOpenTraining(user.user_id, user.email)}
+                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-medium rounded-ctrl border border-line bg-paper-inset text-ink hover:bg-paper-deep active:scale-[0.97] transition duration-150 ease-spring"
+                                >
+                                  <svg className="w-3.5 h-3.5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11" />
+                                  </svg>
+                                  Training
                                 </button>
                               )}
                             </div>
@@ -274,6 +325,18 @@ export default function CoachTable({
                                       timezone={getTimezone?.(user.user_id)}
                                       photos={mealPhotosData?.get(user.user_id)}
                                       clientVisibility={getMacroVisibility?.(user.user_id)}
+                                      footer={(() => {
+                                        const range = trainingData?.get(user.user_id);
+                                        if (!range) return null;
+                                        return (
+                                          <TrainingDayBlock
+                                            sessions={range.sessions.filter((s) => s.session_date === dateStr)}
+                                            cardioLogged={range.cardio.find((c) => c.log_date === dateStr)?.minutes ?? null}
+                                            cardioTarget={cardioTargetOn(range.programs, dateStr)}
+                                            today={today}
+                                          />
+                                        );
+                                      })()}
                                     />
                                   );
                                 })}

@@ -36,6 +36,8 @@ interface DayTimelineProps {
   photos?: Record<string, MealPhoto>;
   /** The client's number switches; only carbs and fat matter here */
   clientVisibility?: MacroVisibility;
+  /** Shown under the food (the day's training) */
+  footer?: React.ReactNode;
 }
 
 export default function DayTimeline({
@@ -49,6 +51,7 @@ export default function DayTimeline({
   timezone,
   photos,
   clientVisibility,
+  footer,
 }: DayTimelineProps) {
   const [viewing, setViewing] = useState<{ photo: MealPhoto; number: number } | null>(null);
   // Calculate totals for this day
@@ -171,6 +174,8 @@ export default function DayTimeline({
           );
         })}
       </div>
+
+      {footer}
 
       <MealPhotoViewer
         photo={viewing?.photo ?? null}

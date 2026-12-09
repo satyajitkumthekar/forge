@@ -247,3 +247,13 @@ test('errors: server wording passes through, everything else gets plain words', 
   assert.equal(trainingErrorMessage({ code: '23505', message: 'duplicate key' }), 'That name is already taken in the library.');
   assert.equal(trainingErrorMessage({ code: 'XX000', message: 'internal' }, 'Could not save.'), 'Could not save.');
 });
+
+test('a set beats last time when it is heavier, or the same weight for more reps', async () => {
+  const { beatLastTime } = await import('../utils/training.ts');
+  const last = { sets: [{ set_index: 0, reps: 10, weight_kg: 57.5, seconds: null }, { set_index: 1, reps: 9, weight_kg: 57.5, seconds: null }] };
+  assert.equal(beatLastTime('weight_reps', { set_index: 0, reps: 10, weight_kg: 60, seconds: null }, last), true);
+  assert.equal(beatLastTime('weight_reps', { set_index: 1, reps: 10, weight_kg: 57.5, seconds: null }, last), true);
+  assert.equal(beatLastTime('weight_reps', { set_index: 1, reps: 9, weight_kg: 57.5, seconds: null }, last), false);
+  assert.equal(beatLastTime('weight_reps', { set_index: 0, reps: 12, weight_kg: 55, seconds: null }, last), false);
+  assert.equal(beatLastTime('weight_reps', { set_index: 0, reps: 12, weight_kg: 55, seconds: null }, null), false);
+});

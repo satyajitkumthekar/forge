@@ -60,7 +60,10 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
 
   const rows = useMemo(() => {
     if (!data) return [];
-    const list = effective === 'program' ? data.exercises.filter((e) => programIds.has(e.exercise_id)) : data.exercises;
+    // Only lifts with numbers: a program's exercises not done yet have no line to draw
+    const list = (effective === 'program' ? data.exercises.filter((e) => programIds.has(e.exercise_id)) : data.exercises).filter(
+      (e) => e.sessions.length > 0
+    );
     return [...list].sort((a, b) => ((a.last_date ?? '') < (b.last_date ?? '') ? 1 : -1));
   }, [data, effective, programIds]);
 
@@ -112,7 +115,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
       {rows.length === 0 ? (
         <div className="text-center py-12">
           <p className="text-sm font-medium text-ink">
-            {data.exercises.length === 0 ? 'No lifts logged yet' : 'Nothing logged in this program yet'}
+            {effective === 'all' || !data.exercises.some((e) => e.sessions.length > 0) ? 'No lifts logged yet' : 'Nothing logged in this program yet'}
           </p>
           <p className="text-xs text-ink-muted mt-1 max-w-xs mx-auto">
             {who === 'client'
