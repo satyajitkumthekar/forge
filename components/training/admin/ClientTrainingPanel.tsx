@@ -60,7 +60,9 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
 
   const [tab, setTab] = useState<Tab>('calendar');
   const [weekStart, setWeekStart] = useState(() => weekStartOf(today));
-  const [range, setRange] = useState<TrainingRange | null>(null);
+  // The last load and the week it was for: programs don't depend on the week,
+  // but the calendar only shows days from the week it loaded
+  const [loaded, setLoaded] = useState<{ week: string; data: TrainingRange } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
   const [ending, setEnding] = useState<{ program: ClientProgram; removes: number } | null>(null);
@@ -79,7 +81,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
       setError(null);
       try {
         const data = await db.training.getRange(userId, start, addDays(start, 6));
-        if (request === latest.current) setRange(data);
+        if (request === latest.current) setLoaded({ week: start, data });
       } catch (err) {
         if (request === latest.current) setError(trainingErrorMessage(err, "Couldn't load this client's training."));
       }
@@ -97,6 +99,8 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
     onChanged?.();
   };
 
+  const range = loaded?.data ?? null;
+  const weekRange = loaded && loaded.week === weekStart ? loaded.data : null;
   const programs = range?.programs ?? [];
   const current = programOn(programs, today);
   const upcoming = programs.filter((p) => isLiveProgram(p) && p.start_date > today).sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
@@ -164,8 +168,8 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
   };
 
   const marked = useMemo(
-    () => new Set((range?.sessions ?? []).filter((s) => s.status !== 'removed').map((s) => s.session_date)),
-    [range]
+    () => new Set((weekRange?.sessions ?? []).filter((s) => s.status !== 'removed').map((s) => s.session_date)),
+    [weekRange]
   );
 
   return (
@@ -228,11 +232,17 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
                 <ProgramCard
                   label="Current program"
                   program={current}
-                  detail={`${weekOfLabel(current, today)} · ${dayShort(current.start_date)} to ${dayShort(current.end_date, true)}`}
+                  detail={
+                    current.end_date === today
+                      ? `${weekOfLabel(current, today)} · ends today`
+                      : `${weekOfLabel(current, today)} · ${dayShort(current.start_date)} to ${dayShort(current.end_date, true)}`
+                  }
                   action={
-                    <Button size="sm" variant="secondary" onClick={() => askEnd(current)} disabled={busy}>
-                      End program
-                    </Button>
+                    current.end_date === today ? null : (
+                      <Button size="sm" variant="secondary" onClick={() => askEnd(current)} disabled={busy}>
+                        End program
+                      </Button>
+                    )
                   }
                 />
               )}
@@ -291,18 +301,20 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
               currentLabel="This week"
               allowFuture
             />
-            {!range ? (
-              <div className="space-y-2">
-                {Array.from({ length: 7 }, (_, i) => (
-                  <Skeleton key={i} className="h-12 w-full rounded-ctrl" />
-                ))}
-              </div>
+            {!weekRange ? (
+              error ? null : (
+                <div className="space-y-2">
+                  {Array.from({ length: 7 }, (_, i) => (
+                    <Skeleton key={i} className="h-12 w-full rounded-ctrl" />
+                  ))}
+                </div>
+              )
             ) : (
               <div className="bg-paper-raised rounded-card border border-line shadow-card divide-y divide-line overflow-hidden animate-fade-in">
                 {weekDates(weekStart).map((day, i) => {
-                  const sessions = range.sessions.filter((s) => s.session_date === day);
-                  const cardioTarget = cardioTargetOn(range.programs, day);
-                  const cardioLogged = range.cardio.find((c) => c.log_date === day)?.minutes ?? null;
+                  const sessions = weekRange.sessions.filter((s) => s.session_date === day);
+                  const cardioTarget = cardioTargetOn(weekRange.programs, day);
+                  const cardioLogged = weekRange.cardio.find((c) => c.log_date === day)?.minutes ?? null;
                   const isToday = day === today;
                   return (
                     <div key={day} className={`flex gap-3 px-3 py-3 ${isToday ? 'bg-paper-inset/60' : ''}`}>
@@ -326,7 +338,9 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
                               <StatePill state={state} label={removed ? (session.removed_by_client ? 'Removed by client' : 'Removed') : undefined} />
                               {session.sets.length > 0 && (
                                 <span className="text-xs text-ink-muted tabular-nums">
-                                  {session.sets.length} of {totalSets(session.blocks)} sets
+                                  {session.sets.length > totalSets(session.blocks)
+                                    ? plural(session.sets.length, 'set')
+                                    : `${session.sets.length} of ${totalSets(session.blocks)} sets`}
                                 </span>
                               )}
                             </button>
@@ -334,7 +348,9 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
                         })}
                         {(cardioTarget != null || cardioLogged != null) && (
                           <div className={`text-xs tabular-nums ${cardioLogged != null ? 'text-accent-700 font-medium' : 'text-ink-muted'}`}>
-                            {cardioLogged != null ? `Cardio ${cardioLogged} min ✓` : `Cardio ${cardioTarget} min planned`}
+                            {cardioLogged != null
+                              ? `Cardio ${cardioLogged} min ✓`
+                              : `Cardio ${cardioTarget} min ${day < today ? 'not ticked' : 'planned'}`}
                           </div>
                         )}
                         {sessions.length === 0 && cardioTarget == null && cardioLogged == null && <div className="text-sm text-ink-faint pt-1.5">Rest</div>}
@@ -485,7 +501,7 @@ function ProgramCard({ label, program, detail, action }: { label: string; progra
         {cardio ? ` · ${cardio}` : ''}
       </div>
       {program.notes && <p className="text-xs text-ink-soft mt-1.5 whitespace-pre-line break-words">{program.notes}</p>}
-      <div className="mt-3 flex justify-end">{action}</div>
+      {action && <div className="mt-3 flex justify-end">{action}</div>}
     </Card>
   );
 }
@@ -579,7 +595,14 @@ function AddWorkoutSheet({
   };
 
   return (
-    <Sheet open={!!date} size="lg" title={date ? `Add a workout on ${dayShort(date)}` : ''} subtitle={`A one-off for ${clientName}, outside the program`} onClose={onClose}>
+    <Sheet
+      open={!!date}
+      size="lg"
+      title={date ? `Add a workout on ${dayShort(date)}` : ''}
+      subtitle={`Adds one saved workout to ${clientName}'s calendar`}
+      onClose={onClose}
+      busy={!!busy}
+    >
       {error && (
         <p className="text-xs text-danger mb-2" role="alert">
           {error}

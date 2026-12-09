@@ -126,6 +126,7 @@ export default function AssignSheet({ open, today, client, clients = [], program
       title={chosenClient ? `Assign a program to ${chosenClient.name}` : 'Assign a program'}
       subtitle="Workouts go straight onto their calendar"
       onClose={onClose}
+      busy={busy}
       footer={
         <>
           <Button variant="secondary" className="flex-1" onClick={onClose} disabled={busy}>

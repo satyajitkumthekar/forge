@@ -433,7 +433,7 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
             <Button variant="secondary" className="flex-1" onClick={close} disabled={busy}>
               Cancel
             </Button>
-            <Button className="flex-1" onClick={save} disabled={busy || !canEdit}>
+            <Button className="flex-1" onClick={save} disabled={busy || (!canEdit && !asCopy)}>
               {busy ? 'Saving…' : asCopy ? 'Save as my copy' : target.kind === 'session' ? 'Save changes' : target.workout ? 'Save workout' : 'Add to library'}
             </Button>
           </div>
@@ -446,7 +446,15 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
         onClose={() => setPickerOpen(false)}
         onPick={(picked) => {
           setPickerOpen(false);
-          edit(() => setBlocks((prev) => [...prev, ...picked.map(fromExercise)].slice(0, LIMITS.blocksMax)));
+          const room = LIMITS.blocksMax - blocks.length;
+          if (picked.length > room) {
+            toast.info(
+              room > 0
+                ? `A workout holds up to ${LIMITS.blocksMax} exercises, so only the first ${plural(room, 'exercise')} went in.`
+                : `A workout holds up to ${LIMITS.blocksMax} exercises. Remove one to add another.`
+            );
+          }
+          if (room > 0) edit(() => setBlocks((prev) => [...prev, ...picked.map(fromExercise)].slice(0, LIMITS.blocksMax)));
         }}
         onCreate={(typed) => {
           setPickerOpen(false);
@@ -464,8 +472,12 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
           setCreating(null);
           setExercises((prev) => (prev ? [...prev, created].sort((a, b) => a.name.localeCompare(b.name)) : prev));
           onExerciseCreated?.(created);
-          edit(() => setBlocks((prev) => [...prev, fromExercise(created)].slice(0, LIMITS.blocksMax)));
-          toast.success(`${created.name} added to the library`);
+          if (blocks.length < LIMITS.blocksMax) {
+            edit(() => setBlocks((prev) => [...prev, fromExercise(created)].slice(0, LIMITS.blocksMax)));
+            toast.success(`${created.name} added to the library`);
+          } else {
+            toast.info(`${created.name} is in the library. This workout already has ${LIMITS.blocksMax} exercises, so remove one to add it.`);
+          }
         }}
       />
 
@@ -484,7 +496,7 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
             />
             <ScopeOption
               title={`All upcoming ${target.session.name}`}
-              detail="Every planned copy in this program from today on. Workouts already started or done stay as they were."
+              detail="Every planned copy in this program from today on, including any you changed one at a time. Workouts already started or done stay as they were."
               onPress={() => saveSession(scopeFor, 'upcoming')}
             />
           </div>
@@ -494,7 +506,7 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
       <ConfirmDialog
         open={confirm === 'archive'}
         title={`Retire ${source?.name ?? 'this workout'}?`}
-        message="It leaves the library and can't be added to new programs. Clients already on it keep their copy."
+        message="It leaves the library and the pickers. Programs that use it need a different workout before they can be assigned again. Clients already on it keep their copy."
         confirmLabel="Retire"
         destructive
         onConfirm={archive}

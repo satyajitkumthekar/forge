@@ -15,7 +15,7 @@ import ExerciseFormSheet from '@/components/training/admin/ExerciseFormSheet';
 import AssignSheet, { type ClientOption } from '@/components/training/admin/AssignSheet';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
-import { appToday } from '@/utils/date';
+import { appToday, formatYMD } from '@/utils/date';
 import type { BodyPart, Exercise, Program, Workout } from '@/types/training';
 import { BODY_PARTS, cardioSummary, dayShort, KIND_LABELS, plural, programSummary, trainingErrorMessage } from '@/utils/training';
 
@@ -62,8 +62,10 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
 
   const mine = (createdBy: string | null) => role === 'admin' || createdBy === viewerId;
 
+  // A list that never loaded stays unloaded: the builders keep their own full
+  // copy, and replacing it with one item would hide everything else
   const upsert = <T extends { id: string; name: string }>(list: T[] | null, item: T) =>
-    [...(list ?? []).filter((x) => x.id !== item.id), item].sort((a, b) => a.name.localeCompare(b.name));
+    list ? [...list.filter((x) => x.id !== item.id), item].sort((a, b) => a.name.localeCompare(b.name)) : list;
 
   const filteredExercises = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -160,7 +162,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                   {!mine(program.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
                 </button>
                 <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
-                  <span className="text-[11px] text-ink-faint">Updated {dayShort(program.updated_at.slice(0, 10))}</span>
+                  <span className="text-[11px] text-ink-faint">Updated {dayShort(formatYMD(new Date(program.updated_at)))}</span>
                   <Button size="sm" variant="secondary" onClick={() => setAssignFor(program)} disabled={clients.length === 0}>
                     Assign to a client
                   </Button>

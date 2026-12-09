@@ -70,6 +70,7 @@ export default function CardioSheet({ open, date, target, logged, onClose, onSav
       title="Cardio"
       subtitle={`${dayLong(date)}${target ? ` · target ${target} min` : ''}`}
       onClose={onClose}
+      busy={busy}
       footer={
         <>
           {logged != null ? (

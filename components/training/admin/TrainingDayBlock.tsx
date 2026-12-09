@@ -12,13 +12,15 @@ import type { TrainingSession } from '@/types/training';
 import { plural, sessionState } from '@/utils/training';
 
 interface TrainingDayBlockProps {
+  /** The day this column shows */
+  date: string;
   sessions: TrainingSession[];
   cardioLogged: number | null;
   cardioTarget: number | null;
   today: string;
 }
 
-export default function TrainingDayBlock({ sessions, cardioLogged, cardioTarget, today }: TrainingDayBlockProps) {
+export default function TrainingDayBlock({ date, sessions, cardioLogged, cardioTarget, today }: TrainingDayBlockProps) {
   if (sessions.length === 0 && cardioLogged == null && cardioTarget == null) return null;
   return (
     <div className="mt-3 pt-2 border-t border-line/70 animate-fade-in">
@@ -44,7 +46,7 @@ export default function TrainingDayBlock({ sessions, cardioLogged, cardioTarget,
         })}
         {(cardioLogged != null || cardioTarget != null) && (
           <div className={`text-[11px] tabular-nums ${cardioLogged != null ? 'text-accent-700 font-semibold' : 'text-ink-faint'}`}>
-            {cardioLogged != null ? `Cardio ${cardioLogged} min` : `Cardio ${cardioTarget} min not ticked`}
+            {cardioLogged != null ? `Cardio ${cardioLogged} min` : `Cardio ${cardioTarget} min ${date < today ? 'not ticked' : 'planned'}`}
           </div>
         )}
       </div>

@@ -51,6 +51,7 @@ export default function MoveSheet({ session, today, marked, onClose, onMoved }: 
       title={`Move ${session.name}`}
       subtitle={`Now on ${dayShort(session.session_date)}`}
       onClose={onClose}
+      busy={busy}
       footer={
         <>
           <Button variant="secondary" className="flex-1" onClick={onClose} disabled={busy}>

@@ -24,6 +24,12 @@ export interface TrainingDayMarker {
   cardio: boolean;
 }
 
+/** One open row's training: the week it was loaded for, and null if it didn't load */
+export interface RowTraining {
+  week: string;
+  range: TrainingRange | null;
+}
+
 interface CoachTableProps {
   users: CoachAnalyticsRow[];
   weekStart: Date;
@@ -56,10 +62,12 @@ interface CoachTableProps {
   onOpenReflections?: (userId: string, email: string) => void;
   /** Training words for a day cell, shown even on days with no food */
   getTrainingMarker?: (userId: string, dateStr: string) => TrainingDayMarker | null;
-  /** Each open row's training for the viewed week */
-  trainingData?: Map<string, TrainingRange>;
+  /** Each open row's training, tagged with the week it was loaded for */
+  trainingData?: Map<string, RowTraining>;
   /** Opens one client's training page */
   onOpenTraining?: (userId: string, email: string) => void;
+  /** Loads an open row's training again after a failure */
+  onRetryTraining?: (userId: string) => void;
 }
 
 const headerCellClass =
@@ -87,8 +95,15 @@ export default function CoachTable({
   getTrainingMarker,
   trainingData,
   onOpenTraining,
+  onRetryTraining,
 }: CoachTableProps) {
   const today = appToday();
+  const weekKey = format(weekStart, 'yyyy-MM-dd');
+  /** An open row's training for the week on screen (an older week's load never shows) */
+  const rowTraining = (userId: string): RowTraining | null => {
+    const entry = trainingData?.get(userId);
+    return entry && entry.week === weekKey ? entry : null;
+  };
   return (
     <div className="overflow-x-auto">
       <table className="w-full">
@@ -271,6 +286,19 @@ export default function CoachTable({
                                   Training
                                 </button>
                               )}
+                              {rowTraining(user.user_id)?.range === null && (
+                                <span className="inline-flex items-center gap-2 text-xs text-danger" role="alert">
+                                  Training didn't load.
+                                  {onRetryTraining && (
+                                    <button
+                                      onClick={() => onRetryTraining(user.user_id)}
+                                      className="font-medium underline underline-offset-2 hover:text-ink"
+                                    >
+                                      Try again
+                                    </button>
+                                  )}
+                                </span>
+                              )}
                             </div>
                             <SegmentedControl
                               options={[
@@ -326,10 +354,11 @@ export default function CoachTable({
                                       photos={mealPhotosData?.get(user.user_id)}
                                       clientVisibility={getMacroVisibility?.(user.user_id)}
                                       footer={(() => {
-                                        const range = trainingData?.get(user.user_id);
+                                        const range = rowTraining(user.user_id)?.range;
                                         if (!range) return null;
                                         return (
                                           <TrainingDayBlock
+                                            date={dateStr}
                                             sessions={range.sessions.filter((s) => s.session_date === dateStr)}
                                             cardioLogged={range.cardio.find((c) => c.log_date === dateStr)?.minutes ?? null}
                                             cardioTarget={cardioTargetOn(range.programs, dateStr)}

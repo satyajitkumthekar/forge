@@ -51,6 +51,7 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
     setError(null);
     setNameError(null);
     setBusy(false);
+    setConfirmArchive(false);
   }, [open, exercise, initialName]);
 
   const save = async () => {
@@ -102,6 +103,7 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
       <Sheet
         open={open}
         size="lg"
+        busy={busy}
         title={title}
         subtitle={
           exercise
@@ -211,7 +213,7 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
       </Sheet>
 
       <ConfirmDialog
-        open={confirmArchive}
+        open={open && confirmArchive}
         title={`Retire ${exercise?.name ?? 'this exercise'}?`}
         message="It leaves the library and the pickers. Workouts that use it and everything already logged keep it."
         confirmLabel="Retire"

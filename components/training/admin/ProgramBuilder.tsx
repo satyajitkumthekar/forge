@@ -80,6 +80,8 @@ export default function ProgramBuilder({
   const [cardioMinutes, setCardioMinutes] = useState(String(program?.content.cardio?.minutes ?? 30));
   const [cardioDays, setCardioDays] = useState<number[]>(program?.content.cardio?.days ?? []);
   const [workouts, setWorkouts] = useState<Workout[] | null>(givenWorkouts);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [newWorkoutFor, setNewWorkoutFor] = useState<{ phase: number; day: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,11 +94,16 @@ export default function ProgramBuilder({
 
   useEffect(() => {
     if (workouts) return;
+    let live = true;
+    setLoadError(null);
     db.training
       .listWorkouts()
-      .then(setWorkouts)
-      .catch((err) => setError(trainingErrorMessage(err, "Couldn't load your saved workouts.")));
-  }, [workouts]);
+      .then((list) => live && setWorkouts(list))
+      .catch((err) => live && setLoadError(trainingErrorMessage(err, "Couldn't load your saved workouts.")));
+    return () => {
+      live = false;
+    };
+  }, [workouts, reloadKey]);
 
   const edit = (fn: () => void) => {
     fn();
@@ -277,6 +284,15 @@ export default function ProgramBuilder({
             placeholder="Shown on their Today screen, e.g. Add 2.5 kg when you hit the top of the rep range on every set."
           />
 
+          {loadError && !workouts && (
+            <div className="rounded-card border border-danger/20 bg-danger-soft px-4 py-3 flex items-center justify-between gap-3" role="alert">
+              <span className="text-sm text-danger">{loadError}</span>
+              <Button size="sm" variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+                Try again
+              </Button>
+            </div>
+          )}
+
           {phases.map((phase, p) => (
             <PhaseCard
               key={p}
@@ -284,7 +300,8 @@ export default function ProgramBuilder({
               index={p}
               multi={phases.length > 1}
               workouts={sortedWorkouts}
-              loading={!workouts}
+              loading={!workouts && !loadError}
+              failed={!workouts && !!loadError}
               onRename={(v) => patchPhase(p, { name: v })}
               onWeeks={(v) => patchPhase(p, { weeks: v })}
               onToggle={(d) => toggleDay(p, d)}
@@ -403,6 +420,8 @@ interface PhaseCardProps {
   multi: boolean;
   workouts: Workout[];
   loading: boolean;
+  /** The saved workouts didn't load (the builder shows Try again) */
+  failed: boolean;
   onRename: (v: string) => void;
   onWeeks: (v: string) => void;
   onToggle: (day: number) => void;
@@ -410,7 +429,7 @@ interface PhaseCardProps {
   onRemove: () => void;
 }
 
-function PhaseCard({ phase, index, multi, workouts, loading, onRename, onWeeks, onToggle, onWorkout, onRemove }: PhaseCardProps) {
+function PhaseCard({ phase, index, multi, workouts, loading, failed, onRename, onWeeks, onToggle, onWorkout, onRemove }: PhaseCardProps) {
   const known = new Set(workouts.map((w) => w.id));
   return (
     <Card className="p-4 space-y-4 animate-entry-in">
@@ -448,11 +467,11 @@ function PhaseCard({ phase, index, multi, workouts, loading, onRename, onWeeks, 
                     id={`phase-${index}-day-${d}`}
                     value={phase.workout[d] ?? ''}
                     onChange={(e) => onWorkout(d, e.target.value)}
-                    disabled={loading}
+                    disabled={loading || failed}
                     aria-label={`Workout on ${WEEKDAY_LONG[d]}`}
                   >
-                    <option value="">{loading ? 'Loading workouts…' : 'Choose a workout'}</option>
-                    {phase.workout[d] && !known.has(phase.workout[d]!) && !loading && (
+                    <option value="">{loading ? 'Loading workouts…' : failed ? "Couldn't load workouts" : 'Choose a workout'}</option>
+                    {phase.workout[d] && !known.has(phase.workout[d]!) && !loading && !failed && (
                       <option value={phase.workout[d]!}>Retired workout, pick another</option>
                     )}
                     {workouts.map((w) => (

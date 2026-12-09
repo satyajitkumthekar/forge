@@ -33,8 +33,8 @@ import ReflectionsPanel from '@/components/admin/ReflectionsPanel';
 import ClientTrainingPanel from '@/components/training/admin/ClientTrainingPanel';
 import TrainingLibraryPanel from '@/components/training/admin/TrainingLibraryPanel';
 import TrainingLibraryCard from '@/components/training/admin/TrainingLibraryCard';
-import type { TrainingDayMarker } from '@/components/admin/CoachTable';
-import type { TrainingRange, WeekTrainingMarker } from '@/types/training';
+import type { RowTraining, TrainingDayMarker } from '@/components/admin/CoachTable';
+import type { WeekTrainingMarker } from '@/types/training';
 import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
 import type { AnalyticsSummary, UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, MealCoachingAnalysis, MealPhoto, WeekReflectionMarker, AccessPass } from '@/types';
 
@@ -101,7 +101,7 @@ export default function AnalyticsScreen() {
   // Training: day words for the viewed week, each open row's workouts, and
   // the two full-screen panels (the library, one client's training)
   const [weekTraining, setWeekTraining] = useState<WeekTrainingMarker[]>([]);
-  const [trainingData, setTrainingData] = useState<Map<string, TrainingRange>>(new Map());
+  const [trainingData, setTrainingData] = useState<Map<string, RowTraining>>(new Map());
   const [trainingUser, setTrainingUser] = useState<{ id: string; email: string } | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryKey, setLibraryKey] = useState(0);
@@ -653,7 +653,8 @@ export default function AnalyticsScreen() {
           return null;
         }),
       ]);
-      if (userTraining) setTrainingData(prev => new Map(prev).set(userId, userTraining));
+      // Tagged with its week, so a load that lands after a week change never shows
+      setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range: userTraining }));
       setMealPhotosData(prev =>
         new Map(prev).set(userId, Object.fromEntries(userPhotos.map(photo => [photo.meal_group_id, photo])))
       );
@@ -872,13 +873,21 @@ export default function AnalyticsScreen() {
     } catch (err) {
       console.error('[Analytics] Error refreshing week training:', err);
     }
-    for (const userId of expandedRows) {
-      db.training
-        .getRange(userId, startDate, endDate)
-        .then((range) => setTrainingData(prev => new Map(prev).set(userId, range)))
-        .catch((err) => console.error('[Analytics] Error refreshing training:', err));
-    }
+    for (const userId of expandedRows) loadRowTraining(userId, startDate, endDate);
   };
+
+  // One open row's training for a week; a failure shows in the row with Try again
+  const loadRowTraining = (userId: string, startDate: string, endDate: string) =>
+    db.training
+      .getRange(userId, startDate, endDate)
+      .then((range) => setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range })))
+      .catch((err) => {
+        console.error('[Analytics] Error loading training:', err);
+        setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range: null }));
+      });
+
+  const retryTraining = (userId: string) =>
+    loadRowTraining(userId, format(weekStart, 'yyyy-MM-dd'), format(addDays(weekStart, 6), 'yyyy-MM-dd'));
 
   // Morning-practice marker for a logged day cell. Only clients with the
   // practice switched on get markers; days not yet over get none.
@@ -1140,6 +1149,7 @@ export default function AnalyticsScreen() {
               getTrainingMarker={trainingMarkerFor}
               trainingData={trainingData}
               onOpenTraining={(userId, email) => setTrainingUser({ id: userId, email })}
+              onRetryTraining={retryTraining}
             />
           )}
         </div>
