@@ -1,0 +1,249 @@
+/**
+ * Tests for the training helpers: the schedule (it must match the server's
+ * training__schedule), the wording of targets and tempo, what a tick saves,
+ * workout states, new bests and the builder checks.
+ *
+ *   node --test tests/*.test.mjs
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addDays,
+  assignmentPreview,
+  blockSummary,
+  cardioTargetOn,
+  dayLong,
+  dayShort,
+  daysBetween,
+  formatSet,
+  isoWeekday,
+  lastTimeFor,
+  newBests,
+  parseDecimal,
+  parseWhole,
+  programOn,
+  programProblem,
+  programSummary,
+  progressPoints,
+  relativeDay,
+  resolveSetEntry,
+  scheduleProgram,
+  sessionState,
+  targetText,
+  tempoCode,
+  tempoWords,
+  trainingErrorMessage,
+  unloggedSetCount,
+  weekOfLabel,
+  weekRangeLabel,
+  weekStartOf,
+  workoutProblem,
+} from '../utils/training.ts';
+
+const A = 'aaaaaaaa-0000-0000-0000-000000000001';
+const B = 'bbbbbbbb-0000-0000-0000-000000000002';
+
+test('dates: weekdays, week starts and day counts never shift with the time zone', () => {
+  assert.equal(isoWeekday('2026-12-09'), 3); // Wednesday
+  assert.equal(isoWeekday('2026-12-13'), 7); // Sunday
+  assert.equal(weekStartOf('2026-12-13'), '2026-12-07');
+  assert.equal(weekStartOf('2026-12-07'), '2026-12-07');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2027-03-01', -1), '2027-02-28');
+  assert.equal(daysBetween('2026-12-10', '2027-02-03'), 55);
+  assert.equal(dayLong('2026-12-09'), 'Wednesday 9 December');
+  assert.equal(dayShort('2026-12-12'), 'Sat 12 Dec');
+  assert.equal(dayShort('2026-12-10', true), 'Thu 10 Dec 2026');
+  assert.equal(weekRangeLabel('2026-12-07'), '7 – 13 Dec');
+  assert.equal(weekRangeLabel('2026-12-28'), '28 Dec – 3 Jan');
+  assert.equal(relativeDay('2026-12-10', '2026-12-09'), 'Tomorrow');
+  assert.equal(relativeDay('2026-12-12', '2026-12-09'), 'Saturday');
+  assert.equal(relativeDay('2026-12-20', '2026-12-09'), 'Sun 20 Dec');
+});
+
+test("the owner's example: Tue/Wed/Sat/Sun for 8 weeks from Thu 10 Dec is 32 workouts, Sat 12 Dec to Wed 3 Feb", () => {
+  const content = { phases: [{ weeks: 8, days: [null, A, B, null, null, A, B] }] };
+  const days = scheduleProgram(content, '2026-12-10');
+  assert.equal(days.length, 32);
+  assert.deepEqual(days.slice(0, 4).map((d) => d.date), ['2026-12-12', '2026-12-13', '2026-12-15', '2026-12-16']);
+  assert.ok(days.slice(0, 4).every((d) => d.week === 1));
+  assert.equal(days[4].week, 2);
+  assert.equal(days.at(-1).date, '2027-02-03');
+  assert.equal(days.at(-1).week, 8);
+  assert.deepEqual(assignmentPreview(content, '2026-12-10'), {
+    count: 32, first: '2026-12-12', last: '2027-02-03', end: '2027-02-03', weeks: 8,
+  });
+  assert.equal(programSummary(content), '8 weeks · 4 days a week · 32 workouts');
+});
+
+test('phases run back to back and keep counting weeks from the start date (matches the server)', () => {
+  const content = {
+    phases: [
+      { weeks: 1, days: [A, null, null, null, null, null, null] },
+      { weeks: 2, days: [null, null, null, null, B, null, null] },
+    ],
+  };
+  const days = scheduleProgram(content, '2026-12-10');
+  assert.deepEqual(days.map((d) => [d.date, d.week, d.phase]), [
+    ['2026-12-14', 1, 0],
+    ['2026-12-18', 2, 1],
+    ['2026-12-25', 3, 1],
+  ]);
+  assert.equal(programSummary(content), '3 weeks · 2 phases · 3 workouts');
+});
+
+test('the program running on a day, its week, and cardio days', () => {
+  const programs = [
+    { id: 'old', start_date: '2026-11-02', end_date: '2026-11-29', content: { phases: [{ weeks: 4, days: [A, null, null, null, null, null, null] }] } },
+    { id: 'now', start_date: '2026-11-30', end_date: '2027-01-24', content: { phases: [{ weeks: 8, days: [null, A, B, null, null, A, B] }], cardio: { minutes: 30, days: [1, 4] } } },
+    { id: 'cancelled', start_date: '2026-12-20', end_date: '2026-12-08', content: { phases: [{ weeks: 4, days: [A, null, null, null, null, null, null] }] } },
+  ];
+  assert.equal(programOn(programs, '2026-12-09').id, 'now');
+  assert.equal(programOn(programs, '2026-11-15').id, 'old');
+  assert.equal(programOn(programs, '2026-12-21').id, 'now');
+  assert.equal(weekOfLabel(programs[1], '2026-12-09'), 'Week 2 of 8');
+  assert.equal(cardioTargetOn(programs, '2026-12-10'), 30); // Thursday
+  assert.equal(cardioTargetOn(programs, '2026-12-09'), null); // Wednesday
+  assert.equal(cardioTargetOn(programs, '2027-02-01'), null); // after the program
+});
+
+test('numbers: a comma works like a dot, junk is refused', () => {
+  assert.equal(parseDecimal('62.5'), 62.5);
+  assert.equal(parseDecimal('62,5'), 62.5);
+  assert.equal(parseDecimal(' 60 '), 60);
+  assert.equal(parseDecimal('1.25'), 1.25);
+  assert.equal(parseDecimal('.5'), 0.5);
+  assert.equal(parseDecimal('62.555'), 62.56);
+  assert.equal(parseDecimal(''), null);
+  assert.equal(parseDecimal('abc'), null);
+  assert.equal(parseDecimal('-5'), null);
+  assert.equal(parseDecimal('6.2.5'), null);
+  assert.equal(parseWhole('10'), 10);
+  assert.equal(parseWhole('10.5'), null);
+  assert.equal(parseWhole('-1'), null);
+});
+
+test('targets and sets in words', () => {
+  assert.equal(targetText('weight_reps', { reps_min: 8, reps_max: 10, weight_kg: 60 }), '8-10 reps @ 60 kg');
+  assert.equal(targetText('weight_reps', { reps_min: 8, reps_max: 8 }), '8 reps');
+  assert.equal(targetText('weight_reps', { weight_kg: 57.5 }), '57.5 kg');
+  assert.equal(targetText('reps', { reps_min: 6, reps_max: 8 }), '6-8 reps');
+  assert.equal(targetText('time', { seconds: 45 }), '45s');
+  assert.equal(targetText('time', { seconds: 90 }), '1:30');
+  const same = { reps_min: 8, reps_max: 10, weight_kg: 60 };
+  assert.equal(blockSummary({ kind: 'weight_reps', sets: [same, same, same] }), '3 sets × 8-10 reps @ 60 kg');
+  assert.equal(
+    blockSummary({ kind: 'weight_reps', sets: [{ reps_min: 12, weight_kg: 50 }, { reps_min: 10, weight_kg: 55 }, { reps_min: 8, weight_kg: 60 }] }),
+    '3 sets: 12 @ 50, 10 @ 55, 8 @ 60 kg'
+  );
+  assert.equal(blockSummary({ kind: 'time', sets: [{ seconds: 45 }] }), '1 set × 45s');
+  assert.equal(formatSet('weight_reps', { reps: 8, weight_kg: 62.5, seconds: null }), '62.5 × 8');
+  assert.equal(formatSet('weight_reps', { reps: 12, weight_kg: null, seconds: null }), '12 reps');
+  assert.equal(formatSet('reps', { reps: 7, weight_kg: null, seconds: null }), '7 reps');
+  assert.equal(formatSet('time', { reps: null, weight_kg: null, seconds: 40 }), '40s');
+});
+
+test("tempo reads in the owner's order: up, pause at the top, down, pause at the bottom", () => {
+  assert.equal(tempoCode({ up: 1, top: 0, down: 3, bottom: 1 }), '1·0·3·1');
+  assert.equal(tempoWords({ up: 1, top: 0, down: 3, bottom: 1 }), '1s up, no pause at the top, 3s down, 1s pause at the bottom');
+  assert.equal(tempoWords({ up: 'X', top: 2, down: 2, bottom: 0 }), 'Explosive up, 2s pause at the top, 2s down, no pause at the bottom');
+});
+
+test('a tick: blank boxes take a single-number target, a range needs the real reps typed', () => {
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 10, reps_max: 10, weight_kg: 60 }, { reps: '', kg: '', seconds: '' }),
+    { ok: true, set: { reps: 10, weight_kg: 60, seconds: null } });
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 8, reps_max: 10, weight_kg: 60 }, { reps: '', kg: '', seconds: '' }),
+    { ok: false, error: 'Type the reps you did.' });
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 8, reps_max: 10, weight_kg: 60 }, { reps: '9', kg: '62,5', seconds: '' }),
+    { ok: true, set: { reps: 9, weight_kg: 62.5, seconds: null } });
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 8 }, { reps: '', kg: '', seconds: '' }),
+    { ok: true, set: { reps: 8, weight_kg: null, seconds: null } });
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 8 }, { reps: '8', kg: 'heavy', seconds: '' }),
+    { ok: false, error: 'Weight should be a number, like 62.5.' });
+  assert.deepEqual(resolveSetEntry('reps', { reps_min: 6, reps_max: 8 }, { reps: '7', kg: '20', seconds: '' }),
+    { ok: true, set: { reps: 7, weight_kg: null, seconds: null } });
+  assert.deepEqual(resolveSetEntry('time', { seconds: 45 }, { reps: '', kg: '', seconds: '' }),
+    { ok: true, set: { reps: null, weight_kg: null, seconds: 45 } });
+  assert.deepEqual(resolveSetEntry('time', {}, { reps: '', kg: '', seconds: '' }),
+    { ok: false, error: 'Type the seconds you held.' });
+  assert.deepEqual(resolveSetEntry('weight_reps', undefined, { reps: '5', kg: '', seconds: '' }),
+    { ok: true, set: { reps: 5, weight_kg: null, seconds: null } });
+});
+
+test('workout states for the calendar', () => {
+  const base = { sets: [], status: 'planned' };
+  assert.equal(sessionState({ ...base, session_date: '2026-12-09' }, '2026-12-09'), 'today');
+  assert.equal(sessionState({ ...base, session_date: '2026-12-08' }, '2026-12-09'), 'missed');
+  assert.equal(sessionState({ ...base, session_date: '2026-12-12' }, '2026-12-09'), 'planned');
+  assert.equal(sessionState({ ...base, status: 'removed', session_date: '2026-12-08' }, '2026-12-09'), 'removed');
+  assert.equal(sessionState({ ...base, status: 'done', session_date: '2026-12-08' }, '2026-12-09'), 'done');
+  assert.equal(sessionState({ sets: [{}], status: 'planned', session_date: '2026-12-08' }, '2026-12-09'), 'in_progress');
+});
+
+const benchBlock = { key: 'b1', exercise_id: A, name: 'Bench press', kind: 'weight_reps', sets: [{ reps_min: 8 }, { reps_min: 8 }, { reps_min: 8 }] };
+const plankBlock = { key: 'p1', exercise_id: B, name: 'Plank', kind: 'time', sets: [{ seconds: 45 }] };
+
+test('new bests beat the best set before this workout; a first time is not a "best"', () => {
+  const session = {
+    blocks: [benchBlock, plankBlock],
+    sets: [
+      { block_key: 'b1', set_index: 0, exercise_id: A, reps: 10, weight_kg: 60, seconds: null },
+      { block_key: 'b1', set_index: 1, exercise_id: A, reps: 8, weight_kg: 62.5, seconds: null },
+      { block_key: 'p1', set_index: 0, exercise_id: B, reps: null, weight_kg: null, seconds: 50 },
+    ],
+    history: {
+      [A]: { last: null, best: { date: '2026-12-01', reps: 10, weight_kg: 60, seconds: null } },
+      [B]: { last: null, best: null },
+    },
+  };
+  const bests = newBests(session);
+  assert.equal(bests.length, 1);
+  assert.equal(bests[0].name, 'Bench press');
+  assert.equal(formatSet(bests[0].kind, bests[0].set), '62.5 × 8');
+  assert.equal(unloggedSetCount(session), 1); // bench set 3
+});
+
+test('last time: the same set number, else the last set done', () => {
+  const history = { sets: [{ set_index: 0, reps: 10, weight_kg: 57.5, seconds: null }, { set_index: 1, reps: 9, weight_kg: 57.5, seconds: null }] };
+  assert.equal(lastTimeFor(history, 1).reps, 9);
+  assert.equal(lastTimeFor(history, 2).reps, 9);
+  assert.equal(lastTimeFor(null, 0), null);
+});
+
+test('progress points use the top set of each workout', () => {
+  const points = progressPoints({
+    exercise_id: A, name: 'Bench press', kind: 'weight_reps', body_part: 'Chest', last_date: '2026-12-08',
+    sessions: [
+      { session_id: '1', date: '2026-12-01', workout: 'Upper A', sets: [{ set_index: 0, reps: 10, weight_kg: 57.5, seconds: null }, { set_index: 1, reps: 8, weight_kg: 57.5, seconds: null }] },
+      { session_id: '2', date: '2026-12-08', workout: 'Upper A', sets: [{ set_index: 0, reps: 10, weight_kg: 60, seconds: null }] },
+    ],
+  });
+  assert.deepEqual(points, [
+    { date: '2026-12-01', value: 57.5, label: '57.5 × 10' },
+    { date: '2026-12-08', value: 60, label: '60 × 10' },
+  ]);
+});
+
+test('builder checks word the same rules the server enforces', () => {
+  assert.equal(workoutProblem('  ', [benchBlock]), 'Give the workout a name.');
+  assert.equal(workoutProblem('Upper A', []), 'Add at least one exercise.');
+  assert.equal(workoutProblem('Upper A', [{ ...benchBlock, sets: [{ reps_min: 10, reps_max: 8 }] }]),
+    'Bench press: a rep range goes from the lower number to the higher one.');
+  assert.equal(workoutProblem('Upper A', [{ ...benchBlock, tempo: { up: 'X', top: 0, down: 3, bottom: 21 } }]),
+    'Bench press: tempo takes whole seconds from 0 to 20, or X for Up.');
+  assert.equal(workoutProblem('Upper A', [benchBlock, plankBlock]), null);
+  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: [null, null, null, null, null, null, null] }] }),
+    'Pick at least one training day, or add cardio.');
+  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: [null, null, null, null, null, null, null] }], cardio: { minutes: 30, days: [1] } }), null);
+  assert.equal(programProblem('Plan', { phases: [{ weeks: 40, days: [A, null, null, null, null, null, null] }, { weeks: 13, days: [A, null, null, null, null, null, null] }] }),
+    'A program can run for up to 52 weeks in total.');
+});
+
+test('errors: server wording passes through, everything else gets plain words', () => {
+  assert.equal(trainingErrorMessage({ code: 'P0001', message: 'Pick a start date from today onwards.' }), 'Pick a start date from today onwards.');
+  assert.equal(trainingErrorMessage({ code: '42501', message: 'Access denied' }), "You don't have access to that.");
+  assert.equal(trainingErrorMessage(new TypeError('Failed to fetch')), "Couldn't reach the server. Check your connection and try again.");
+  assert.equal(trainingErrorMessage({ code: '23505', message: 'duplicate key' }), 'That name is already taken in the library.');
+  assert.equal(trainingErrorMessage({ code: 'XX000', message: 'internal' }, 'Could not save.'), 'Could not save.');
+});

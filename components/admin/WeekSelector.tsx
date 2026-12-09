@@ -14,6 +14,8 @@ interface WeekSelectorProps {
   onGoToCurrent: () => void;
   /** Jump-back button text — override when stepping months, not weeks */
   currentLabel?: string;
+  /** Let Next step past the current week (calendars that plan ahead) */
+  allowFuture?: boolean;
 }
 
 export default function WeekSelector({
@@ -23,6 +25,7 @@ export default function WeekSelector({
   onNext,
   onGoToCurrent,
   currentLabel = 'Current Week',
+  allowFuture = false,
 }: WeekSelectorProps) {
   return (
     <div className="flex flex-col items-center">
@@ -41,7 +44,7 @@ export default function WeekSelector({
 
         <button
           onClick={onNext}
-          disabled={isCurrentWeek}
+          disabled={isCurrentWeek && !allowFuture}
           className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-paper-deep transition ease-spring active:scale-[0.97] disabled:opacity-30 disabled:cursor-not-allowed"
           title="Next week"
         >

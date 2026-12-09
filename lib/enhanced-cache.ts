@@ -233,4 +233,6 @@ export const CACHE_KEYS = {
   macrosHidden: 'macros_hidden',
   macroVisibility: 'macro_visibility',
   mealPhotosEnabled: 'meal_photos_enabled',
+  hasTraining: 'has_training',
+  trainingWeek: (weekStart: string) => `training_week_${weekStart}`,
 };

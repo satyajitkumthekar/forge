@@ -5,6 +5,7 @@
  */
 
 import { supabase } from './supabase';
+import { trainingDb } from './db-training';
 import type {
   FoodEntry,
   UserSettings,
@@ -1345,6 +1346,11 @@ export const db = {
       if (error) throw error;
     },
   },
+
+  // ============================================
+  // TRAINING (lib/db-training.ts)
+  // ============================================
+  training: trainingDb,
 };
 
 // Helper functions for date formatting

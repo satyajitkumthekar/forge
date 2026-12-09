@@ -1,0 +1,584 @@
+/**
+ * Training helpers: pure functions shared by the Train tab, the logger and
+ * the coach's builders. No React, no database, no runtime imports, so
+ * `node --test tests/training.test.mjs` can load this file directly.
+ *
+ * Dates are YYYY-MM-DD strings; all date math here runs on UTC midnights,
+ * which never shifts a day whatever the device's time zone.
+ * The schedule mirrors training__schedule() in
+ * supabase/migrations/20261209_training.sql: keep the two in step.
+ */
+
+import type {
+  ClientProgram,
+  ExerciseKind,
+  HistorySet,
+  LoggedSet,
+  ProgramContent,
+  ProgressExercise,
+  SetTarget,
+  Tempo,
+  TrainingSession,
+  WorkoutBlock,
+} from '@/types/training';
+
+// ============================================
+// LIBRARY CONSTANTS
+// ============================================
+
+export const BODY_PARTS = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Glutes', 'Core', 'Full body'] as const;
+export const EQUIPMENT = ['Barbell', 'Dumbbell', 'Cable', 'Machine', 'Bodyweight', 'Kettlebell', 'Band', 'Other'] as const;
+
+export const KIND_LABELS: Record<ExerciseKind, string> = {
+  weight_reps: 'Weight and reps',
+  reps: 'Reps only',
+  time: 'Time',
+};
+
+export const LIMITS = {
+  nameMax: 80,
+  instructionsMax: 2000,
+  notesMax: 500,
+  blocksMax: 30,
+  setsMax: 20,
+  repsMax: 1000,
+  weightMax: 1000,
+  secondsMax: 86400,
+  tempoMax: 20,
+  phasesMax: 6,
+  weeksMax: 52,
+  cardioMinutesMax: 600,
+} as const;
+
+// ============================================
+// DATES
+// ============================================
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+const toUTC = (ymd: string): number => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+
+const fromUTC = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+};
+
+export const addDays = (ymd: string, n: number): string => fromUTC(toUTC(ymd) + n * DAY_MS);
+
+/** Whole days from a to b (b - a) */
+export const daysBetween = (a: string, b: string): number => Math.round((toUTC(b) - toUTC(a)) / DAY_MS);
+
+/** 1 = Monday ... 7 = Sunday */
+export const isoWeekday = (ymd: string): number => {
+  const day = new Date(toUTC(ymd)).getUTCDay();
+  return day === 0 ? 7 : day;
+};
+
+/** The Monday of the week holding this date */
+export const weekStartOf = (ymd: string): string => addDays(ymd, 1 - isoWeekday(ymd));
+
+export const weekDates = (weekStart: string): string[] => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+
+export const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export const WEEKDAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const WEEKDAY_LETTER = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const parts = (ymd: string) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return { y, m, d };
+};
+
+/** "Wednesday 9 December" */
+export const dayLong = (ymd: string): string => {
+  const { m, d } = parts(ymd);
+  return `${WEEKDAY_LONG[isoWeekday(ymd) - 1]} ${d} ${MONTH_LONG[m - 1]}`;
+};
+
+/** "Sat 12 Dec" (with the year when asked: "Thu 10 Dec 2026") */
+export const dayShort = (ymd: string, withYear = false): string => {
+  const { y, m, d } = parts(ymd);
+  return `${WEEKDAY_SHORT[isoWeekday(ymd) - 1]} ${d} ${MONTH_SHORT[m - 1]}${withYear ? ` ${y}` : ''}`;
+};
+
+/** "12 Dec" */
+export const dayMonth = (ymd: string): string => {
+  const { m, d } = parts(ymd);
+  return `${d} ${MONTH_SHORT[m - 1]}`;
+};
+
+/** "7 – 13 Dec", or "28 Dec – 3 Jan" across a month */
+export const weekRangeLabel = (weekStart: string): string => {
+  const end = addDays(weekStart, 6);
+  const a = parts(weekStart);
+  const b = parts(end);
+  return a.m === b.m ? `${a.d} – ${b.d} ${MONTH_SHORT[b.m - 1]}` : `${a.d} ${MONTH_SHORT[a.m - 1]} – ${b.d} ${MONTH_SHORT[b.m - 1]}`;
+};
+
+/** "Today", "Tomorrow", "Yesterday", the weekday within the week either side, else "Sat 12 Dec" */
+export const relativeDay = (ymd: string, today: string): string => {
+  const diff = daysBetween(today, ymd);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  if (diff > 1 && diff < 7) return WEEKDAY_LONG[isoWeekday(ymd) - 1];
+  return dayShort(ymd);
+};
+
+// ============================================
+// PROGRAMS AND SCHEDULING
+// ============================================
+
+export const programWeeks = (content: ProgramContent): number =>
+  content.phases.reduce((sum, phase) => sum + (Number(phase.weeks) || 0), 0);
+
+export const trainingDaysInPhase = (phase: { days: (string | null)[] }): number =>
+  phase.days.filter((day) => !!day).length;
+
+/** Each chosen weekday comes up exactly once a week, so this never depends on the start date */
+export const programWorkoutCount = (content: ProgramContent): number =>
+  content.phases.reduce((sum, phase) => sum + (Number(phase.weeks) || 0) * trainingDaysInPhase(phase), 0);
+
+export interface ScheduledDay {
+  date: string;
+  /** 1-based, counted from the start date */
+  week: number;
+  /** 0-based */
+  phase: number;
+  workoutId: string;
+}
+
+/**
+ * Every workout day a program produces from a start date. Week k is the 7
+ * days from start + 7(k-1); phases run back to back.
+ */
+export function scheduleProgram(content: ProgramContent, start: string): ScheduledDay[] {
+  const out: ScheduledDay[] = [];
+  let weeksBefore = 0;
+  content.phases.forEach((phase, phaseIndex) => {
+    const weeks = Number(phase.weeks) || 0;
+    for (let offset = weeksBefore * 7; offset < (weeksBefore + weeks) * 7; offset++) {
+      const date = addDays(start, offset);
+      const workoutId = phase.days[isoWeekday(date) - 1];
+      if (workoutId) out.push({ date, week: Math.floor(offset / 7) + 1, phase: phaseIndex, workoutId });
+    }
+    weeksBefore += weeks;
+  });
+  return out;
+}
+
+export interface AssignmentPreview {
+  count: number;
+  first: string | null;
+  last: string | null;
+  /** Last day of the program */
+  end: string;
+  weeks: number;
+}
+
+export function assignmentPreview(content: ProgramContent, start: string): AssignmentPreview {
+  const days = scheduleProgram(content, start);
+  const weeks = programWeeks(content);
+  return {
+    count: days.length,
+    first: days[0]?.date ?? null,
+    last: days[days.length - 1]?.date ?? null,
+    end: addDays(start, weeks * 7 - 1),
+    weeks,
+  };
+}
+
+/** "8 weeks · 4 days a week · 32 workouts" (phases: "12 weeks · 2 phases · 44 workouts") */
+export function programSummary(content: ProgramContent): string {
+  const weeks = programWeeks(content);
+  const count = programWorkoutCount(content);
+  const bits = [plural(weeks, 'week')];
+  if (content.phases.length > 1) bits.push(`${content.phases.length} phases`);
+  else bits.push(`${trainingDaysInPhase(content.phases[0] ?? { days: [] })} days a week`);
+  bits.push(plural(count, 'workout'));
+  return bits.join(' · ');
+}
+
+/** "Cardio 30 min · Mon, Thu" */
+export function cardioSummary(content: ProgramContent): string | null {
+  const cardio = content.cardio;
+  if (!cardio) return null;
+  const days = [...cardio.days].sort((a, b) => a - b).map((d) => WEEKDAY_SHORT[d - 1]);
+  return `Cardio ${cardio.minutes} min · ${days.join(', ')}`;
+}
+
+/** A program that ended before it began (end < start) never counts */
+export const isLiveProgram = (program: ClientProgram): boolean => program.end_date >= program.start_date;
+
+/** The program running on a date, if any */
+export function programOn(programs: ClientProgram[], date: string): ClientProgram | null {
+  const matches = programs.filter((p) => isLiveProgram(p) && p.start_date <= date && date <= p.end_date);
+  matches.sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+  return matches[0] ?? null;
+}
+
+/** The next program to start after a date */
+export function nextProgram(programs: ClientProgram[], date: string): ClientProgram | null {
+  const upcoming = programs.filter((p) => isLiveProgram(p) && p.start_date > date);
+  upcoming.sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
+  return upcoming[0] ?? null;
+}
+
+export const programWeekOf = (program: ClientProgram, date: string): number =>
+  Math.floor(daysBetween(program.start_date, date) / 7) + 1;
+
+/** "Week 3 of 8" (the planned length, even if the program was ended early) */
+export const weekOfLabel = (program: ClientProgram, date: string): string =>
+  `Week ${programWeekOf(program, date)} of ${programWeeks(program.content)}`;
+
+/** Minutes of cardio planned for a date, or null when it isn't a cardio day */
+export function cardioTargetOn(programs: ClientProgram[], date: string): number | null {
+  const program = programOn(programs, date);
+  const cardio = program?.content.cardio;
+  if (!cardio) return null;
+  return cardio.days.includes(isoWeekday(date)) ? cardio.minutes : null;
+}
+
+// ============================================
+// NUMBERS
+// ============================================
+
+/** "62.5", "62,5", "60" or ".5" to a number with at most 2 decimals; anything else is null */
+export function parseDecimal(input: string): number | null {
+  const s = input.trim().replace(',', '.');
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/** A whole number, or null */
+export function parseWhole(input: string): number | null {
+  const s = input.trim();
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/** 62.5 -> "62.5", 60 -> "60", 61.25 -> "61.25" */
+export const formatKg = (n: number): string => String(Math.round(n * 100) / 100);
+
+/** 45 -> "45s", 90 -> "1:30", 3600 -> "60:00" */
+export const formatSeconds = (s: number): string =>
+  s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// ============================================
+// TARGETS, SETS AND TEMPO IN WORDS
+// ============================================
+
+/** "8", "8-10", or null when there is no rep target */
+export function repsText(t: SetTarget): string | null {
+  const min = t.reps_min ?? null;
+  const max = t.reps_max ?? null;
+  if (min == null && max == null) return null;
+  if (min == null) return `${max}`;
+  if (max == null || max === min) return `${min}`;
+  return `${min}-${max}`;
+}
+
+/** The single number a set's reps should be, when the target isn't a range */
+export function singleReps(t: SetTarget): number | null {
+  const min = t.reps_min ?? null;
+  const max = t.reps_max ?? null;
+  if (min != null && (max == null || max === min)) return min;
+  if (min == null && max != null) return max;
+  return null;
+}
+
+/** "8-10 reps @ 60 kg", "8 reps", "60 kg", "45s", or "" for no target */
+export function targetText(kind: ExerciseKind, t: SetTarget): string {
+  if (kind === 'time') return t.seconds != null ? formatSeconds(t.seconds) : '';
+  const reps = repsText(t);
+  const bits: string[] = [];
+  if (reps) bits.push(`${reps} reps`);
+  if (kind === 'weight_reps' && t.weight_kg != null) bits.push(reps ? `@ ${formatKg(t.weight_kg)} kg` : `${formatKg(t.weight_kg)} kg`);
+  return bits.join(' ');
+}
+
+/** "12 @ 50", "8-10", "45s": the compact form used when sets differ */
+function shortTarget(kind: ExerciseKind, t: SetTarget): string {
+  if (kind === 'time') return t.seconds != null ? formatSeconds(t.seconds) : 'open';
+  const reps = repsText(t) ?? 'open';
+  if (kind === 'weight_reps' && t.weight_kg != null) return `${reps} @ ${formatKg(t.weight_kg)}`;
+  return reps;
+}
+
+const sameTarget = (a: SetTarget, b: SetTarget) =>
+  (a.reps_min ?? null) === (b.reps_min ?? null) &&
+  (a.reps_max ?? null) === (b.reps_max ?? null) &&
+  (a.weight_kg ?? null) === (b.weight_kg ?? null) &&
+  (a.seconds ?? null) === (b.seconds ?? null);
+
+export const allSetsSame = (sets: SetTarget[]): boolean => sets.every((s) => sameTarget(s, sets[0]));
+
+/** "3 sets × 8-10 reps @ 60 kg"; pyramids: "3 sets: 12 @ 50, 10 @ 55, 8 @ 60" */
+export function blockSummary(block: Pick<WorkoutBlock, 'kind' | 'sets'>): string {
+  const n = block.sets.length;
+  if (n === 0) return 'No sets';
+  if (allSetsSame(block.sets)) {
+    const target = targetText(block.kind, block.sets[0]);
+    return target ? `${plural(n, 'set')} × ${target}` : plural(n, 'set');
+  }
+  const unit = block.kind === 'weight_reps' && block.sets.some((s) => s.weight_kg != null) ? ' kg' : '';
+  return `${plural(n, 'set')}: ${block.sets.map((s) => shortTarget(block.kind, s)).join(', ')}${unit}`;
+}
+
+/** "62.5 × 8", "10 reps", "45s" */
+export function formatSet(kind: ExerciseKind, set: { reps: number | null; weight_kg: number | null; seconds: number | null }): string {
+  if (kind === 'time') return set.seconds != null ? formatSeconds(set.seconds) : '';
+  if (kind === 'weight_reps' && set.weight_kg != null && set.weight_kg > 0) return `${formatKg(set.weight_kg)} × ${set.reps ?? 0}`;
+  return `${set.reps ?? 0} reps`;
+}
+
+/** "1·0·3·1", with X for an explosive lift */
+export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${t.bottom}`;
+
+/** "1s up, no pause at the top, 3s down, 1s pause at the bottom" */
+export function tempoWords(t: Tempo): string {
+  const up = t.up === 'X' ? 'explosive up' : `${t.up}s up`;
+  const top = t.top === 0 ? 'no pause at the top' : `${t.top}s pause at the top`;
+  const down = `${t.down}s down`;
+  const bottom = t.bottom === 0 ? 'no pause at the bottom' : `${t.bottom}s pause at the bottom`;
+  const text = [up, top, down, bottom].join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// ============================================
+// SESSIONS
+// ============================================
+
+export type SessionState = 'done' | 'in_progress' | 'today' | 'missed' | 'planned' | 'removed';
+
+export function sessionState(session: Pick<TrainingSession, 'status' | 'session_date' | 'sets'>, today: string): SessionState {
+  if (session.status === 'removed') return 'removed';
+  if (session.status === 'done') return 'done';
+  if (session.sets.length > 0) return 'in_progress';
+  if (session.session_date === today) return 'today';
+  if (session.session_date < today) return 'missed';
+  return 'planned';
+}
+
+export const STATE_LABELS: Record<SessionState, string> = {
+  done: 'Done',
+  in_progress: 'Started',
+  today: 'Today',
+  missed: 'Missed',
+  planned: 'Planned',
+  removed: 'Removed',
+};
+
+export const totalSets = (blocks: WorkoutBlock[]): number => blocks.reduce((sum, b) => sum + b.sets.length, 0);
+
+/** How many target sets have no logged set yet (extra sets are counted as done) */
+export function unloggedSetCount(session: Pick<TrainingSession, 'blocks' | 'sets'>): number {
+  let missing = 0;
+  for (const block of session.blocks) {
+    for (let i = 0; i < block.sets.length; i++) {
+      if (!session.sets.some((s) => s.block_key === block.key && s.set_index === i)) missing++;
+    }
+  }
+  return missing;
+}
+
+/** Ranking for "best set": heaviest weight then most reps; most reps; longest time */
+export function setScore(kind: ExerciseKind, set: { reps: number | null; weight_kg: number | null; seconds: number | null }): [number, number] {
+  if (kind === 'weight_reps') return [set.weight_kg ?? 0, set.reps ?? 0];
+  if (kind === 'reps') return [set.reps ?? 0, 0];
+  return [set.seconds ?? 0, 0];
+}
+
+export const compareScore = (a: [number, number], b: [number, number]): number => (a[0] - b[0]) || (a[1] - b[1]);
+
+export function bestSet<T extends { reps: number | null; weight_kg: number | null; seconds: number | null }>(kind: ExerciseKind, sets: T[]): T | null {
+  let best: T | null = null;
+  for (const set of sets) {
+    if (!best || compareScore(setScore(kind, set), setScore(kind, best)) > 0) best = set;
+  }
+  return best;
+}
+
+export interface NewBest {
+  name: string;
+  kind: ExerciseKind;
+  set: LoggedSet;
+}
+
+/** Exercises where this workout beat the best set before it (first times don't count) */
+export function newBests(session: Pick<TrainingSession, 'blocks' | 'sets' | 'history'>): NewBest[] {
+  const out: NewBest[] = [];
+  const seen = new Set<string>();
+  for (const block of session.blocks) {
+    if (seen.has(block.exercise_id)) continue;
+    seen.add(block.exercise_id);
+    const prior = session.history[block.exercise_id]?.best;
+    if (!prior) continue;
+    const mine = bestSet(block.kind, session.sets.filter((s) => s.exercise_id === block.exercise_id));
+    if (mine && compareScore(setScore(block.kind, mine), setScore(block.kind, prior)) > 0) {
+      out.push({ name: block.name, kind: block.kind, set: mine });
+    }
+  }
+  return out;
+}
+
+/** What a set was last time: the same set number, else the last set done */
+export function lastTimeFor(history: { sets: HistorySet[] } | null | undefined, setIndex: number): HistorySet | null {
+  if (!history || history.sets.length === 0) return null;
+  return history.sets.find((s) => s.set_index === setIndex) ?? history.sets[history.sets.length - 1];
+}
+
+export type SetEntry = { reps: number | null; weight_kg: number | null; seconds: number | null };
+
+/**
+ * Turn what the client typed into the set to save. A blank box means "as
+ * targeted": a single-number target fills itself in; a range (8-10) or no
+ * target needs the real number typed.
+ */
+export function resolveSetEntry(
+  kind: ExerciseKind,
+  target: SetTarget | undefined,
+  typed: { reps: string; kg: string; seconds: string }
+): { ok: true; set: SetEntry } | { ok: false; error: string } {
+  const t = target ?? {};
+  if (kind === 'time') {
+    const raw = typed.seconds.trim();
+    const seconds = raw ? parseWhole(raw) : t.seconds ?? null;
+    if (raw && seconds == null) return { ok: false, error: 'Seconds should be a whole number.' };
+    if (seconds == null) return { ok: false, error: 'Type the seconds you held.' };
+    if (seconds < 1 || seconds > LIMITS.secondsMax) return { ok: false, error: 'Seconds should be between 1 and 86400.' };
+    return { ok: true, set: { reps: null, weight_kg: null, seconds } };
+  }
+
+  const rawReps = typed.reps.trim();
+  const reps = rawReps ? parseWhole(rawReps) : singleReps(t);
+  if (rawReps && reps == null) return { ok: false, error: 'Reps should be a whole number.' };
+  if (reps == null) return { ok: false, error: 'Type the reps you did.' };
+  if (reps > LIMITS.repsMax) return { ok: false, error: 'Reps go up to 1000.' };
+
+  if (kind === 'reps') return { ok: true, set: { reps, weight_kg: null, seconds: null } };
+
+  const rawKg = typed.kg.trim();
+  const weight = rawKg ? parseDecimal(rawKg) : t.weight_kg ?? null;
+  if (rawKg && weight == null) return { ok: false, error: 'Weight should be a number, like 62.5.' };
+  if (weight != null && weight > LIMITS.weightMax) return { ok: false, error: 'Weight goes up to 1000 kg.' };
+  return { ok: true, set: { reps, weight_kg: weight, seconds: null } };
+}
+
+// ============================================
+// PROGRESS
+// ============================================
+
+export interface ProgressPoint {
+  date: string;
+  /** Top weight (weight and reps), most reps (reps only) or longest hold (time) */
+  value: number;
+  label: string;
+}
+
+export function progressPoints(exercise: ProgressExercise): ProgressPoint[] {
+  return exercise.sessions
+    .map((session) => {
+      const top = bestSet(exercise.kind, session.sets);
+      if (!top) return null;
+      const value =
+        exercise.kind === 'weight_reps'
+          ? top.weight_kg != null && top.weight_kg > 0 ? top.weight_kg : top.reps ?? 0
+          : exercise.kind === 'reps' ? top.reps ?? 0 : top.seconds ?? 0;
+      return { date: session.date, value, label: formatSet(exercise.kind, top) };
+    })
+    .filter((p): p is ProgressPoint => p !== null);
+}
+
+/** The best set ever logged for an exercise, as "62.5 × 8" */
+export function bestEverLabel(exercise: ProgressExercise): string | null {
+  const all = exercise.sessions.flatMap((s) => s.sets);
+  const top = bestSet(exercise.kind, all);
+  return top ? formatSet(exercise.kind, top) : null;
+}
+
+// ============================================
+// BUILDER CHECKS (the server checks the same rules; these word them early)
+// ============================================
+
+/** A fresh, unique key for an exercise inside a workout */
+export function newBlockKey(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const inRange = (n: number | null | undefined, lo: number, hi: number) => n == null || (n >= lo && n <= hi);
+
+export function workoutProblem(name: string, blocks: WorkoutBlock[]): string | null {
+  if (!name.trim()) return 'Give the workout a name.';
+  if (name.trim().length > LIMITS.nameMax) return 'Workout names can be up to 80 characters.';
+  if (blocks.length === 0) return 'Add at least one exercise.';
+  if (blocks.length > LIMITS.blocksMax) return 'A workout can hold up to 30 exercises.';
+  for (const block of blocks) {
+    if (block.sets.length < 1 || block.sets.length > LIMITS.setsMax) return `${block.name}: give it 1 to 20 sets.`;
+    if ((block.notes ?? '').length > LIMITS.notesMax) return `${block.name}: notes can be up to 500 characters.`;
+    for (const set of block.sets) {
+      if (!inRange(set.reps_min, 0, LIMITS.repsMax) || !inRange(set.reps_max, 0, LIMITS.repsMax)) return `${block.name}: reps go up to 1000.`;
+      if (set.reps_min != null && set.reps_max != null && set.reps_max < set.reps_min) return `${block.name}: a rep range goes from the lower number to the higher one.`;
+      if (!inRange(set.weight_kg, 0, LIMITS.weightMax)) return `${block.name}: weight goes up to 1000 kg.`;
+      if (!inRange(set.seconds, 0, LIMITS.secondsMax)) return `${block.name}: time goes up to 86400 seconds.`;
+    }
+    if (block.tempo) {
+      const { up, top, down, bottom } = block.tempo;
+      const ok = (v: number) => Number.isInteger(v) && v >= 0 && v <= LIMITS.tempoMax;
+      if (!(up === 'X' || ok(up)) || !ok(top) || !ok(down) || !ok(bottom)) return `${block.name}: tempo takes whole seconds from 0 to 20, or X for Up.`;
+    }
+  }
+  return null;
+}
+
+export function programProblem(name: string, content: ProgramContent): string | null {
+  if (!name.trim()) return 'Give the program a name.';
+  if (name.trim().length > LIMITS.nameMax) return 'Program names can be up to 80 characters.';
+  if (content.phases.length < 1 || content.phases.length > LIMITS.phasesMax) return 'A program has 1 to 6 phases.';
+  for (const phase of content.phases) {
+    if (!Number.isInteger(phase.weeks) || phase.weeks < 1 || phase.weeks > LIMITS.weeksMax) return 'Each phase runs for 1 to 52 weeks.';
+  }
+  if (programWeeks(content) > LIMITS.weeksMax) return 'A program can run for up to 52 weeks in total.';
+  const cardio = content.cardio;
+  if (cardio) {
+    if (!Number.isInteger(cardio.minutes) || cardio.minutes < 1 || cardio.minutes > LIMITS.cardioMinutesMax) return 'Cardio needs a number of minutes from 1 to 600.';
+    if (cardio.days.length === 0) return 'Pick at least one cardio day.';
+  }
+  if (programWorkoutCount(content) === 0 && !cardio) return 'Pick at least one training day, or add cardio.';
+  return null;
+}
+
+// ============================================
+// ERRORS
+// ============================================
+
+/**
+ * Words for an error from a training call. The server's own messages are
+ * written for people (they come back as code P0001); anything else gets a
+ * plain fallback. Nothing is retried quietly: the caller shows this.
+ */
+export function trainingErrorMessage(err: unknown, fallback = "That didn't save. Try again."): string {
+  const e = (err ?? {}) as { code?: string; message?: string };
+  const message = typeof e.message === 'string' ? e.message : '';
+  if (/failed to fetch|network ?error|network request failed|load failed/i.test(message)) {
+    return "Couldn't reach the server. Check your connection and try again.";
+  }
+  if (e.code === '42501' || /access denied|row-level security|permission denied/i.test(message)) {
+    return "You don't have access to that.";
+  }
+  if (e.code === '23505') return 'That name is already taken in the library.';
+  if (e.code === 'P0001' && message) return message;
+  return fallback;
+}
