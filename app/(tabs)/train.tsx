@@ -21,7 +21,7 @@ import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
-import type { TrainingRange, TrainingSession } from '@/types/training';
+import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
 import {
   addDays,
   dayShort,
@@ -105,8 +105,13 @@ export default function TrainScreen() {
 
   const refresh = () => load(weekStart);
 
-  const program = range ? programOn(range.programs, today) : null;
-  const upcoming = range && !program ? nextProgram(range.programs, today) : null;
+  // Every load returns all programs, whatever the week, so the header keeps
+  // the last ones while another week loads instead of flashing a placeholder
+  const lastPrograms = useRef<ClientProgram[] | null>(null);
+  if (range) lastPrograms.current = range.programs;
+  const programs = range?.programs ?? lastPrograms.current;
+  const program = programs ? programOn(programs, today) : null;
+  const upcoming = programs && !program ? nextProgram(programs, today) : null;
   const programLine = program
     ? `${program.name} · ${weekOfLabel(program, today)}`
     : upcoming
@@ -162,7 +167,7 @@ export default function TrainScreen() {
               <h1 className="text-base md:text-lg font-semibold tracking-tight text-ink">Train</h1>
               {programLine ? (
                 <p className="text-xs text-ink-muted truncate">{programLine}</p>
-              ) : !range ? (
+              ) : !programs ? (
                 <Skeleton className="h-3 w-40 mt-1" />
               ) : null}
             </div>
@@ -274,6 +279,7 @@ export default function TrainScreen() {
 
       <MoveSheet
         session={moving}
+        userId={userId ?? ''}
         today={today}
         marked={marked}
         onClose={() => setMoving(null)}

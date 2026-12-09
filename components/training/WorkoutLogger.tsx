@@ -11,12 +11,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
 import StatePill from '@/components/training/StatePill';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import type { LoggedSet, SetTarget, TrainingSession, WorkoutBlock } from '@/types/training';
+import Portal from './Portal';
 import {
   blockSummary,
   dayShort,
@@ -585,34 +586,36 @@ function Shell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="bg-paper-raised/85 backdrop-blur-md border-b border-line/70 px-4 py-2" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}>
-        <div className="max-w-2xl mx-auto flex items-center gap-2">
-          <button
-            onClick={onBack}
-            className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-            aria-label="Close workout"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-semibold tracking-tight text-ink truncate">{title}</h1>
-            {subtitle && <div className="text-[11px] text-ink-muted">{subtitle}</div>}
+    <Portal>
+      <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="bg-paper-raised/85 backdrop-blur-md border-b border-line/70 px-4 py-2" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}>
+          <div className="max-w-2xl mx-auto flex items-center gap-2">
+            <button
+              onClick={onBack}
+              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+              aria-label="Close workout"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-sm font-semibold tracking-tight text-ink truncate">{title}</h1>
+              {subtitle && <div className="text-[11px] text-ink-muted">{subtitle}</div>}
+            </div>
+            {right}
           </div>
-          {right}
         </div>
-      </div>
-      <div className="flex-1 overflow-y-auto px-4 py-4">
-        <div className="max-w-2xl mx-auto pb-8">{children}</div>
-      </div>
-      {footer && (
-        <div className="bg-paper-raised/85 backdrop-blur-md border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-          <div className="max-w-2xl mx-auto px-4 py-3">{footer}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-4">
+          <div className="max-w-2xl mx-auto pb-8">{children}</div>
         </div>
-      )}
-    </div>
+        {footer && (
+          <div className="bg-paper-raised/85 backdrop-blur-md border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+            <div className="max-w-2xl mx-auto px-4 py-3">{footer}</div>
+          </div>
+        )}
+      </div>
+    </Portal>
   );
 }
 

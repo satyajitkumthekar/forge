@@ -18,6 +18,7 @@ import { toast } from '@/lib/toast';
 import { appToday, formatYMD } from '@/utils/date';
 import type { BodyPart, Exercise, Program, Workout } from '@/types/training';
 import { BODY_PARTS, cardioSummary, dayShort, KIND_LABELS, plural, programSummary, trainingErrorMessage } from '@/utils/training';
+import Portal from '../Portal';
 
 type Tab = 'programs' | 'workouts' | 'exercises';
 
@@ -96,256 +97,258 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label="Training library">
-      {/* Sticky header */}
-      <div className="sticky top-0 z-10 px-4 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
-        <div className="max-w-3xl mx-auto">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold tracking-tight text-ink">Training library</h2>
-              <p className="text-[11px] text-ink-muted truncate tabular-nums">{counts ?? 'Loading…'}</p>
+    <Portal>
+      <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label="Training library">
+        {/* Sticky header */}
+        <div className="sticky top-0 z-10 px-4 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
+          <div className="max-w-3xl mx-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold tracking-tight text-ink">Training library</h2>
+                <p className="text-[11px] text-ink-muted truncate tabular-nums">{counts ?? 'Loading…'}</p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={onClose}>
+                Close
+              </Button>
             </div>
-            <Button variant="secondary" size="sm" onClick={onClose}>
-              Close
-            </Button>
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <SegmentedControl
-              options={[
-                { value: 'programs', label: 'Programs' },
-                { value: 'workouts', label: 'Workouts' },
-                { value: 'exercises', label: 'Exercises' },
-              ]}
-              value={tab}
-              onChange={(v) => setTab(v as Tab)}
-            />
-            <Button size="sm" onClick={onNew} aria-label={newLabel}>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              <span className="hidden sm:inline">{newLabel}</span>
-              <span className="sm:hidden">New</span>
-            </Button>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <SegmentedControl
+                options={[
+                  { value: 'programs', label: 'Programs' },
+                  { value: 'workouts', label: 'Workouts' },
+                  { value: 'exercises', label: 'Exercises' },
+                ]}
+                value={tab}
+                onChange={(v) => setTab(v as Tab)}
+              />
+              <Button size="sm" onClick={onNew} aria-label={newLabel}>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                </svg>
+                <span className="hidden sm:inline">{newLabel}</span>
+                <span className="sm:hidden">New</span>
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="max-w-3xl mx-auto px-4 py-4 space-y-3 pb-12">
-        {error ? (
-          <div className="text-center py-16">
-            <p className="text-sm text-ink">{error}</p>
-            <Button variant="secondary" size="sm" className="mt-3" onClick={load}>
-              Try again
-            </Button>
-          </div>
-        ) : tab === 'programs' ? (
-          programs === null ? (
-            <ListSkeleton />
-          ) : programs.length === 0 ? (
-            <Empty
-              title="No programs yet"
-              body="A program is a weekly layout: pick the training days, a workout for each, and how many weeks. Then assign it to any client."
-              action="Build a program"
-              onAction={() => setProgramEdit({ program: null })}
-            />
-          ) : (
-            programs.map((program) => (
-              <div key={program.id} className="bg-paper-raised rounded-card border border-line shadow-card animate-entry-in">
-                <button
-                  onClick={() => setProgramEdit({ program })}
-                  className="w-full text-left px-4 pt-4 pb-3 hover:bg-paper-inset/60 rounded-t-card transition duration-150"
-                >
-                  <div className="text-sm font-semibold tracking-tight text-ink break-words">{program.name}</div>
-                  <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{programSummary(program.content)}</div>
-                  {cardioSummary(program.content) && <div className="text-xs text-ink-muted tabular-nums">{cardioSummary(program.content)}</div>}
-                  {program.notes && <p className="text-xs text-ink-soft mt-1.5 line-clamp-2">{program.notes}</p>}
-                  {!mine(program.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
-                </button>
-                <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
-                  <span className="text-[11px] text-ink-faint">Updated {dayShort(formatYMD(new Date(program.updated_at)))}</span>
-                  <Button size="sm" variant="secondary" onClick={() => setAssignFor(program)} disabled={clients.length === 0}>
-                    Assign to a client
-                  </Button>
-                </div>
-              </div>
-            ))
-          )
-        ) : tab === 'workouts' ? (
-          workouts === null ? (
-            <ListSkeleton />
-          ) : workouts.length === 0 ? (
-            <Empty
-              title="No workouts yet"
-              body="A workout is a list of exercises with sets, reps, kg and tempo. Save it once and use it in any program."
-              action="Build a workout"
-              onAction={() => setWorkoutEdit({ workout: null })}
-            />
-          ) : (
-            workouts.map((workout) => (
-              <button
-                key={workout.id}
-                onClick={() => setWorkoutEdit({ workout })}
-                className="w-full text-left bg-paper-raised rounded-card border border-line p-4 shadow-card hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-entry-in"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold tracking-tight text-ink break-words">{workout.name}</div>
-                    <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{workoutLine(workout.blocks)}</div>
-                    <div className="text-xs text-ink-soft mt-1 line-clamp-1">{workout.blocks.map((b) => b.name).join(' · ')}</div>
-                    {!mine(workout.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
-                  </div>
-                  <svg className="w-4 h-4 text-ink-faint shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </div>
-              </button>
-            ))
-          )
-        ) : (
-          <>
-            <div className="space-y-2">
-              <div className="relative">
-                <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z" />
-                </svg>
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search exercises"
-                  className="w-full pl-9 pr-3 py-2.5 text-base border border-line-strong rounded-ctrl bg-paper-raised text-ink placeholder:text-ink-faint focus:outline-none focus:ring-1 focus:ring-ink-muted"
-                />
-              </div>
-              <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
-                {(['All', ...BODY_PARTS] as const).map((p) => (
-                  <button
-                    key={p}
-                    onClick={() => setPart(p)}
-                    className={`shrink-0 min-h-[32px] px-3 rounded-full text-xs font-medium border transition duration-150 ${
-                      part === p ? 'bg-ink text-white border-ink' : 'bg-paper-inset text-ink border-line hover:bg-paper-deep'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
+        <div className="max-w-3xl mx-auto px-4 py-4 space-y-3 pb-12">
+          {error ? (
+            <div className="text-center py-16">
+              <p className="text-sm text-ink">{error}</p>
+              <Button variant="secondary" size="sm" className="mt-3" onClick={load}>
+                Try again
+              </Button>
             </div>
-            {exercises === null ? (
+          ) : tab === 'programs' ? (
+            programs === null ? (
               <ListSkeleton />
-            ) : grouped.length === 0 ? (
+            ) : programs.length === 0 ? (
               <Empty
-                title="Nothing matches"
-                body="Check the spelling, or add it as your own exercise."
-                action={query.trim() ? `Create "${query.trim()}"` : 'New exercise'}
-                onAction={() => setExerciseEdit({ exercise: null })}
+                title="No programs yet"
+                body="A program is a weekly layout: pick the training days, a workout for each, and how many weeks. Then assign it to any client."
+                action="Build a program"
+                onAction={() => setProgramEdit({ program: null })}
               />
             ) : (
-              grouped.map((group) => (
-                <div key={group.part}>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted px-1 mb-1.5 mt-2">
-                    {group.part} <span className="font-medium text-ink-faint tabular-nums normal-case tracking-normal">· {group.items.length}</span>
-                  </div>
-                  <div className="bg-paper-raised rounded-card border border-line shadow-card divide-y divide-line overflow-hidden">
-                    {group.items.map((exercise) => (
-                      <button
-                        key={exercise.id}
-                        onClick={() => setExerciseEdit({ exercise })}
-                        className="w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-                      >
-                        <span className="min-w-0">
-                          <span className="block text-sm font-medium text-ink break-words">{exercise.name}</span>
-                          <span className="block text-xs text-ink-muted">
-                            {exercise.equipment ? `${exercise.equipment} · ` : ''}
-                            {KIND_LABELS[exercise.kind]}
-                          </span>
-                        </span>
-                        {!exercise.is_builtin && (
-                          <span className="shrink-0 rounded-full bg-paper-inset border border-line px-2 py-0.5 text-[10px] font-semibold text-ink-soft">Custom</span>
-                        )}
-                      </button>
-                    ))}
+              programs.map((program) => (
+                <div key={program.id} className="bg-paper-raised rounded-card border border-line shadow-card animate-entry-in">
+                  <button
+                    onClick={() => setProgramEdit({ program })}
+                    className="w-full text-left px-4 pt-4 pb-3 hover:bg-paper-inset/60 rounded-t-card transition duration-150"
+                  >
+                    <div className="text-sm font-semibold tracking-tight text-ink break-words">{program.name}</div>
+                    <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{programSummary(program.content)}</div>
+                    {cardioSummary(program.content) && <div className="text-xs text-ink-muted tabular-nums">{cardioSummary(program.content)}</div>}
+                    {program.notes && <p className="text-xs text-ink-soft mt-1.5 line-clamp-2">{program.notes}</p>}
+                    {!mine(program.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
+                  </button>
+                  <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
+                    <span className="text-[11px] text-ink-faint">Updated {dayShort(formatYMD(new Date(program.updated_at)))}</span>
+                    <Button size="sm" variant="secondary" onClick={() => setAssignFor(program)} disabled={clients.length === 0}>
+                      Assign to a client
+                    </Button>
                   </div>
                 </div>
               ))
-            )}
-          </>
+            )
+          ) : tab === 'workouts' ? (
+            workouts === null ? (
+              <ListSkeleton />
+            ) : workouts.length === 0 ? (
+              <Empty
+                title="No workouts yet"
+                body="A workout is a list of exercises with sets, reps, kg and tempo. Save it once and use it in any program."
+                action="Build a workout"
+                onAction={() => setWorkoutEdit({ workout: null })}
+              />
+            ) : (
+              workouts.map((workout) => (
+                <button
+                  key={workout.id}
+                  onClick={() => setWorkoutEdit({ workout })}
+                  className="w-full text-left bg-paper-raised rounded-card border border-line p-4 shadow-card hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-entry-in"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold tracking-tight text-ink break-words">{workout.name}</div>
+                      <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{workoutLine(workout.blocks)}</div>
+                      <div className="text-xs text-ink-soft mt-1 line-clamp-1">{workout.blocks.map((b) => b.name).join(' · ')}</div>
+                      {!mine(workout.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
+                    </div>
+                    <svg className="w-4 h-4 text-ink-faint shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </button>
+              ))
+            )
+          ) : (
+            <>
+              <div className="space-y-2">
+                <div className="relative">
+                  <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z" />
+                  </svg>
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search exercises"
+                    className="w-full pl-9 pr-3 py-2.5 text-base border border-line-strong rounded-ctrl bg-paper-raised text-ink placeholder:text-ink-faint focus:outline-none focus:ring-1 focus:ring-ink-muted"
+                  />
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+                  {(['All', ...BODY_PARTS] as const).map((p) => (
+                    <button
+                      key={p}
+                      onClick={() => setPart(p)}
+                      className={`shrink-0 min-h-[32px] px-3 rounded-full text-xs font-medium border transition duration-150 ${
+                        part === p ? 'bg-ink text-white border-ink' : 'bg-paper-inset text-ink border-line hover:bg-paper-deep'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {exercises === null ? (
+                <ListSkeleton />
+              ) : grouped.length === 0 ? (
+                <Empty
+                  title="Nothing matches"
+                  body="Check the spelling, or add it as your own exercise."
+                  action={query.trim() ? `Create "${query.trim()}"` : 'New exercise'}
+                  onAction={() => setExerciseEdit({ exercise: null })}
+                />
+              ) : (
+                grouped.map((group) => (
+                  <div key={group.part}>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted px-1 mb-1.5 mt-2">
+                      {group.part} <span className="font-medium text-ink-faint tabular-nums normal-case tracking-normal">· {group.items.length}</span>
+                    </div>
+                    <div className="bg-paper-raised rounded-card border border-line shadow-card divide-y divide-line overflow-hidden">
+                      {group.items.map((exercise) => (
+                        <button
+                          key={exercise.id}
+                          onClick={() => setExerciseEdit({ exercise })}
+                          className="w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-sm font-medium text-ink break-words">{exercise.name}</span>
+                            <span className="block text-xs text-ink-muted">
+                              {exercise.equipment ? `${exercise.equipment} · ` : ''}
+                              {KIND_LABELS[exercise.kind]}
+                            </span>
+                          </span>
+                          {!exercise.is_builtin && (
+                            <span className="shrink-0 rounded-full bg-paper-inset border border-line px-2 py-0.5 text-[10px] font-semibold text-ink-soft">Custom</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
+          )}
+        </div>
+
+        {workoutEdit && (
+          <WorkoutBuilder
+            target={{ kind: 'template', workout: workoutEdit.workout, canEdit: !workoutEdit.workout || mine(workoutEdit.workout.created_by) }}
+            exercises={exercises}
+            today={today}
+            onClose={() => setWorkoutEdit(null)}
+            onSaved={(saved) => {
+              if (saved) setWorkouts((prev) => upsert(prev, saved));
+              setWorkoutEdit(null);
+            }}
+            onArchived={(id) => {
+              setWorkouts((prev) => (prev ?? []).filter((w) => w.id !== id));
+              setWorkoutEdit(null);
+            }}
+            onExerciseCreated={(e) => setExercises((prev) => upsert(prev, e))}
+          />
         )}
+
+        {programEdit && (
+          <ProgramBuilder
+            program={programEdit.program}
+            canEdit={!programEdit.program || mine(programEdit.program.created_by)}
+            workouts={workouts}
+            exercises={exercises}
+            today={today}
+            onClose={() => setProgramEdit(null)}
+            onSaved={(saved) => {
+              setPrograms((prev) => upsert(prev, saved));
+              setProgramEdit(null);
+            }}
+            onArchived={(id) => {
+              setPrograms((prev) => (prev ?? []).filter((p) => p.id !== id));
+              setProgramEdit(null);
+            }}
+            onWorkoutCreated={(w) => setWorkouts((prev) => upsert(prev, w))}
+            onExerciseCreated={(e) => setExercises((prev) => upsert(prev, e))}
+          />
+        )}
+
+        <ExerciseFormSheet
+          open={!!exerciseEdit}
+          exercise={exerciseEdit?.exercise ?? null}
+          initialName={exerciseEdit && !exerciseEdit.exercise ? query.trim() : ''}
+          canEdit={!exerciseEdit?.exercise || (role === 'admin' ? true : !exerciseEdit.exercise.is_builtin && exerciseEdit.exercise.created_by === viewerId)}
+          onClose={() => setExerciseEdit(null)}
+          onSaved={(saved) => {
+            setExercises((prev) => upsert(prev, saved));
+            toast.success(exerciseEdit?.exercise ? 'Exercise saved' : `${saved.name} added to the library`);
+            setExerciseEdit(null);
+          }}
+          onArchived={(id) => {
+            setExercises((prev) => (prev ?? []).filter((e) => e.id !== id));
+            toast.success('Exercise retired');
+            setExerciseEdit(null);
+          }}
+        />
+
+        <AssignSheet
+          open={!!assignFor}
+          today={today}
+          clients={clients}
+          program={assignFor}
+          onClose={() => setAssignFor(null)}
+          onAssigned={(result, client, program) => {
+            setAssignFor(null);
+            toast.success(
+              result.sessions > 0 && result.first_date
+                ? `${program.name} assigned to ${client.name}: ${plural(result.sessions, 'workout')} from ${dayShort(result.first_date)}`
+                : `${program.name} assigned to ${client.name}`
+            );
+            onAssigned?.();
+          }}
+        />
       </div>
-
-      {workoutEdit && (
-        <WorkoutBuilder
-          target={{ kind: 'template', workout: workoutEdit.workout, canEdit: !workoutEdit.workout || mine(workoutEdit.workout.created_by) }}
-          exercises={exercises}
-          today={today}
-          onClose={() => setWorkoutEdit(null)}
-          onSaved={(saved) => {
-            if (saved) setWorkouts((prev) => upsert(prev, saved));
-            setWorkoutEdit(null);
-          }}
-          onArchived={(id) => {
-            setWorkouts((prev) => (prev ?? []).filter((w) => w.id !== id));
-            setWorkoutEdit(null);
-          }}
-          onExerciseCreated={(e) => setExercises((prev) => upsert(prev, e))}
-        />
-      )}
-
-      {programEdit && (
-        <ProgramBuilder
-          program={programEdit.program}
-          canEdit={!programEdit.program || mine(programEdit.program.created_by)}
-          workouts={workouts}
-          exercises={exercises}
-          today={today}
-          onClose={() => setProgramEdit(null)}
-          onSaved={(saved) => {
-            setPrograms((prev) => upsert(prev, saved));
-            setProgramEdit(null);
-          }}
-          onArchived={(id) => {
-            setPrograms((prev) => (prev ?? []).filter((p) => p.id !== id));
-            setProgramEdit(null);
-          }}
-          onWorkoutCreated={(w) => setWorkouts((prev) => upsert(prev, w))}
-          onExerciseCreated={(e) => setExercises((prev) => upsert(prev, e))}
-        />
-      )}
-
-      <ExerciseFormSheet
-        open={!!exerciseEdit}
-        exercise={exerciseEdit?.exercise ?? null}
-        initialName={exerciseEdit && !exerciseEdit.exercise ? query.trim() : ''}
-        canEdit={!exerciseEdit?.exercise || (role === 'admin' ? true : !exerciseEdit.exercise.is_builtin && exerciseEdit.exercise.created_by === viewerId)}
-        onClose={() => setExerciseEdit(null)}
-        onSaved={(saved) => {
-          setExercises((prev) => upsert(prev, saved));
-          toast.success(exerciseEdit?.exercise ? 'Exercise saved' : `${saved.name} added to the library`);
-          setExerciseEdit(null);
-        }}
-        onArchived={(id) => {
-          setExercises((prev) => (prev ?? []).filter((e) => e.id !== id));
-          toast.success('Exercise retired');
-          setExerciseEdit(null);
-        }}
-      />
-
-      <AssignSheet
-        open={!!assignFor}
-        today={today}
-        clients={clients}
-        program={assignFor}
-        onClose={() => setAssignFor(null)}
-        onAssigned={(result, client, program) => {
-          setAssignFor(null);
-          toast.success(
-            result.sessions > 0 && result.first_date
-              ? `${program.name} assigned to ${client.name}: ${plural(result.sessions, 'workout')} from ${dayShort(result.first_date)}`
-              : `${program.name} assigned to ${client.name}`
-          );
-          onAssigned?.();
-        }}
-      />
-    </div>
+    </Portal>
   );
 }
 

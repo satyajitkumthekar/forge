@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import WeekSelector from '@/components/admin/WeekSelector';
 import Sheet from '@/components/training/Sheet';
 import StatePill from '@/components/training/StatePill';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
 import type { TrainingRange, TrainingSession } from '@/types/training';
 import {
   addDays,

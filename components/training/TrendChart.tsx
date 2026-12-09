@@ -46,7 +46,8 @@ export default function TrendChart({ points, compact = false, height, unit }: Tr
   const h = height ?? (compact ? 28 : 150);
 
   if (compact) {
-    const last = xy[xy.length - 1];
+    // In a list every row's latest point sits on the right edge, a lone one too
+    const last = points.length === 1 ? { ...xy[0], x: 100 } : xy[xy.length - 1];
     return (
       <div className="relative w-[72px]" style={{ height: h }} aria-hidden>
         {points.length > 1 && (

@@ -9,7 +9,7 @@ import React, { useEffect, useState } from 'react';
 import Sheet from '@/components/training/Sheet';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
 import { Chips, FieldLabel, TextArea } from '@/components/training/admin/fields';
 import { db } from '@/lib/database';
 import type { BodyPart, Equipment, Exercise, ExerciseKind } from '@/types/training';

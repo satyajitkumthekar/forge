@@ -8,13 +8,14 @@
 import React, { useEffect, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
 import Input from '@/components/ui/Input';
 import WorkoutBuilder from '@/components/training/admin/WorkoutBuilder';
 import { NumBox, SectionLabel, SelectBox, TextArea } from '@/components/training/admin/fields';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import type { Exercise, Program, ProgramContent, Workout } from '@/types/training';
+import Portal from '../Portal';
 import {
   cardioSummary,
   LIMITS,
@@ -244,173 +245,175 @@ export default function ProgramBuilder({
   const title = program ? (asCopy ? 'Copy program' : 'Edit program') : 'New program';
 
   return (
-    <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="bg-paper-raised border-b border-line px-4 md:px-6 py-3" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
-        <div className="max-w-2xl mx-auto flex items-center gap-2">
-          <button
-            onClick={close}
-            className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-            aria-label="Back"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold tracking-tight text-ink truncate">{title}</h1>
-            {asCopy && <p className="text-[11px] text-ink-muted truncate">Made by another coach. Saving makes your own copy.</p>}
+    <Portal>
+      <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="bg-paper-raised border-b border-line px-4 md:px-6 py-3" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
+          <div className="max-w-2xl mx-auto flex items-center gap-2">
+            <button
+              onClick={close}
+              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+              aria-label="Back"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold tracking-tight text-ink truncate">{title}</h1>
+              {asCopy && <p className="text-[11px] text-ink-muted truncate">Made by another coach. Saving makes your own copy.</p>}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
-        <div className="max-w-2xl mx-auto space-y-5 pb-10">
-          <Input
-            id="program-name"
-            label="Program name"
-            placeholder='e.g. "Upper/Lower 4 days"'
-            value={name}
-            onChange={(e) => edit(() => setName(e.target.value))}
-            maxLength={120}
-            autoFocus={!program}
-          />
-          <TextArea
-            id="program-notes"
-            label="Notes for the client (optional)"
-            value={notes}
-            onChange={(v) => edit(() => setNotes(v))}
-            max={LIMITS.instructionsMax}
-            rows={2}
-            placeholder="Shown on their Today screen, e.g. Add 2.5 kg when you hit the top of the rep range on every set."
-          />
-
-          {loadError && !workouts && (
-            <div className="rounded-card border border-danger/20 bg-danger-soft px-4 py-3 flex items-center justify-between gap-3" role="alert">
-              <span className="text-sm text-danger">{loadError}</span>
-              <Button size="sm" variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
-                Try again
-              </Button>
-            </div>
-          )}
-
-          {phases.map((phase, p) => (
-            <PhaseCard
-              key={p}
-              phase={phase}
-              index={p}
-              multi={phases.length > 1}
-              workouts={sortedWorkouts}
-              loading={!workouts && !loadError}
-              failed={!workouts && !!loadError}
-              onRename={(v) => patchPhase(p, { name: v })}
-              onWeeks={(v) => patchPhase(p, { weeks: v })}
-              onToggle={(d) => toggleDay(p, d)}
-              onWorkout={(d, v) => setDayWorkout(p, d, v)}
-              onRemove={() => edit(() => setPhases((prev) => prev.filter((_, i) => i !== p)))}
+        <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
+          <div className="max-w-2xl mx-auto space-y-5 pb-10">
+            <Input
+              id="program-name"
+              label="Program name"
+              placeholder='e.g. "Upper/Lower 4 days"'
+              value={name}
+              onChange={(e) => edit(() => setName(e.target.value))}
+              maxLength={120}
+              autoFocus={!program}
             />
-          ))}
+            <TextArea
+              id="program-notes"
+              label="Notes for the client (optional)"
+              value={notes}
+              onChange={(v) => edit(() => setNotes(v))}
+              max={LIMITS.instructionsMax}
+              rows={2}
+              placeholder="Shown on their Today screen, e.g. Add 2.5 kg when you hit the top of the rep range on every set."
+            />
 
-          {phases.length < LIMITS.phasesMax && (
-            <div>
-              <Button
-                variant="secondary"
-                fullWidth
-                onClick={() =>
-                  edit(() =>
-                    setPhases((prev) => {
-                      const last = prev[prev.length - 1] ?? emptyPhase();
-                      return [...prev, { name: '', weeks: last.weeks, on: [...last.on], workout: [...last.workout] }];
-                    })
-                  )
-                }
-              >
-                + Add phase
-              </Button>
-              <p className="text-xs text-ink-muted mt-1.5 text-center">Copies the layout above. Phases run one after another.</p>
-            </div>
-          )}
-
-          {/* Cardio habit */}
-          <Card className="p-4">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span>
-                <span className="block text-sm font-semibold tracking-tight text-ink">Cardio habit</span>
-                <span className="block text-xs text-ink-muted">One tick on the days you choose, with minutes.</span>
-              </span>
-              <input
-                type="checkbox"
-                checked={cardioOn}
-                onChange={(e) => edit(() => setCardioOn(e.target.checked))}
-                className="h-5 w-5 accent-ink"
-              />
-            </label>
-            {cardioOn && (
-              <div className="mt-3 space-y-3 animate-fade-in">
-                <div className="flex items-center gap-2">
-                  <NumBox value={cardioMinutes} onChange={(v) => edit(() => setCardioMinutes(v))} width="w-16" aria-label="Cardio minutes" />
-                  <span className="text-xs text-ink-muted">minutes on</span>
-                </div>
-                <DayToggles
-                  on={Array.from({ length: 7 }, (_, d) => cardioDays.includes(d + 1))}
-                  onToggle={(d) =>
-                    edit(() => setCardioDays((prev) => (prev.includes(d + 1) ? prev.filter((x) => x !== d + 1) : [...prev, d + 1])))
-                  }
-                  label="Cardio days"
-                />
+            {loadError && !workouts && (
+              <div className="rounded-card border border-danger/20 bg-danger-soft px-4 py-3 flex items-center justify-between gap-3" role="alert">
+                <span className="text-sm text-danger">{loadError}</span>
+                <Button size="sm" variant="secondary" onClick={() => setReloadKey((k) => k + 1)}>
+                  Try again
+                </Button>
               </div>
             )}
-          </Card>
 
-          {program && canEdit && onArchived && (
-            <button onClick={() => setConfirm('archive')} disabled={busy} className="text-xs font-medium text-danger hover:underline">
-              Retire this program
-            </button>
-          )}
-        </div>
-      </div>
+            {phases.map((phase, p) => (
+              <PhaseCard
+                key={p}
+                phase={phase}
+                index={p}
+                multi={phases.length > 1}
+                workouts={sortedWorkouts}
+                loading={!workouts && !loadError}
+                failed={!workouts && !!loadError}
+                onRename={(v) => patchPhase(p, { name: v })}
+                onWeeks={(v) => patchPhase(p, { weeks: v })}
+                onToggle={(d) => toggleDay(p, d)}
+                onWorkout={(d, v) => setDayWorkout(p, d, v)}
+                onRemove={() => edit(() => setPhases((prev) => prev.filter((_, i) => i !== p)))}
+              />
+            ))}
 
-      <div className="bg-paper-raised/85 backdrop-blur-sm border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-        <div className="max-w-2xl mx-auto px-4 py-3">
-          <div className="mb-2 text-xs text-ink-soft tabular-nums text-center">
-            {liveOk ? programSummary(live) : 'Set the number of weeks'}
-            {live.cardio && live.cardio.minutes > 0 ? ` · ${cardioSummary(live)}` : ''}
+            {phases.length < LIMITS.phasesMax && (
+              <div>
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() =>
+                    edit(() =>
+                      setPhases((prev) => {
+                        const last = prev[prev.length - 1] ?? emptyPhase();
+                        return [...prev, { name: '', weeks: last.weeks, on: [...last.on], workout: [...last.workout] }];
+                      })
+                    )
+                  }
+                >
+                  + Add phase
+                </Button>
+                <p className="text-xs text-ink-muted mt-1.5 text-center">Copies the layout above. Phases run one after another.</p>
+              </div>
+            )}
+
+            {/* Cardio habit */}
+            <Card className="p-4">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <span className="block text-sm font-semibold tracking-tight text-ink">Cardio habit</span>
+                  <span className="block text-xs text-ink-muted">One tick on the days you choose, with minutes.</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={cardioOn}
+                  onChange={(e) => edit(() => setCardioOn(e.target.checked))}
+                  className="h-5 w-5 accent-ink"
+                />
+              </label>
+              {cardioOn && (
+                <div className="mt-3 space-y-3 animate-fade-in">
+                  <div className="flex items-center gap-2">
+                    <NumBox value={cardioMinutes} onChange={(v) => edit(() => setCardioMinutes(v))} width="w-16" aria-label="Cardio minutes" />
+                    <span className="text-xs text-ink-muted">minutes on</span>
+                  </div>
+                  <DayToggles
+                    on={Array.from({ length: 7 }, (_, d) => cardioDays.includes(d + 1))}
+                    onToggle={(d) =>
+                      edit(() => setCardioDays((prev) => (prev.includes(d + 1) ? prev.filter((x) => x !== d + 1) : [...prev, d + 1])))
+                    }
+                    label="Cardio days"
+                  />
+                </div>
+              )}
+            </Card>
+
+            {program && canEdit && onArchived && (
+              <button onClick={() => setConfirm('archive')} disabled={busy} className="text-xs font-medium text-danger hover:underline">
+                Retire this program
+              </button>
+            )}
           </div>
-          {error && (
-            <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs" role="alert">
-              {error}
+        </div>
+
+        <div className="bg-paper-raised/85 backdrop-blur-sm border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+          <div className="max-w-2xl mx-auto px-4 py-3">
+            <div className="mb-2 text-xs text-ink-soft tabular-nums text-center">
+              {liveOk ? programSummary(live) : 'Set the number of weeks'}
+              {live.cardio && live.cardio.minutes > 0 ? ` · ${cardioSummary(live)}` : ''}
             </div>
-          )}
-          <div className="flex gap-2">
-            <Button variant="secondary" className="flex-1" onClick={close} disabled={busy}>
-              Cancel
-            </Button>
-            <Button className="flex-1" onClick={save} disabled={busy}>
-              {busy ? 'Saving…' : asCopy ? 'Save as my copy' : program ? 'Save program' : 'Add to library'}
-            </Button>
+            {error && (
+              <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs" role="alert">
+                {error}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={close} disabled={busy}>
+                Cancel
+              </Button>
+              <Button className="flex-1" onClick={save} disabled={busy}>
+                {busy ? 'Saving…' : asCopy ? 'Save as my copy' : program ? 'Save program' : 'Add to library'}
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <ConfirmDialog
-        open={confirm === 'archive'}
-        title={`Retire ${program?.name ?? 'this program'}?`}
-        message="It leaves the library and can't be assigned again. Clients already on it keep going."
-        confirmLabel="Retire"
-        destructive
-        onConfirm={archive}
-        onCancel={() => setConfirm(null)}
-      />
-      <ConfirmDialog
-        open={confirm === 'discard'}
-        title="Leave without saving?"
-        message="Your changes to this program will be lost."
-        confirmLabel="Leave"
-        cancelLabel="Keep editing"
-        destructive
-        onConfirm={onClose}
-        onCancel={() => setConfirm(null)}
-      />
-    </div>
+        <ConfirmDialog
+          open={confirm === 'archive'}
+          title={`Retire ${program?.name ?? 'this program'}?`}
+          message="It leaves the library and can't be assigned again. Clients already on it keep going."
+          confirmLabel="Retire"
+          destructive
+          onConfirm={archive}
+          onCancel={() => setConfirm(null)}
+        />
+        <ConfirmDialog
+          open={confirm === 'discard'}
+          title="Leave without saving?"
+          message="Your changes to this program will be lost."
+          confirmLabel="Leave"
+          cancelLabel="Keep editing"
+          destructive
+          onConfirm={onClose}
+          onCancel={() => setConfirm(null)}
+        />
+      </div>
+    </Portal>
   );
 }
 

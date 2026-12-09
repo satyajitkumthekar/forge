@@ -1,6 +1,6 @@
 /**
  * MoveSheet - move one planned workout to another day, today up to 62 days
- * ahead. Everything the coach set (exercises, targets, notes) comes along.
+ * ahead (MOVE_DAYS). Everything the coach set (exercises, targets, notes) comes along.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -10,25 +10,49 @@ import Button from '@/components/ui/Button';
 import { db } from '@/lib/database';
 import { addDays, dayShort, relativeDay, trainingErrorMessage } from '@/utils/training';
 
+/** How far ahead a workout can move (also the most one load can cover) */
+const MOVE_DAYS = 62;
+
 interface MoveSheetProps {
   session: { id: string; name: string; session_date: string } | null;
+  /** Whose calendar it is: the sheet loads every day it can reach for the dots */
+  userId: string;
   today: string;
-  /** Days that already have a workout (shown with a dot) */
+  /** Days already known to have a workout, dotted while the rest load */
   marked?: Set<string>;
   onClose: () => void;
   onMoved: (newDate: string) => void;
 }
 
-export default function MoveSheet({ session, today, marked, onClose, onMoved }: MoveSheetProps) {
+export default function MoveSheet({ session, userId, today, marked, onClose, onMoved }: MoveSheetProps) {
   const [date, setDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reachable, setReachable] = useState<Set<string> | null>(null);
 
+  const sessionId = session?.id;
   useEffect(() => {
     setDate(null);
     setError(null);
     setBusy(false);
-  }, [session?.id]);
+    setReachable(null);
+    if (!sessionId) return;
+    // The screen behind only loaded a few weeks, and a dot missing from a
+    // later day would read as "free". If this fails the dots stay as they
+    // were: they're a hint, and the move itself still reports its own errors.
+    let live = true;
+    db.training
+      .getRange(userId, today, addDays(today, MOVE_DAYS))
+      .then((range) => {
+        if (live) setReachable(new Set(range.sessions.filter((s) => s.status !== 'removed').map((s) => s.session_date)));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [sessionId, userId, today]);
+
+  const dots = reachable ? new Set([...(marked ?? []), ...reachable]) : marked;
 
   if (!session) return null;
 
@@ -84,11 +108,11 @@ export default function MoveSheet({ session, today, marked, onClose, onMoved }: 
         </div>
         <DayPicker
           min={today}
-          max={addDays(today, 62)}
+          max={addDays(today, MOVE_DAYS)}
           value={date}
           onChange={setDate}
           today={today}
-          marked={marked}
+          marked={dots}
           current={session.session_date}
         />
         {error && (

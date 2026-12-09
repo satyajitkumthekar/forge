@@ -13,7 +13,7 @@
 import React, { useEffect, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
 import Input from '@/components/ui/Input';
 import Sheet from '@/components/training/Sheet';
 import ExercisePickerSheet from '@/components/training/admin/ExercisePickerSheet';
@@ -22,6 +22,7 @@ import { NumBox, SectionLabel, TextArea } from '@/components/training/admin/fiel
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import type { Exercise, ExerciseKind, SetTarget, TrainingSession, Workout, WorkoutBlock } from '@/types/training';
+import Portal from '../Portal';
 import {
   allSetsSame,
   blockSummary,
@@ -339,190 +340,192 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
   const parsedCount = blocks.reduce((sum, b) => sum + (b.vary ? b.sets.length : parseWhole(b.count) ?? 0), 0);
 
   return (
-    <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
-      {/* Header */}
-      <div className="bg-paper-raised border-b border-line px-4 md:px-6 py-3" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
-        <div className="max-w-2xl mx-auto flex items-center gap-2">
-          <button
-            onClick={close}
-            className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-            aria-label="Back"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base font-semibold tracking-tight text-ink truncate">{title}</h1>
-            {subtitle && <p className="text-[11px] text-ink-muted truncate">{subtitle}</p>}
+    <Portal>
+      <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
+        {/* Header */}
+        <div className="bg-paper-raised border-b border-line px-4 md:px-6 py-3" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
+          <div className="max-w-2xl mx-auto flex items-center gap-2">
+            <button
+              onClick={close}
+              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+              aria-label="Back"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold tracking-tight text-ink truncate">{title}</h1>
+              {subtitle && <p className="text-[11px] text-ink-muted truncate">{subtitle}</p>}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
-        <div className="max-w-2xl mx-auto space-y-4 pb-10">
-          <Input
-            id="workout-name"
-            label="Workout name"
-            placeholder='e.g. "Upper A"'
-            value={name}
-            onChange={(e) => edit(() => setName(e.target.value))}
-            maxLength={120}
-            autoFocus={!source}
-          />
-          <TextArea
-            id="workout-instructions"
-            label="Instructions (optional)"
-            value={instructions}
-            onChange={(v) => edit(() => setInstructions(v))}
-            max={LIMITS.instructionsMax}
-            rows={2}
-            placeholder="Shown before they start, e.g. Warm up 5 minutes on the bike first."
-          />
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
+          <div className="max-w-2xl mx-auto space-y-4 pb-10">
+            <Input
+              id="workout-name"
+              label="Workout name"
+              placeholder='e.g. "Upper A"'
+              value={name}
+              onChange={(e) => edit(() => setName(e.target.value))}
+              maxLength={120}
+              autoFocus={!source}
+            />
+            <TextArea
+              id="workout-instructions"
+              label="Instructions (optional)"
+              value={instructions}
+              onChange={(v) => edit(() => setInstructions(v))}
+              max={LIMITS.instructionsMax}
+              rows={2}
+              placeholder="Shown before they start, e.g. Warm up 5 minutes on the bike first."
+            />
 
-          <div>
-            <SectionLabel right={blocks.length > 0 ? <span className="text-xs text-ink-muted tabular-nums">{plural(blocks.length, 'exercise')} · {plural(parsedCount, 'set')}</span> : undefined}>
-              Exercises
-            </SectionLabel>
-            {blocks.length === 0 ? (
-              <div className="rounded-card border border-dashed border-line-strong px-4 py-8 text-center">
-                <p className="text-sm font-medium text-ink">No exercises yet</p>
-                <p className="text-xs text-ink-muted mt-1">Add them from the library. You can set sets, reps, kg and tempo for each.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {blocks.map((block, index) => (
-                  <BlockEditor
-                    key={block.key}
-                    block={block}
-                    index={index}
-                    last={index === blocks.length - 1}
-                    onChange={(patch) => updateBlock(index, patch)}
-                    onMove={(by) => moveBlock(index, by)}
-                    onRemove={() => removeBlock(index)}
-                  />
-                ))}
+            <div>
+              <SectionLabel right={blocks.length > 0 ? <span className="text-xs text-ink-muted tabular-nums">{plural(blocks.length, 'exercise')} · {plural(parsedCount, 'set')}</span> : undefined}>
+                Exercises
+              </SectionLabel>
+              {blocks.length === 0 ? (
+                <div className="rounded-card border border-dashed border-line-strong px-4 py-8 text-center">
+                  <p className="text-sm font-medium text-ink">No exercises yet</p>
+                  <p className="text-xs text-ink-muted mt-1">Add them from the library. You can set sets, reps, kg and tempo for each.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {blocks.map((block, index) => (
+                    <BlockEditor
+                      key={block.key}
+                      block={block}
+                      index={index}
+                      last={index === blocks.length - 1}
+                      onChange={(patch) => updateBlock(index, patch)}
+                      onMove={(by) => moveBlock(index, by)}
+                      onRemove={() => removeBlock(index)}
+                    />
+                  ))}
+                </div>
+              )}
+              <Button variant="secondary" fullWidth className="mt-3" onClick={() => setPickerOpen(true)} disabled={blocks.length >= LIMITS.blocksMax}>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                </svg>
+                Add exercise
+              </Button>
+            </div>
+
+            {target.kind === 'template' && target.workout && target.canEdit && onArchived && (
+              <button onClick={() => setConfirm('archive')} disabled={busy} className="text-xs font-medium text-danger hover:underline">
+                Retire this workout
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="bg-paper-raised/85 backdrop-blur-sm border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+          <div className="max-w-2xl mx-auto px-4 py-3">
+            {error && (
+              <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs" role="alert">
+                {error}
               </div>
             )}
-            <Button variant="secondary" fullWidth className="mt-3" onClick={() => setPickerOpen(true)} disabled={blocks.length >= LIMITS.blocksMax}>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              Add exercise
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={close} disabled={busy}>
+                Cancel
+              </Button>
+              <Button className="flex-1" onClick={save} disabled={busy || (!canEdit && !asCopy)}>
+                {busy ? 'Saving…' : asCopy ? 'Save as my copy' : target.kind === 'session' ? 'Save changes' : target.workout ? 'Save workout' : 'Add to library'}
+              </Button>
+            </div>
           </div>
-
-          {target.kind === 'template' && target.workout && target.canEdit && onArchived && (
-            <button onClick={() => setConfirm('archive')} disabled={busy} className="text-xs font-medium text-danger hover:underline">
-              Retire this workout
-            </button>
-          )}
         </div>
-      </div>
 
-      {/* Footer */}
-      <div className="bg-paper-raised/85 backdrop-blur-sm border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-        <div className="max-w-2xl mx-auto px-4 py-3">
-          {error && (
-            <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs" role="alert">
-              {error}
+        <ExercisePickerSheet
+          open={pickerOpen}
+          exercises={exercises}
+          onClose={() => setPickerOpen(false)}
+          onPick={(picked) => {
+            setPickerOpen(false);
+            const room = LIMITS.blocksMax - blocks.length;
+            if (picked.length > room) {
+              toast.info(
+                room > 0
+                  ? `A workout holds up to ${LIMITS.blocksMax} exercises, so only the first ${plural(room, 'exercise')} went in.`
+                  : `A workout holds up to ${LIMITS.blocksMax} exercises. Remove one to add another.`
+              );
+            }
+            if (room > 0) edit(() => setBlocks((prev) => [...prev, ...picked.map(fromExercise)].slice(0, LIMITS.blocksMax)));
+          }}
+          onCreate={(typed) => {
+            setPickerOpen(false);
+            setCreating(typed);
+          }}
+        />
+
+        <ExerciseFormSheet
+          open={creating !== null}
+          exercise={null}
+          initialName={creating ?? ''}
+          canEdit
+          onClose={() => setCreating(null)}
+          onSaved={(created) => {
+            setCreating(null);
+            setExercises((prev) => (prev ? [...prev, created].sort((a, b) => a.name.localeCompare(b.name)) : prev));
+            onExerciseCreated?.(created);
+            if (blocks.length < LIMITS.blocksMax) {
+              edit(() => setBlocks((prev) => [...prev, fromExercise(created)].slice(0, LIMITS.blocksMax)));
+              toast.success(`${created.name} added to the library`);
+            } else {
+              toast.info(`${created.name} is in the library. This workout already has ${LIMITS.blocksMax} exercises, so remove one to add it.`);
+            }
+          }}
+        />
+
+        <Sheet
+          open={!!scopeFor}
+          title="Save the change for"
+          subtitle={target.kind === 'session' ? `${target.clientName}'s calendar` : undefined}
+          onClose={() => setScopeFor(null)}
+        >
+          {scopeFor && target.kind === 'session' && (
+            <div className="space-y-2">
+              <ScopeOption
+                title="Just this workout"
+                detail={`${target.session.name} on ${dayShort(target.session.session_date)}`}
+                onPress={() => saveSession(scopeFor, 'one')}
+              />
+              <ScopeOption
+                title={`All upcoming ${target.session.name}`}
+                detail="Every planned copy in this program from today on, including any you changed one at a time. Workouts already started or done stay as they were."
+                onPress={() => saveSession(scopeFor, 'upcoming')}
+              />
             </div>
           )}
-          <div className="flex gap-2">
-            <Button variant="secondary" className="flex-1" onClick={close} disabled={busy}>
-              Cancel
-            </Button>
-            <Button className="flex-1" onClick={save} disabled={busy || (!canEdit && !asCopy)}>
-              {busy ? 'Saving…' : asCopy ? 'Save as my copy' : target.kind === 'session' ? 'Save changes' : target.workout ? 'Save workout' : 'Add to library'}
-            </Button>
-          </div>
-        </div>
+        </Sheet>
+
+        <ConfirmDialog
+          open={confirm === 'archive'}
+          title={`Retire ${source?.name ?? 'this workout'}?`}
+          message="It leaves the library and the pickers. Programs that use it need a different workout before they can be assigned again. Clients already on it keep their copy."
+          confirmLabel="Retire"
+          destructive
+          onConfirm={archive}
+          onCancel={() => setConfirm(null)}
+        />
+        <ConfirmDialog
+          open={confirm === 'discard'}
+          title="Leave without saving?"
+          message="Your changes to this workout will be lost."
+          confirmLabel="Leave"
+          cancelLabel="Keep editing"
+          destructive
+          onConfirm={onClose}
+          onCancel={() => setConfirm(null)}
+        />
       </div>
-
-      <ExercisePickerSheet
-        open={pickerOpen}
-        exercises={exercises}
-        onClose={() => setPickerOpen(false)}
-        onPick={(picked) => {
-          setPickerOpen(false);
-          const room = LIMITS.blocksMax - blocks.length;
-          if (picked.length > room) {
-            toast.info(
-              room > 0
-                ? `A workout holds up to ${LIMITS.blocksMax} exercises, so only the first ${plural(room, 'exercise')} went in.`
-                : `A workout holds up to ${LIMITS.blocksMax} exercises. Remove one to add another.`
-            );
-          }
-          if (room > 0) edit(() => setBlocks((prev) => [...prev, ...picked.map(fromExercise)].slice(0, LIMITS.blocksMax)));
-        }}
-        onCreate={(typed) => {
-          setPickerOpen(false);
-          setCreating(typed);
-        }}
-      />
-
-      <ExerciseFormSheet
-        open={creating !== null}
-        exercise={null}
-        initialName={creating ?? ''}
-        canEdit
-        onClose={() => setCreating(null)}
-        onSaved={(created) => {
-          setCreating(null);
-          setExercises((prev) => (prev ? [...prev, created].sort((a, b) => a.name.localeCompare(b.name)) : prev));
-          onExerciseCreated?.(created);
-          if (blocks.length < LIMITS.blocksMax) {
-            edit(() => setBlocks((prev) => [...prev, fromExercise(created)].slice(0, LIMITS.blocksMax)));
-            toast.success(`${created.name} added to the library`);
-          } else {
-            toast.info(`${created.name} is in the library. This workout already has ${LIMITS.blocksMax} exercises, so remove one to add it.`);
-          }
-        }}
-      />
-
-      <Sheet
-        open={!!scopeFor}
-        title="Save the change for"
-        subtitle={target.kind === 'session' ? `${target.clientName}'s calendar` : undefined}
-        onClose={() => setScopeFor(null)}
-      >
-        {scopeFor && target.kind === 'session' && (
-          <div className="space-y-2">
-            <ScopeOption
-              title="Just this workout"
-              detail={`${target.session.name} on ${dayShort(target.session.session_date)}`}
-              onPress={() => saveSession(scopeFor, 'one')}
-            />
-            <ScopeOption
-              title={`All upcoming ${target.session.name}`}
-              detail="Every planned copy in this program from today on, including any you changed one at a time. Workouts already started or done stay as they were."
-              onPress={() => saveSession(scopeFor, 'upcoming')}
-            />
-          </div>
-        )}
-      </Sheet>
-
-      <ConfirmDialog
-        open={confirm === 'archive'}
-        title={`Retire ${source?.name ?? 'this workout'}?`}
-        message="It leaves the library and the pickers. Programs that use it need a different workout before they can be assigned again. Clients already on it keep their copy."
-        confirmLabel="Retire"
-        destructive
-        onConfirm={archive}
-        onCancel={() => setConfirm(null)}
-      />
-      <ConfirmDialog
-        open={confirm === 'discard'}
-        title="Leave without saving?"
-        message="Your changes to this workout will be lost."
-        confirmLabel="Leave"
-        cancelLabel="Keep editing"
-        destructive
-        onConfirm={onClose}
-        onCancel={() => setConfirm(null)}
-      />
-    </div>
+    </Portal>
   );
 }
 
