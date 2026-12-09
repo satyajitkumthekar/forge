@@ -1,17 +1,21 @@
 /**
- * CoachTable - weekly coach-analytics table with expandable per-user rows
- * (Table/Log timeline views and AI Coaching analysis).
+ * CoachTable - the weekly grid: one row per client with the week's food,
+ * training words and weight, and an open row with the weight chart and each
+ * day's food (Table or Log) and training.
  * Stateless: expansion, view-mode, and data caches live in the parent and
  * arrive as props; all mutations are delegated through the on* callbacks.
  */
 
 import React from 'react';
 import { format, addDays } from 'date-fns';
-import type { CoachAnalyticsRow, FoodEntry, MacroVisibility, MealCoachingAnalysis, MealPhoto } from '@/types';
+import type { CoachAnalyticsRow, FoodEntry, MacroVisibility, MealPhoto } from '@/types';
 import { SkeletonRow } from '@/components/ui/Skeleton';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import DayTimeline from '@/components/admin/DayTimeline';
-import CoachingAnalysisTable from '@/components/admin/CoachingAnalysisTable';
+import WeightCell from '@/components/admin/WeightCell';
+import WeightStrip from '@/components/admin/WeightStrip';
+import type { WeightTrend } from '@/lib/db-weight';
+import { weighInOn } from '@/utils/weight';
 import { getCaloriesColor, getProteinColor, getDeficitDisplay } from '@/components/admin/helpers';
 import TrainingDayBlock from '@/components/training/admin/TrainingDayBlock';
 import type { TrainingRange } from '@/types/training';
@@ -38,28 +42,21 @@ interface CoachTableProps {
   expandedRowsData: Map<string, Record<string, FoodEntry[]>>;
   /** Client meal photos (last 7 days) by user, then meal id */
   mealPhotosData?: Map<string, Record<string, MealPhoto>>;
-  expandedRowViewMode: Map<string, 'table' | 'log' | 'coaching'>;
-  coachingAnalysisData: Map<string, MealCoachingAnalysis>;
-  loadingCoaching: Set<string>;
+  expandedRowViewMode: Map<string, 'table' | 'log'>;
   onToggleExpand: (userId: string) => void;
-  onUpdateViewMode: (userId: string, mode: 'table' | 'log' | 'coaching') => void;
-  onRefreshCoaching: (userId: string) => void;
+  onUpdateViewMode: (userId: string, mode: 'table' | 'log') => void;
   /** Client timezone lookup — timelines render log times in the client's clock */
   getTimezone?: (userId: string) => string | null | undefined;
   /** Client number-switch lookup: the day view shows carbs and fat only for
    *  a client who is shown them. The weekly grid stays calories and protein. */
   getMacroVisibility?: (userId: string) => MacroVisibility;
-  /** Opens the anchor-cookbook panel for a client */
-  onOpenCookbooks?: (userId: string, email: string) => void;
-  /** Morning-practice marker for a logged day cell; null = no marker */
-  getReflectionMarker?: (
-    userId: string,
-    dateStr: string
-  ) => 'view' | 'in_progress' | 'missed' | 'incomplete' | null;
-  /** Opens the reflections panel focused on one day's transcript */
-  onViewReflection?: (userId: string, email: string, dateStr: string) => void;
-  /** Opens the reflections panel for a client (week view) */
-  onOpenReflections?: (userId: string, email: string) => void;
+  /** Opens the cookbook (PDF) panel for a client */
+  onOpenCookbook?: (userId: string, email: string) => void;
+  /** Weigh-ins by client: their latest, and every weigh-in since the date loaded */
+  weightTrends?: Map<string, WeightTrend>;
+  weightLoading?: boolean;
+  weightFailed?: boolean;
+  onRetryWeight?: () => void;
   /** Training words for a day cell, shown even on days with no food */
   getTrainingMarker?: (userId: string, dateStr: string) => TrainingDayMarker | null;
   /** Each open row's training, tagged with the week it was loaded for */
@@ -81,17 +78,15 @@ export default function CoachTable({
   expandedRowsData,
   mealPhotosData,
   expandedRowViewMode,
-  coachingAnalysisData,
-  loadingCoaching,
   onToggleExpand,
   onUpdateViewMode,
-  onRefreshCoaching,
   getTimezone,
   getMacroVisibility,
-  onOpenCookbooks,
-  getReflectionMarker,
-  onViewReflection,
-  onOpenReflections,
+  onOpenCookbook,
+  weightTrends,
+  weightLoading = false,
+  weightFailed = false,
+  onRetryWeight,
   getTrainingMarker,
   trainingData,
   onOpenTraining,
@@ -109,11 +104,12 @@ export default function CoachTable({
       <table className="w-full">
         <thead>
           <tr className="bg-paper-inset border-b border-line">
-            <th className={`${headerCellClass} text-left sticky left-0 bg-paper-inset z-10 scroll-edge-r`}>Email</th>
+            <th className={`${headerCellClass} text-left sticky left-0 bg-paper-inset z-10 scroll-edge-r`}>Client</th>
             <th className={`${headerCellClass} text-left`}>Target</th>
             <th className={`${headerCellClass} text-left`}>Weekly Avg</th>
             <th className={`${headerCellClass} text-left`}>Daily Avg +-</th>
             <th className={`${headerCellClass} text-left`}>Weekly Total</th>
+            <th className={`${headerCellClass} text-left`}>Weight</th>
             <th className={`${headerCellClass} text-center`}>Mon</th>
             <th className={`${headerCellClass} text-center`}>Tue</th>
             <th className={`${headerCellClass} text-center`}>Wed</th>
@@ -129,6 +125,7 @@ export default function CoachTable({
             const weeklyDeficitDisplay = getDeficitDisplay(user.weekly_deficit, user.target_calories, user.maintenance_calories);
             const isExpanded = expandedRows.has(user.user_id);
             const isLoading = loadingExpanded.has(user.user_id);
+            const weight = weightTrends?.get(user.user_id);
 
             return (
               <React.Fragment key={user.user_id}>
@@ -169,6 +166,9 @@ export default function CoachTable({
                     <div className={`font-semibold ${weeklyDeficitDisplay.color}`}>{Math.abs(user.weekly_deficit)} cal</div>
                     <div className="text-ink-faint text-xs mt-1">({user.days_logged} days)</div>
                   </td>
+                  <td className="px-4 py-4 text-xs">
+                    <WeightCell trend={weight} loading={weightLoading && !weightTrends} failed={weightFailed} today={today} />
+                  </td>
                   {/* Day 1-7 */}
                   {[
                     [user.d1_calories, user.d1_protein],
@@ -182,7 +182,6 @@ export default function CoachTable({
                     const calColor = getCaloriesColor(cal, user.target_calories, user.maintenance_calories);
                     const proColor = getProteinColor(Number(pro), user.target_protein);
                     const dateStr = format(addDays(weekStart, idx), 'yyyy-MM-dd');
-                    const marker = cal === 0 ? null : getReflectionMarker?.(user.user_id, dateStr) ?? null;
                     const training = getTrainingMarker?.(user.user_id, dateStr) ?? null;
 
                     return (
@@ -197,21 +196,6 @@ export default function CoachTable({
                             <div className={`px-2 py-1 rounded-full text-xs font-bold text-center tabular-nums ${proColor}`}>
                               {Number(pro).toFixed(0)}g
                             </div>
-                            {/* Morning-practice marker for the day */}
-                            {marker === 'view' ? (
-                              <button
-                                onClick={() => onViewReflection?.(user.user_id, user.email, dateStr)}
-                                className="w-full text-center text-[10px] font-semibold text-accent-700 hover:underline"
-                              >
-                                view
-                              </button>
-                            ) : marker === 'incomplete' ? (
-                              <div className="text-center text-[10px] font-medium text-warn">incomplete</div>
-                            ) : marker === 'in_progress' ? (
-                              <div className="text-center text-[10px] text-ink-muted">in progress</div>
-                            ) : marker === 'missed' ? (
-                              <div className="text-center text-[10px] text-ink-faint">no reflection</div>
-                            ) : null}
                           </div>
                         )}
                         {/* Training words: shown even on a day with no food */}
@@ -250,29 +234,18 @@ export default function CoachTable({
                         </div>
                       ) : (
                         <div>
-                          {/* Cookbooks + Reflections entries + view toggle */}
+                          {/* Cookbook and Training, and the Table | Log switch */}
                           <div className="flex items-center justify-between gap-2 mb-4">
                             <div className="flex items-center gap-2">
-                              {onOpenCookbooks && (
+                              {onOpenCookbook && (
                                 <button
-                                  onClick={() => onOpenCookbooks(user.user_id, user.email)}
+                                  onClick={() => onOpenCookbook(user.user_id, user.email)}
                                   className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-medium rounded-ctrl border border-line bg-paper-inset text-ink hover:bg-paper-deep active:scale-[0.97] transition duration-150 ease-spring"
                                 >
                                   <svg className="w-3.5 h-3.5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                                   </svg>
-                                  Cookbooks
-                                </button>
-                              )}
-                              {onOpenReflections && (
-                                <button
-                                  onClick={() => onOpenReflections(user.user_id, user.email)}
-                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-medium rounded-ctrl border border-line bg-paper-inset text-ink hover:bg-paper-deep active:scale-[0.97] transition duration-150 ease-spring"
-                                >
-                                  <svg className="w-3.5 h-3.5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                                  </svg>
-                                  Reflections
+                                  Cookbook
                                 </button>
                               )}
                               {onOpenTraining && (
@@ -304,74 +277,61 @@ export default function CoachTable({
                               options={[
                                 { value: 'table', label: 'Table' },
                                 { value: 'log', label: 'Log' },
-                                { value: 'coaching', label: 'Coaching' },
                               ]}
                               value={expandedRowViewMode.get(user.user_id) || 'table'}
-                              onChange={(v) => onUpdateViewMode(user.user_id, v as 'table' | 'log' | 'coaching')}
+                              onChange={(v) => onUpdateViewMode(user.user_id, v as 'table' | 'log')}
                             />
                           </div>
 
-                          {/* Render content based on view mode */}
-                          {(expandedRowViewMode.get(user.user_id) || 'table') === 'coaching' ? (
-                            // Coaching View
-                            loadingCoaching.has(user.user_id) ? (
-                              <div className="flex items-center justify-center py-12">
-                                <div className="flex items-center gap-3">
-                                  <svg className="animate-spin h-5 w-5 text-ink" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                                  </svg>
-                                  <span className="text-ink font-medium text-sm">Analyzing meal patterns...</span>
-                                </div>
-                              </div>
-                            ) : coachingAnalysisData.has(user.user_id) ? (
-                              <CoachingAnalysisTable
-                                analysis={coachingAnalysisData.get(user.user_id)!}
-                                onRefresh={() => onRefreshCoaching(user.user_id)}
-                              />
-                            ) : null
-                          ) : (
-                            <div className="overflow-x-auto">
-                              <div className="flex gap-6 min-w-max">
-                                {/* Render each day */}
-                                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((dayName, idx) => {
-                                  const date = addDays(weekStart, idx);
-                                  const dateStr = format(date, 'yyyy-MM-dd');
-                                  const entries = expandedRowsData.get(user.user_id)?.[dateStr] || [];
-                                  const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
+                          <WeightStrip
+                            trend={weight}
+                            loading={weightLoading && !weightTrends}
+                            failed={weightFailed}
+                            onRetry={() => onRetryWeight?.()}
+                            today={today}
+                          />
 
-                                  return (
-                                    <DayTimeline
-                                      key={dateStr}
-                                      dayName={dayName}
-                                      date={date}
-                                      entries={entries}
-                                      viewMode={viewMode === 'log' ? 'log' : 'table'}
-                                      targetCalories={user.target_calories}
-                                      targetProtein={user.target_protein}
-                                      maintenanceCalories={user.maintenance_calories}
-                                      timezone={getTimezone?.(user.user_id)}
-                                      photos={mealPhotosData?.get(user.user_id)}
-                                      clientVisibility={getMacroVisibility?.(user.user_id)}
-                                      footer={(() => {
-                                        const range = rowTraining(user.user_id)?.range;
-                                        if (!range) return null;
-                                        return (
-                                          <TrainingDayBlock
-                                            date={dateStr}
-                                            sessions={range.sessions.filter((s) => s.session_date === dateStr)}
-                                            cardioLogged={range.cardio.find((c) => c.log_date === dateStr)?.minutes ?? null}
-                                            cardioTarget={cardioTargetOn(range.programs, dateStr)}
-                                            today={today}
-                                          />
-                                        );
-                                      })()}
-                                    />
-                                  );
-                                })}
-                              </div>
+                          <div className="overflow-x-auto">
+                            <div className="flex gap-6 min-w-max">
+                              {/* Render each day */}
+                              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((dayName, idx) => {
+                                const date = addDays(weekStart, idx);
+                                const dateStr = format(date, 'yyyy-MM-dd');
+                                const entries = expandedRowsData.get(user.user_id)?.[dateStr] || [];
+                                const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
+
+                                return (
+                                  <DayTimeline
+                                    key={dateStr}
+                                    dayName={dayName}
+                                    date={date}
+                                    entries={entries}
+                                    viewMode={viewMode === 'log' ? 'log' : 'table'}
+                                    targetCalories={user.target_calories}
+                                    targetProtein={user.target_protein}
+                                    maintenanceCalories={user.maintenance_calories}
+                                    timezone={getTimezone?.(user.user_id)}
+                                    photos={mealPhotosData?.get(user.user_id)}
+                                    clientVisibility={getMacroVisibility?.(user.user_id)}
+                                    weightKg={weight ? (weighInOn(weight.points, dateStr)?.kg ?? null) : undefined}
+                                    footer={(() => {
+                                      const range = rowTraining(user.user_id)?.range;
+                                      if (!range) return null;
+                                      return (
+                                        <TrainingDayBlock
+                                          date={dateStr}
+                                          sessions={range.sessions.filter((s) => s.session_date === dateStr)}
+                                          cardioLogged={range.cardio.find((c) => c.log_date === dateStr)?.minutes ?? null}
+                                          cardioTarget={cardioTargetOn(range.programs, dateStr)}
+                                          today={today}
+                                        />
+                                      );
+                                    })()}
+                                  />
+                                );
+                              })}
                             </div>
-                          )}
+                          </div>
                         </div>
                       )}
                     </td>

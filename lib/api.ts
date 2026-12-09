@@ -6,7 +6,6 @@
 
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabase';
-import type { CoachContext, AnchorCookbookContent } from '../types';
 import { ProgressReader, type AnalysisProgress, type AnalysisResult } from '../utils/plate';
 
 /**
@@ -203,100 +202,6 @@ export const api = {
     });
   },
 
-  // ============================================
-  // COACH (OpenAI Assistants API)
-  // ============================================
-
-  /**
-   * Ask the nutrition coach a question
-   * Calls Supabase Edge Function which calls OpenAI Chat Completions API
-   * @param message - User's question
-   * @param context - Recent food logs and user settings
-   * @param conversationHistory - Previous messages in the conversation (for threading)
-   * @returns Coach's response
-   */
-  askCoach: async (
-    message: string,
-    context: CoachContext,
-    conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>
-  ): Promise<{
-    response: string;
-  }> => {
-    return invokeFunction('ask-coach', {
-      message,
-      context,
-      conversationHistory: conversationHistory || [],
-    });
-  },
-
-  // ============================================
-  // MEAL COACHING ANALYSIS (OpenAI GPT-4o)
-  // ============================================
-
-  /**
-   * Analyze weekly meal patterns and provide coaching suggestions
-   * Calls Supabase Edge Function which calls OpenAI GPT-4o
-   * @param userId - User ID to analyze
-   * @param weekEntries - Array of meal entries with timestamps
-   * @param targets - User's nutrition targets
-   * @returns Meal coaching analysis with actionable suggestions
-   */
-  analyzeMealCoaching: async (
-    userId: string,
-    weekEntries: Array<{
-      date: string;
-      time: string;
-      food: string;
-      calories: number;
-      protein: number;
-    }>,
-    targets: {
-      calories: number;
-      protein: number;
-      maintenance: number;
-    }
-  ): Promise<{
-    mealTable: Array<{
-      meal: string;
-      timing: string;
-      examples: string[];
-      avgCal: number;
-      avgPro: number;
-      frequency: string;
-      change: string | null;
-    }>;
-    totals: {
-      currentCal: number;
-      currentPro: number;
-      targetCal: number;
-      targetPro: number;
-    };
-  }> => {
-    return invokeFunction('analyze-meal-coaching', {
-      user_id: userId,
-      week_entries: weekEntries,
-      targets,
-    });
-  },
-
-  // ============================================
-  // ANCHOR COOKBOOK CONVERSION (Claude Opus 4.8)
-  // ============================================
-
-  /**
-   * Convert a coach's cookbook PDF into structured cookbook content.
-   * Admin only (enforced server-side). The PDF is read once and never
-   * stored — same philosophy as food images.
-   * @param pdfBase64 - Base64 PDF (data-URL prefix tolerated)
-   * @returns Structured cookbook content ready to save as a draft
-   */
-  convertAnchorCookbook: async (
-    pdfBase64: string
-  ): Promise<{ content: AnchorCookbookContent }> => {
-    return invokeFunction('convert-anchor-cookbook', {
-      pdf_base64: pdfBase64,
-    });
-  },
 };
 
 /**
@@ -304,7 +209,5 @@ export const api = {
  *
  * const result = await api.analyzeFood("grilled chicken", imageBase64);
  * console.log(result.calories); // OpenAI API key is safe on server!
- *
- * const response = await api.askCoach("How's my protein intake?", context);
- * console.log(response.response);
+
  */

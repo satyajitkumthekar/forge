@@ -6,45 +6,21 @@
 
 import { supabase } from './supabase';
 import { trainingDb } from './db-training';
+import { weightDb } from './db-weight';
+import { cookbookPdfDb } from './db-cookbook-pdf';
 import type {
   FoodEntry,
   UserSettings,
   RateLimitStatus,
   UserPositionInfo,
-  AnalyticsSummary,
-  DailyMetrics,
   UserMetric,
   CoachAnalyticsRow,
   Meal,
   MealPhoto,
-  AnchorCookbook,
-  AnchorCookbookContent,
-  DailyReflection,
-  ReflectionPath,
-  ReflectionFailReason,
-  WeekReflectionMarker,
   AccessPass,
   MacroKey,
   MacroVisibility,
 } from '../types';
-
-/**
- * Step-save patch for a live reflection. Only these columns are grantable to
- * clients — the gate snapshot (verdict, totals, targets) is server-written
- * and tamper-proof.
- */
-export interface ReflectionProgressPatch {
-  status?: 'in_progress' | 'completed' | 'incomplete';
-  path?: ReflectionPath;
-  fail_reason?: ReflectionFailReason;
-  heard_before?: boolean;
-  showed_up?: boolean;
-  logging_complete?: boolean;
-  answers?: Record<string, string>;
-  current_step?: string | null;
-  started_at?: string;
-  completed_at?: string;
-}
 
 /** Input shape for meal items and batch entry inserts */
 export interface FoodItemInput {
@@ -416,250 +392,6 @@ export const db = {
   },
 
   // ============================================
-  // ANCHOR COOKBOOKS (coach-authored meal programs)
-  // ============================================
-  cookbooks: {
-    /**
-     * The signed-in client's published cookbooks, newest first.
-     * RLS enforces published-only for clients; the filters here keep the
-     * query correct for admins too (who can read every row).
-     */
-    listMine: async (): Promise<AnchorCookbook[]> => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
-
-      const { data, error } = await supabase
-        .from('anchor_cookbooks')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('status', 'published')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      return (data as AnchorCookbook[]) || [];
-    },
-
-    /**
-     * All of a client's cookbooks, any status (admin only via RLS)
-     */
-    adminListForUser: async (userId: string): Promise<AnchorCookbook[]> => {
-      const { data, error } = await supabase
-        .from('anchor_cookbooks')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      return (data as AnchorCookbook[]) || [];
-    },
-
-    /**
-     * Save converted content. Null id creates a new draft cookbook;
-     * an id replaces that cookbook's content (status untouched).
-     */
-    adminSaveDraft: async (
-      id: string | null,
-      userId: string,
-      content: AnchorCookbookContent
-    ): Promise<AnchorCookbook> => {
-      if (id) {
-        const { data, error } = await supabase
-          .from('anchor_cookbooks')
-          .update({ content })
-          .eq('id', id)
-          .select()
-          .single();
-
-        if (error) throw error;
-        return data as AnchorCookbook;
-      }
-
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
-
-      const { data, error } = await supabase
-        .from('anchor_cookbooks')
-        .insert({ user_id: userId, created_by: user.id, content })
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data as AnchorCookbook;
-    },
-
-    /**
-     * Rename the short label shown on cards/lists (masthead title untouched)
-     */
-    adminRename: async (cookbook: AnchorCookbook, shortTitle: string): Promise<AnchorCookbook> => {
-      const { data, error } = await supabase
-        .from('anchor_cookbooks')
-        .update({ content: { ...cookbook.content, shortTitle } })
-        .eq('id', cookbook.id)
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data as AnchorCookbook;
-    },
-
-    /**
-     * Publish: flips status and bakes the recipes into is_anchor meal
-     * presets server-side. The client's one-tap add never computes anything.
-     */
-    adminPublish: async (id: string): Promise<void> => {
-      const { error } = await supabase
-        .rpc('admin_publish_anchor_cookbook', { p_cookbook_id: id });
-
-      if (error) throw error;
-    },
-
-    /**
-     * Unpublish: back to draft, presets removed. Logged history preserved
-     * (food_entries.meal_id nulls via FK).
-     */
-    adminUnpublish: async (id: string): Promise<void> => {
-      const { error } = await supabase
-        .rpc('admin_unpublish_anchor_cookbook', { p_cookbook_id: id });
-
-      if (error) throw error;
-    },
-
-    /**
-     * Delete a cookbook. Its preset meals cascade away; logged history stays.
-     */
-    adminRemove: async (id: string): Promise<void> => {
-      const { error } = await supabase
-        .from('anchor_cookbooks')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-    },
-
-    /**
-     * Client marks their cookbook's reveal as seen (once, ever — DB-backed
-     * so it never re-fires across devices)
-     */
-    markRevealed: async (id: string): Promise<void> => {
-      const { error } = await supabase
-        .rpc('mark_cookbook_revealed', { p_cookbook_id: id });
-
-      if (error) throw error;
-    },
-  },
-
-  // ============================================
-  // DAILY REFLECTIONS (next-day morning practice)
-  // ============================================
-  reflections: {
-    /**
-     * Get-or-create the caller's reflection for a date. The server computes
-     * the verdict from that day's logged food vs. targets. Returns null when
-     * no reflection should fire (practice off, unlogged day, no targets).
-     */
-    start: async (reflectionDate: string): Promise<DailyReflection | null> => {
-      const { data, error } = await supabase
-        .rpc('start_daily_reflection', { p_reflection_date: reflectionDate });
-
-      if (error) throw error;
-      return (data?.[0] as DailyReflection) ?? null;
-    },
-
-    /**
-     * Save one step's answer. The row is the saved progress: `answers` is the
-     * whole current object, `current_step` the resume point. RLS restricts
-     * this to the caller's own live (pending/in_progress) rows.
-     */
-    saveProgress: async (id: string, patch: ReflectionProgressPatch): Promise<DailyReflection> => {
-      const { data, error } = await supabase
-        .from('daily_reflections')
-        .update(patch)
-        .eq('id', id)
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data as DailyReflection;
-    },
-
-    /**
-     * Finish the flow — the only thing that clears the morning popup/banner
-     */
-    complete: async (id: string): Promise<void> => {
-      const { error } = await supabase
-        .from('daily_reflections')
-        .update({
-          status: 'completed',
-          completed_at: new Date().toISOString(),
-          current_step: null,
-        })
-        .eq('id', id);
-
-      if (error) throw error;
-    },
-
-    /**
-     * Pre-check answered "didn't log everything": the day is flagged
-     * incomplete (no win, no fail) and the practice closes lightly
-     */
-    closeIncomplete: async (id: string): Promise<void> => {
-      const { error } = await supabase
-        .from('daily_reflections')
-        .update({
-          status: 'incomplete',
-          logging_complete: false,
-          completed_at: new Date().toISOString(),
-          current_step: null,
-        })
-        .eq('id', id);
-
-      if (error) throw error;
-    },
-
-    /**
-     * Test practice helper (admin-only, self-scoped): wipe the caller's own
-     * reflection for a date so the popup can re-fire against fresh data
-     */
-    testReset: async (reflectionDate: string): Promise<void> => {
-      const { error } = await supabase
-        .rpc('admin_reset_my_reflection', { p_date: reflectionDate });
-
-      if (error) throw error;
-    },
-
-    /**
-     * Coach ledger markers: all reflections in a week, all clients (admin only)
-     */
-    adminWeek: async (weekStart: string): Promise<WeekReflectionMarker[]> => {
-      const { data, error } = await supabase
-        .rpc('get_week_reflections', { p_week_start: weekStart });
-
-      if (error) throw error;
-      return data || [];
-    },
-
-    /**
-     * Full reflection rows for one client over a period (admin only) —
-     * feeds the Reflections panel
-     */
-    adminForClient: async (
-      userId: string,
-      startDate: string,
-      endDate: string
-    ): Promise<DailyReflection[]> => {
-      const { data, error } = await supabase
-        .rpc('get_client_reflections', {
-          p_user_id: userId,
-          p_start: startDate,
-          p_end: endDate,
-        });
-
-      if (error) throw error;
-      return data || [];
-    },
-  },
-
-  // ============================================
   // USER SETTINGS
   // ============================================
   settings: {
@@ -1018,48 +750,6 @@ export const db = {
     },
 
     /**
-     * Get analytics summary - calls 3 separate RPC functions
-     */
-    getSummary: async (): Promise<AnalyticsSummary> => {
-      const [totalUsers, totalFoodLogs, totalCoachCalls] = await Promise.all([
-        supabase.rpc('get_total_users'),
-        supabase.rpc('get_total_food_logs'),
-        supabase.rpc('get_total_coach_calls')
-      ]);
-
-      if (totalUsers.error) throw totalUsers.error;
-      if (totalFoodLogs.error) throw totalFoodLogs.error;
-      if (totalCoachCalls.error) throw totalCoachCalls.error;
-
-      return {
-        totalUsers: totalUsers.data || 0,
-        totalFoodLogs: totalFoodLogs.data || 0,
-        totalCoachCalls: totalCoachCalls.data || 0
-      };
-    },
-
-    /**
-     * Get daily metrics for charts - calls 3 separate RPC functions
-     */
-    getDailyMetrics: async (daysBack: number = 30): Promise<DailyMetrics> => {
-      const [dau, dailyLogs, dailyCalls] = await Promise.all([
-        supabase.rpc('get_daily_active_users', { days_back: daysBack }),
-        supabase.rpc('get_daily_food_logs', { days_back: daysBack }),
-        supabase.rpc('get_daily_coach_calls', { days_back: daysBack })
-      ]);
-
-      if (dau.error) throw dau.error;
-      if (dailyLogs.error) throw dailyLogs.error;
-      if (dailyCalls.error) throw dailyCalls.error;
-
-      return {
-        dailyActiveUsers: dau.data || [],
-        dailyFoodLogs: dailyLogs.data || [],
-        dailyCoachCalls: dailyCalls.data || []
-      };
-    },
-
-    /**
      * Get user metrics (admin only)
      */
     getUserMetrics: async (): Promise<UserMetric[]> => {
@@ -1131,19 +821,6 @@ export const db = {
     deleteUser: async (userId: string): Promise<void> => {
       const { error } = await supabase
         .rpc('admin_delete_user', { target_user_id: userId });
-
-      if (error) throw error;
-    },
-
-    /**
-     * Toggle a client's morning practice (daily reflection) on or off
-     */
-    toggleReflections: async (userId: string, enabled: boolean): Promise<void> => {
-      const { error } = await supabase
-        .rpc('admin_toggle_reflections', {
-          target_user_id: userId,
-          new_enabled_value: enabled,
-        });
 
       if (error) throw error;
     },
@@ -1351,6 +1028,16 @@ export const db = {
   // TRAINING (lib/db-training.ts)
   // ============================================
   training: trainingDb,
+
+  // ============================================
+  // WEIGH-INS (lib/db-weight.ts)
+  // ============================================
+  weight: weightDb,
+
+  // ============================================
+  // COOKBOOK PDFS (lib/db-cookbook-pdf.ts)
+  // ============================================
+  cookbookPdfs: cookbookPdfDb,
 };
 
 // Helper functions for date formatting

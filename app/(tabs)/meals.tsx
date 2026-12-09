@@ -3,21 +3,22 @@
  * ABSTRACTION: Uses db.meals and db.food APIs, never calls Supabase directly
  */
 
-import React, { useEffect, useState } from 'react';
-import { Link, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { db, type FoodItemInput } from '@/lib/database';
+import type { CookbookPdf } from '@/lib/db-cookbook-pdf';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { appToday } from '@/utils/date';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import MealBuilder from '@/components/meals/MealBuilder';
-import CookbookView from '@/components/cookbook/CookbookView';
+import PdfViewer from '@/components/cookbook/PdfViewer';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
-import type { FoodEntry, Meal, AnchorCookbook } from '@/types';
+import type { FoodEntry, Meal } from '@/types';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 import {
   carbsFatLine,
@@ -48,12 +49,12 @@ export default function MealsScreen() {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   // Bumped on tab focus so meals saved from Track show up on return
   const [focusVersion, setFocusVersion] = useState(0);
-  // Published anchor cookbooks from the coach; opened one takes over the screen
-  const [cookbooks, setCookbooks] = useState<AnchorCookbook[]>([]);
-  const [openCookbookId, setOpenCookbookId] = useState<string | null>(null);
-  // ?cookbook=<id> deep link (from the reveal popup) — consume it once
+  // The cookbook PDF from their coach, if there is one; open = full screen
+  const [cookbook, setCookbook] = useState<CookbookPdf | null>(null);
+  const [cookbookChecked, setCookbookChecked] = useState(false);
+  const [cookbookOpen, setCookbookOpen] = useState(false);
+  // ?cookbook=open, from "Open it" on the new-cookbook card
   const params = useLocalSearchParams<{ cookbook?: string }>();
-  const cookbookParamConsumedRef = React.useRef(false);
 
   // Monotonic sequence guard: bumping it invalidates any in-flight background
   // load, so stale revalidations can never overwrite newer data or mutations
@@ -82,17 +83,21 @@ export default function MealsScreen() {
       try {
         // PHASE 1: Load from cache - INSTANT
         const cachedMeals = getCached<Meal[]>(CACHE_KEYS.meals);
-        const cachedCookbooks = getCached<AnchorCookbook[]>(CACHE_KEYS.cookbooks);
+        const cachedCookbook = getCached<CookbookPdf>(CACHE_KEYS.cookbookPdf);
         if (isMounted) {
           if (cachedMeals !== null) setMeals(cachedMeals);
-          if (cachedCookbooks !== null) setCookbooks(cachedCookbooks);
+          if (cachedCookbook !== null) setCookbook(cachedCookbook);
           setLoading(cachedMeals === null);
         }
 
-        // PHASE 2: Fetch fresh data (revalidate in background)
-        const [freshMeals, freshCookbooks] = await Promise.all([
+        // PHASE 2: Fetch fresh data (revalidate in background). The cookbook
+        // is asked for on its own, so a hiccup there never holds up the meals.
+        const [freshMeals, freshCookbook] = await Promise.all([
           db.meals.list(),
-          db.cookbooks.listMine(),
+          db.cookbookPdfs.mine().catch((err) => {
+            console.error('Error loading cookbook:', err);
+            return undefined;
+          }),
         ]);
 
         if (!isMounted) return;
@@ -100,11 +105,15 @@ export default function MealsScreen() {
         if (seq !== loadSeqRef.current) return;
 
         setCached(CACHE_KEYS.meals, freshMeals);
-        setCached(CACHE_KEYS.cookbooks, freshCookbooks);
         setMeals(freshMeals);
-        setCookbooks(freshCookbooks);
+        if (freshCookbook !== undefined) {
+          setCached(CACHE_KEYS.cookbookPdf, freshCookbook);
+          setCookbook(freshCookbook);
+        }
+        setCookbookChecked(true);
         setLoading(false);
       } catch (err: any) {
+        if (isMounted) setCookbookChecked(true);
         if (err?.message === 'Not authenticated') {
           if (isMounted) setLoading(false);
           return;
@@ -121,16 +130,32 @@ export default function MealsScreen() {
     };
   }, [focusVersion]);
 
-  // Open a cookbook arriving via the reveal popup's deep link
+  // "Open it" on the new-cookbook card: open the PDF once it's known, then
+  // drop the flag from the address so the next "Open it" works again
   useEffect(() => {
-    if (cookbookParamConsumedRef.current) return;
-    const target = typeof params.cookbook === 'string' ? params.cookbook : undefined;
-    if (!target) return;
-    if (cookbooks.some((cb) => cb.id === target)) {
-      cookbookParamConsumedRef.current = true;
-      setOpenCookbookId(target);
-    }
-  }, [params.cookbook, cookbooks]);
+    if (params.cookbook !== 'open') return;
+    if (cookbook) setCookbookOpen(true);
+    else if (!cookbookChecked) return; // still finding out
+    router.setParams({ cookbook: undefined });
+  }, [params.cookbook, cookbook, cookbookChecked]);
+
+  const loadCookbook = useCallback(() => {
+    if (!cookbook) return Promise.reject(new Error('No cookbook'));
+    return db.cookbookPdfs.download(cookbook.path);
+  }, [cookbook]);
+
+  // Their coach sees "Opened" from the first time it actually shows
+  const handleCookbookOpened = useCallback(() => {
+    if (!cookbook || cookbook.seenAt) return;
+    const seen: CookbookPdf = { ...cookbook, seenAt: new Date().toISOString() };
+    db.cookbookPdfs
+      .markSeen()
+      .then(() => {
+        setCookbook((current) => (current && current.path === seen.path ? seen : current));
+        setCached(CACHE_KEYS.cookbookPdf, seen);
+      })
+      .catch((err) => console.error('Error marking cookbook opened:', err));
+  }, [cookbook]);
 
   const toggleExpanded = (mealId: string) => {
     setExpandedIds((prev) => {
@@ -145,7 +170,7 @@ export default function MealsScreen() {
   };
 
   /**
-   * What adding a saved or cookbook meal logs. For someone who sees carbs or
+   * What adding a saved meal logs. For someone who sees carbs or
    * fat, a meal saved before the app tracked them gets those two worked out
    * first, in one request while the button reads "Adding". Calories and
    * protein are never touched and the saved meal itself is left as it is.
@@ -215,51 +240,6 @@ export default function MealsScreen() {
     }
   };
 
-  /**
-   * One-tap add from inside a cookbook: inserts the preset baked at publish
-   * time (is_anchor meal matched by cookbook + recipe position); see
-   * itemsToLog for the one case that asks the AI first.
-   * Throws on failure so CookbookView doesn't flip the button to "Added".
-   */
-  const handleAddFromCookbook = async (cookbook: AnchorCookbook, index: number) => {
-    const findPreset = (list: Meal[]) =>
-      list.find((m) => m.is_anchor && m.cookbook_id === cookbook.id && m.position === index);
-
-    let anchorMeal = findPreset(meals);
-    if (!anchorMeal) {
-      // Presets can be newer than the cached meals list (e.g. just republished)
-      const freshMeals = await db.meals.list();
-      loadSeqRef.current++;
-      setMeals(freshMeals);
-      setCached(CACHE_KEYS.meals, freshMeals);
-      anchorMeal = findPreset(freshMeals);
-    }
-    if (!anchorMeal) {
-      toast.error('Could not add this meal — please try again');
-      throw new Error('Anchor meal preset not found');
-    }
-
-    try {
-      const date = appToday();
-      const { items, carbsFatMissed } = await itemsToLog(anchorMeal);
-      await db.food.addMany(date, items, anchorMeal.id);
-
-      // Warm Track's cache so the entries are already there on tab switch
-      const fresh = await db.food.getByDate(date);
-      setCached<FoodEntry[]>(CACHE_KEYS.entries(date), fresh);
-
-      if (carbsFatMissed) {
-        toast.info(CARBS_FAT_MISSED_MESSAGE);
-      } else {
-        toast.success(`${anchorMeal.name} added to today · ${anchorMeal.items.length} items`);
-      }
-    } catch (err) {
-      console.error('Error adding anchor meal:', err);
-      toast.error('Could not add meal. Please try again.');
-      throw err;
-    }
-  };
-
   const handleSaved = (savedMeal: Meal) => {
     // Invalidate any in-flight background load; this mutation owns the final state
     loadSeqRef.current++;
@@ -286,40 +266,7 @@ export default function MealsScreen() {
     );
   }
 
-  // Full-screen takeover: an opened cookbook is a document, not a list —
-  // minimal chrome, the typeset page is the experience
-  const openCookbook = cookbooks.find((cb) => cb.id === openCookbookId);
-  if (openCookbook) {
-    return (
-      <div className="h-full flex flex-col bg-paper">
-        <div className="bg-paper-raised/80 backdrop-blur-md border-b border-line/70 px-4 md:px-6 lg:px-8 py-3">
-          <div className="max-w-2xl mx-auto flex items-center gap-2">
-            <button
-              onClick={() => setOpenCookbookId(null)}
-              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Back to meals"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <h1 className="text-sm font-semibold tracking-tight text-ink truncate">
-              {openCookbook.content.shortTitle}
-            </h1>
-          </div>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          <CookbookView
-            cookbook={openCookbook}
-            mode="client"
-            onAddMeal={(index) => handleAddFromCookbook(openCookbook, index)}
-          />
-        </div>
-      </div>
-    );
-  }
-
-  // Coach-prescribed presets live inside their cookbook, not the personal list
+  // Meals made from the old in-app cookbooks stay stored, out of the list
   const personalMeals = meals.filter((meal) => !meal.is_anchor);
 
   return (
@@ -372,36 +319,33 @@ export default function MealsScreen() {
           </>
         ) : (
           <>
-            {/* Anchor Meals — coach-crafted cookbooks, above personal meals */}
-            {cookbooks.length > 0 && (
+            {/* The coach's cookbook PDF, above personal meals */}
+            {cookbook && (
               <div className="space-y-3">
                 <div className="pt-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   From your coach
                 </div>
-                {cookbooks.map((cb) => (
-                  <button
-                    key={cb.id}
-                    onClick={() => setOpenCookbookId(cb.id)}
-                    className="w-full text-left bg-paper-raised rounded-card border border-line shadow-card p-5 hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-fade-in"
-                  >
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.25em] text-ink-muted">
-                      Superhuman Lab
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-base font-semibold tracking-tight text-ink break-words">
-                          {cb.content.shortTitle}
-                        </div>
-                        <div className="text-xs text-ink-muted mt-0.5">
-                          {cb.content.meals.length} meal{cb.content.meals.length === 1 ? '' : 's'} · crafted by your coach
-                        </div>
+                <button
+                  onClick={() => setCookbookOpen(true)}
+                  className="w-full text-left bg-paper-raised rounded-card border border-line shadow-card p-5 hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-fade-in"
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.25em] text-ink-muted">
+                    Superhuman Lab
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-base font-semibold tracking-tight text-ink break-words">
+                        {cookbook.title}
                       </div>
-                      <svg className="w-4 h-4 text-ink-faint flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
+                      <div className="text-xs text-ink-muted mt-0.5 tabular-nums">
+                        {cookbook.pageCount} page{cookbook.pageCount === 1 ? '' : 's'} · from your coach
+                      </div>
                     </div>
-                  </button>
-                ))}
+                    <svg className="w-4 h-4 text-ink-faint flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </div>
+                </button>
                 {personalMeals.length > 0 && (
                   <div className="pt-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     My Meals
@@ -410,7 +354,7 @@ export default function MealsScreen() {
               </div>
             )}
 
-            {personalMeals.length === 0 && cookbooks.length === 0 ? (
+            {personalMeals.length === 0 && !cookbook ? (
               <Card>
                 <EmptyState
                   icon={MealsGlyph}
@@ -530,7 +474,7 @@ export default function MealsScreen() {
       <ConfirmDialog
         open={confirmDeleteId !== null}
         title="Delete this meal?"
-        message="Past logs keep their items — only the saved meal is removed."
+        message="Past logs keep their items. Only the saved meal is removed."
         confirmLabel="Delete"
         destructive
         onConfirm={() => {
@@ -539,6 +483,16 @@ export default function MealsScreen() {
         }}
         onCancel={() => setConfirmDeleteId(null)}
       />
+
+      {cookbookOpen && cookbook && (
+        <PdfViewer
+          title={cookbook.title}
+          load={loadCookbook}
+          backLabel="Back to meals"
+          onOpened={handleCookbookOpened}
+          onClose={() => setCookbookOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -37,7 +37,7 @@ export default function PendingAccess({ users, busyUserId, onGrant, onDelete }: 
         />
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-ink">
-            Pending access{hasPending ? ` (${users.length})` : ''}
+            Waiting for access{hasPending ? ` (${users.length})` : ''}
           </h2>
           <p className="text-xs text-ink-muted mt-0.5">
             {hasPending

@@ -1,25 +1,26 @@
 /**
- * Analytics Screen - Admin Dashboard
- * Shows system-wide metrics and user management
- * ABSTRACTION: Uses db.analytics APIs, never calls Supabase directly
+ * Admin Screen (coaches see it as "Clients"): three tabs.
+ *   Clients - the weekly grid: food, training and weight for each client,
+ *             with an open row for each day's detail. Opens first.
+ *   Library - the training library (programs, workouts, exercises).
+ *   Manage  - waiting for access, the user table, access passes and the
+ *             food analyser switch (admins); coaches get their clients' table.
+ * ABSTRACTION: Uses db.* APIs, never calls Supabase directly
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'expo-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/database';
-import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { getWeekStart, formatWeekRange, getWeeklyStats } from '@/utils/weekly-stats';
 import { appToday, addDaysYMD } from '@/utils/date';
 import { format, addDays } from 'date-fns';
-import { formatLogTime24 } from '@/components/admin/helpers';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
-import { Skeleton, SkeletonRow, SkeletonStat } from '@/components/ui/Skeleton';
-import StatTile from '@/components/admin/StatTile';
-import SectionDisclosure from '@/components/admin/SectionDisclosure';
+import { Skeleton, SkeletonRow } from '@/components/ui/Skeleton';
+import PageTabs from '@/components/admin/PageTabs';
 import PendingAccess from '@/components/admin/PendingAccess';
 import AccessPasses from '@/components/admin/AccessPasses';
 import WebSearchSwitch from '@/components/admin/WebSearchSwitch';
@@ -29,14 +30,15 @@ import UserActivityTable from '@/components/admin/UserActivityTable';
 import UserChips from '@/components/admin/UserChips';
 import CoachTable from '@/components/admin/CoachTable';
 import CookbookPanel from '@/components/admin/CookbookPanel';
-import ReflectionsPanel from '@/components/admin/ReflectionsPanel';
 import ClientTrainingPanel from '@/components/training/admin/ClientTrainingPanel';
 import TrainingLibraryPanel from '@/components/training/admin/TrainingLibraryPanel';
-import TrainingLibraryCard from '@/components/training/admin/TrainingLibraryCard';
 import type { RowTraining, TrainingDayMarker } from '@/components/admin/CoachTable';
 import type { WeekTrainingMarker } from '@/types/training';
+import type { WeightTrend } from '@/lib/db-weight';
 import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
-import type { AnalyticsSummary, UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, MealCoachingAnalysis, MealPhoto, WeekReflectionMarker, AccessPass } from '@/types';
+import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, MealPhoto, AccessPass } from '@/types';
+
+type AdminTab = 'clients' | 'library' | 'manage';
 
 // Cache TTL: 5 minutes (analytics don't need to be real-time)
 const ANALYTICS_CACHE_TTL = 5 * 60 * 1000;
@@ -46,21 +48,18 @@ const getTodayDate = (): string => appToday();
 export default function AnalyticsScreen() {
   const { signOut, user: viewer } = useAuth();
 
-  const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
+  const [tab, setTab] = useState<AdminTab>('clients');
   const [userMetrics, setUserMetrics] = useState<UserMetric[]>([]);
   const [coachAnalytics, setCoachAnalytics] = useState<CoachAnalyticsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingTier, setUpdatingTier] = useState<string | null>(null);
   const [updatingClient, setUpdatingClient] = useState<string | null>(null);
-  const [updatingReflections, setUpdatingReflections] = useState<string | null>(null);
   // Number switches being saved right now, as `${userId}:${macro}`
   const [updatingMacroVisibility, setUpdatingMacroVisibility] = useState<Set<string>>(new Set());
   const [updatingMealPhotos, setUpdatingMealPhotos] = useState<string | null>(null);
   const [updatingMacros, setUpdatingMacros] = useState<string | null>(null);
-  const [updatingReminder, setUpdatingReminder] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [appAnalyticsOpen, setAppAnalyticsOpen] = useState(false);
   const [userSelectorOpen, setUserSelectorOpen] = useState(true);
   const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(1);
@@ -85,26 +84,22 @@ export default function AnalyticsScreen() {
   const [expandedRowsData, setExpandedRowsData] = useState<Map<string, Record<string, FoodEntry[]>>>(new Map());
   // Meal photos per client for the shown week, keyed by meal id
   const [mealPhotosData, setMealPhotosData] = useState<Map<string, Record<string, MealPhoto>>>(new Map());
-  const [expandedRowViewMode, setExpandedRowViewMode] = useState<Map<string, 'table' | 'log' | 'coaching'>>(new Map());
+  const [expandedRowViewMode, setExpandedRowViewMode] = useState<Map<string, 'table' | 'log'>>(new Map());
   const [loadingExpanded, setLoadingExpanded] = useState<Set<string>>(new Set());
-  const [coachingAnalysisData, setCoachingAnalysisData] = useState<Map<string, MealCoachingAnalysis>>(new Map());
-  const [loadingCoaching, setLoadingCoaching] = useState<Set<string>>(new Set());
 
-  // Anchor-cookbook panel (full-screen takeover for one client)
+  // Cookbook panel (full-screen takeover for one client)
   const [cookbookUser, setCookbookUser] = useState<{ id: string; email: string } | null>(null);
 
-  // Morning-practice reflections: ledger markers for the viewed week + the
-  // per-client panel (full-screen takeover, like cookbooks)
-  const [weekReflections, setWeekReflections] = useState<WeekReflectionMarker[]>([]);
-  const [reflectionsUser, setReflectionsUser] = useState<{ id: string; email: string; focusDate?: string } | null>(null);
-
   // Training: day words for the viewed week, each open row's workouts, and
-  // the two full-screen panels (the library, one client's training)
+  // one client's training page (full screen)
   const [weekTraining, setWeekTraining] = useState<WeekTrainingMarker[]>([]);
   const [trainingData, setTrainingData] = useState<Map<string, RowTraining>>(new Map());
   const [trainingUser, setTrainingUser] = useState<{ id: string; email: string } | null>(null);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryKey, setLibraryKey] = useState(0);
+
+  // Weigh-ins for every client in the grid (null until loaded)
+  const [weightTrends, setWeightTrends] = useState<Map<string, WeightTrend> | null>(null);
+  const [weightFailed, setWeightFailed] = useState(false);
+  const weightRequest = useRef(0);
 
   useEffect(() => {
     checkAdminAndLoadAnalytics();
@@ -149,19 +144,15 @@ export default function AnalyticsScreen() {
       // PHASE 1: Load from cache - INSTANT (skip if force refresh)
       if (!forceRefresh) {
         const cachedData = getCached<{
-          summary: AnalyticsSummary | null;
           users: UserMetric[];
           coach: CoachAnalyticsRow[];
-          weekReflections?: WeekReflectionMarker[];
           weekTraining?: WeekTrainingMarker[];
         }>(CACHE_KEYS.analytics);
 
         if (cachedData) {
           // Show cached data immediately (no loading spinner!)
-          setSummary(cachedData.summary);
           setUserMetrics(cachedData.users);
           setCoachAnalytics(cachedData.coach);
-          setWeekReflections(cachedData.weekReflections ?? []);
           setWeekTraining(cachedData.weekTraining ?? []);
           setLoading(false);
 
@@ -178,11 +169,9 @@ export default function AnalyticsScreen() {
       }
 
       // PHASE 2: Fetch fresh data (revalidate in background).
-      // App-wide numbers are admin-only RPCs; a coach's dashboard doesn't
-      // show them, so don't call them (they would throw).
+      // Access passes are admin-only; a coach's page doesn't show them, so
+      // don't call for them (it would throw).
       const isAdminRole = effectiveRole === 'admin';
-
-      const summaryData = isAdminRole ? await db.analytics.getSummary() : null;
 
       // Small and mutation-driven, so fetched fresh rather than cached
       if (isAdminRole) {
@@ -198,21 +187,14 @@ export default function AnalyticsScreen() {
       const weekStartStr = format(weekStart, 'yyyy-MM-dd');
       const rawCoachData = await db.analytics.getCoachAnalytics(weekStartStr);
 
-      // Training words for the viewed week, fetched alongside the practice
-      // markers; like them, a failure never takes down the dashboard
+      // Weigh-ins load alongside; the grid shows without waiting for them
+      loadWeight(rawCoachData.map((u) => u.user_id), weekStartStr);
+
+      // Training words for the viewed week; a failure never takes down the page
       const weekTrainingPromise = db.training.weekMarkers(weekStartStr).catch((err) => {
         console.error('[Analytics] Error loading week training:', err);
         return [] as WeekTrainingMarker[];
       });
-
-      // Morning-practice markers for the viewed week; never let a failure
-      // here take down the whole dashboard
-      let weekReflectionData: WeekReflectionMarker[] = [];
-      try {
-        weekReflectionData = await db.reflections.adminWeek(weekStartStr);
-      } catch (err) {
-        console.error('[Analytics] Error loading week reflections:', err);
-      }
 
       // Use the same getWeeklyStats utility as the dashboard for consistency
       const coachData = await Promise.all(
@@ -270,20 +252,16 @@ export default function AnalyticsScreen() {
       setCached(
         CACHE_KEYS.analytics,
         {
-          summary: summaryData,
           users: usersData,
           coach: coachData,
-          weekReflections: weekReflectionData,
           weekTraining: weekTrainingData,
         },
         ANALYTICS_CACHE_TTL
       );
 
       // Update UI silently (data already showing if cached)
-      setSummary(summaryData);
       setUserMetrics(usersData);
       setCoachAnalytics(coachData);
-      setWeekReflections(weekReflectionData);
       setWeekTraining(weekTrainingData);
 
       // Initialize selected users if not already set
@@ -301,6 +279,26 @@ export default function AnalyticsScreen() {
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Weigh-ins for every client in the grid in one call: their latest, and
+  // each weigh-in from 90 days back (or from the week on screen, if that is
+  // older). A newer request wins; a failure shows in the Weight column.
+  const loadWeight = async (userIds: string[], weekStartStr: string) => {
+    const request = ++weightRequest.current;
+    setWeightFailed(false);
+    const ninetyBack = addDaysYMD(getTodayDate(), -90);
+    const from = weekStartStr < ninetyBack ? weekStartStr : ninetyBack;
+    try {
+      const trends = await db.weight.trends(userIds, from);
+      if (request === weightRequest.current) setWeightTrends(trends);
+    } catch (err) {
+      console.error('[Analytics] Error loading weigh-ins:', err);
+      if (request === weightRequest.current) {
+        setWeightTrends(null);
+        setWeightFailed(true);
+      }
     }
   };
 
@@ -453,20 +451,6 @@ export default function AnalyticsScreen() {
     }
   };
 
-  const handleReflectionsToggle = async (userId: string, currentValue: boolean) => {
-    setUpdatingReflections(userId);
-    try {
-      await db.analytics.toggleReflections(userId, !currentValue);
-
-      // Reload analytics and update cache
-      await loadAnalytics(true); // Force refresh to clear cache
-    } catch (err) {
-      console.error('Error toggling reflections:', err);
-    } finally {
-      setUpdatingReflections(null);
-    }
-  };
-
   const handleMacroUpdate = async (
     userId: string,
     maintenance: number,
@@ -498,34 +482,6 @@ export default function AnalyticsScreen() {
       toast.error('Failed to update macros');
     } finally {
       setUpdatingMacros(null);
-    }
-  };
-
-  const handleReminderUpdate = async (userId: string, reminder: string) => {
-    setUpdatingReminder(userId);
-    try {
-      const trimmedReminder = reminder.trim();
-      await db.analytics.updateUserReminder(
-        userId,
-        trimmedReminder === '' ? null : trimmedReminder
-      );
-
-      // Update local state optimistically
-      setUserMetrics(prev =>
-        prev.map(user =>
-          user.user_id === userId
-            ? { ...user, coach_reminder: trimmedReminder || null }
-            : user
-        )
-      );
-
-      // Reload analytics to sync with server
-      await loadAnalytics(true); // Force refresh to clear cache
-    } catch (err) {
-      console.error('Error updating reminder:', err);
-      toast.error('Failed to update reminder');
-    } finally {
-      setUpdatingReminder(null);
     }
   };
 
@@ -596,6 +552,7 @@ export default function AnalyticsScreen() {
     setExpandedRowsData(new Map());
     setMealPhotosData(new Map());
     setTrainingData(new Map());
+    setWeightTrends(null);
     setWeekStart(newWeekStart);
   };
 
@@ -604,6 +561,7 @@ export default function AnalyticsScreen() {
     setExpandedRowsData(new Map());
     setMealPhotosData(new Map());
     setTrainingData(new Map());
+    setWeightTrends(null);
     setWeekStart(getWeekStart(getTodayDate()));
   };
 
@@ -700,80 +658,8 @@ export default function AnalyticsScreen() {
     }
   };
 
-  const updateViewMode = async (userId: string, mode: 'table' | 'log' | 'coaching') => {
+  const updateViewMode = (userId: string, mode: 'table' | 'log') => {
     setExpandedRowViewMode(prev => new Map(prev).set(userId, mode));
-
-    // If switching to coaching view, load analysis if not cached
-    if (mode === 'coaching' && !coachingAnalysisData.has(userId)) {
-      await loadCoachingAnalysis(userId);
-    }
-  };
-
-  const loadCoachingAnalysis = async (userId: string) => {
-    setLoadingCoaching(prev => new Set(prev).add(userId));
-
-    try {
-      // Get user data from coachAnalytics
-      const user = coachAnalytics.find(u => u.user_id === userId);
-      if (!user) {
-        console.error('[Analytics] User not found in coachAnalytics:', userId);
-        return;
-      }
-
-      // Get the week's entries for this user
-      const weekEnd = addDays(weekStart, 6);
-      const startDate = format(weekStart, 'yyyy-MM-dd');
-      const endDate = format(weekEnd, 'yyyy-MM-dd');
-
-      const userEntries = await db.analytics.getUserFoodEntries(userId, startDate, endDate);
-
-      // Filter out today's incomplete data to avoid skewing the analysis
-      const today = getTodayDate();
-      const filteredEntries = userEntries.filter(entry => entry.entry_date !== today);
-
-      // Format entries for AI with timestamps in the CLIENT's local clock
-      const clientTimezone = userMetrics.find(u => u.user_id === userId)?.timezone;
-      const weekEntries = filteredEntries.map(entry => ({
-        date: entry.entry_date,
-        time: formatLogTime24(entry.created_at, clientTimezone),
-        food: entry.description || entry.name,
-        calories: entry.calories,
-        protein: entry.protein
-      }));
-
-      // Call the Edge Function via API abstraction
-      const analysis = await api.analyzeMealCoaching(
-        userId,
-        weekEntries,
-        {
-          calories: user.target_calories,
-          protein: user.target_protein,
-          maintenance: user.maintenance_calories
-        }
-      );
-
-      // Cache the result
-      setCoachingAnalysisData(prev => new Map(prev).set(userId, analysis));
-    } catch (err: any) {
-      console.error('[Analytics] Error loading coaching analysis:', err);
-      toast.error('Failed to load coaching analysis');
-    } finally {
-      setLoadingCoaching(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(userId);
-        return newSet;
-      });
-    }
-  };
-
-  const handleRefreshCoaching = async (userId: string) => {
-    // Clear cache and reload
-    setCoachingAnalysisData(prev => {
-      const newMap = new Map(prev);
-      newMap.delete(userId);
-      return newMap;
-    });
-    await loadCoachingAnalysis(userId);
   };
 
   if (error) {
@@ -785,10 +671,10 @@ export default function AnalyticsScreen() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
             <div className="flex-1">
-              <h3 className="text-sm font-semibold tracking-tight text-ink mb-1">Error Loading Analytics</h3>
+              <h3 className="text-sm font-semibold tracking-tight text-ink mb-1">Couldn't load this page</h3>
               <p className="text-sm text-ink-soft mb-4">{error}</p>
               <Button variant="primary" onClick={() => loadAnalytics(true)}>
-                Retry
+                Try again
               </Button>
             </div>
           </div>
@@ -797,29 +683,20 @@ export default function AnalyticsScreen() {
     );
   }
 
-  // Coaches never have the app-wide summary; only admins wait on it
-  if (loading || !role || (role === 'admin' && !summary)) {
+  if (loading || !role) {
     return (
       <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper p-3 md:p-4">
         <div className="max-w-7xl mx-auto">
-          {/* Stat tiles skeleton */}
-          <div className="grid grid-cols-3 gap-3 mt-4">
-            <SkeletonStat />
-            <SkeletonStat />
-            <SkeletonStat />
+          {/* Header and tabs */}
+          <div className="py-3">
+            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-3 w-56 mt-2" />
+            <Skeleton className="h-9 w-64 mt-3 rounded-full" />
           </div>
 
-          {/* Disclosure bars skeleton */}
-          <div className="mt-4 bg-paper-raised rounded-card border border-line p-4 shadow-card">
-            <Skeleton className="h-4 w-44" />
-          </div>
-          <div className="mt-4 bg-paper-raised rounded-card border border-line p-4 shadow-card">
-            <Skeleton className="h-4 w-44" />
-          </div>
-
-          {/* Table skeleton */}
+          {/* Week picker and grid */}
           <div className="mt-4 bg-paper-raised rounded-card border border-line shadow-card p-4">
-            <Skeleton className="h-4 w-40 mb-4" />
+            <Skeleton className="h-9 w-56 mx-auto rounded-full mb-4" />
             <SkeletonRow />
             <SkeletonRow />
             <SkeletonRow />
@@ -889,27 +766,6 @@ export default function AnalyticsScreen() {
   const retryTraining = (userId: string) =>
     loadRowTraining(userId, format(weekStart, 'yyyy-MM-dd'), format(addDays(weekStart, 6), 'yyyy-MM-dd'));
 
-  // Morning-practice marker for a logged day cell. Only clients with the
-  // practice switched on get markers; days not yet over get none.
-  const reflectionMarkerFor = (
-    userId: string,
-    dateStr: string
-  ): 'view' | 'in_progress' | 'missed' | 'incomplete' | null => {
-    const user = userMetrics.find(u => u.user_id === userId);
-    if (!user?.reflections_enabled) return null;
-    const today = getTodayDate();
-    if (dateStr >= today) return null;
-
-    const row = weekReflections.find(r => r.user_id === userId && r.reflection_date === dateStr);
-    if (!row) return 'missed'; // logged day, practice on, never opened
-    if (row.status === 'completed') return 'view';
-    if (row.status === 'incomplete') return 'incomplete';
-    if (row.status === 'missed') return 'missed';
-    // A live (pending/in_progress) row is only current for yesterday;
-    // anything older reads as missed
-    return dateStr === addDaysYMD(today, -1) ? 'in_progress' : 'missed';
-  };
-
   // A client's four number switches. Staff views show carbs and fat only
   // for a client who is shown them.
   const macroVisibilityFor = (userId: string) => {
@@ -950,218 +806,174 @@ export default function AnalyticsScreen() {
     currentPage * USERS_PER_PAGE
   );
 
+  const tabs = [
+    { value: 'clients' as const, label: 'Clients' },
+    { value: 'library' as const, label: 'Library' },
+    {
+      value: 'manage' as const,
+      label: 'Manage',
+      count: role === 'admin' ? pendingUsers.length : 0,
+      countLabel: `${pendingUsers.length} waiting for access`,
+    },
+  ];
+
+  const libraryClients = coachAnalytics
+    .map(u => ({ id: u.user_id, name: u.full_name ?? u.email }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
   return (
     <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper p-3 md:p-4">
       <div className="max-w-7xl mx-auto animate-fade-in">
-        {/* Sticky frosted header */}
-        <div className="sticky top-0 z-30 -mx-3 md:-mx-4 px-4 md:px-6 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70 flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-ink">
-              {role === 'coach' ? 'Clients' : 'Admin'}
-            </h1>
-            <p className="text-[11px] text-ink-muted">
-              {role === 'coach'
-                ? 'Weekly tracking for your assigned clients'
-                : 'System-wide metrics and user management'}
-            </p>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button variant="secondary" size="sm" onClick={() => loadAnalytics(true)}>
-              Refresh
-            </Button>
-            <Link
-              href="/settings"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Settings"
-            >
-              <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-            </Link>
-            <button
-              onClick={() => signOut()}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Sign out"
-            >
-              <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        {/* Stat row */}
-        {role === 'admin' && summary && (
-          <div className="grid grid-cols-3 gap-3 mt-4">
-            <StatTile label="Users" value={summary.totalUsers} />
-            <StatTile label="Food Logs" value={summary.totalFoodLogs} />
-            <StatTile label="Coach Calls" value={summary.totalCoachCalls} />
-          </div>
-        )}
-
-        {/* The doorman's inbox: signups awaiting an access grant */}
-        {role === 'admin' && (
-          <div className="mt-4">
-            <PendingAccess
-              users={pendingUsers}
-              busyUserId={updatingAccess}
-              onGrant={(userId) => handleAccessToggle(userId, false)}
-              onDelete={(user) => setDeleteTarget(user)}
-            />
-          </div>
-        )}
-
-        {/* Entry codes with limited uses */}
-        {role === 'admin' && (
-          <div className="mt-4">
-            <AccessPasses
-              passes={accessPasses}
-              busyId={passBusy}
-              creating={creatingPass}
-              onCreate={handleCreatePass}
-              onToggleActive={handleTogglePass}
-              onDelete={handleDeletePass}
-            />
-          </div>
-        )}
-
-        {/* The one switch for the food analyser's web search, for everyone */}
-        {role === 'admin' && (
-          <div className="mt-4">
-            <WebSearchSwitch />
-          </div>
-        )}
-
-        {/* SECTION 1: User Control (Collapsible, admin only) */}
-        {role === 'admin' && (
-        <div className="mt-4">
-          <SectionDisclosure
-            title="User Control"
-            subtitle="User management"
-            open={appAnalyticsOpen}
-            onToggle={() => setAppAnalyticsOpen(!appAnalyticsOpen)}
-          >
-            <div className="space-y-4">
-              {/* User Metrics Table */}
-              <UserActivityTable
-                users={paginatedUserMetrics}
-                filteredCount={filteredAndSortedUserMetrics.length}
-                totalCount={userMetrics.length}
-                usersPerPage={USERS_PER_PAGE}
-                searchQuery={searchQuery}
-                onSearchChange={(value) => {
-                  setSearchQuery(value);
-                  setCurrentPage(1); // Reset to first page on search
-                }}
-                currentPage={currentPage}
-                totalPages={totalPages}
-                onPrevPage={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                onNextPage={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                viewerRole="admin"
-                coaches={coachOptions}
-                updatingTier={updatingTier}
-                updatingClient={updatingClient}
-                updatingReflections={updatingReflections}
-                updatingMacroVisibility={updatingMacroVisibility}
-                updatingMealPhotos={updatingMealPhotos}
-                updatingAccess={updatingAccess}
-                updatingCoach={updatingCoach}
-                updatingMacros={updatingMacros}
-                onTierChange={handleTierChange}
-                onClientToggle={handleClientToggle}
-                onReflectionsToggle={handleReflectionsToggle}
-                onMacroVisibilityToggle={handleMacroVisibilityToggle}
-                onMealPhotosToggle={handleMealPhotosToggle}
-                onAccessToggle={handleAccessToggle}
-                onCoachAssign={handleCoachAssign}
-                onDeleteUser={(user) => setDeleteTarget(user)}
-                onMacroUpdate={handleMacroUpdate}
-              />
+        {/* Sticky frosted header with the tabs */}
+        <div className="sticky top-0 z-30 -mx-3 md:-mx-4 px-4 md:px-6 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight text-ink">
+                {role === 'coach' ? 'Clients' : 'Admin'}
+              </h1>
+              <p className="text-[11px] text-ink-muted">
+                {role === 'coach'
+                  ? "Your clients' weeks and the training library"
+                  : 'Clients, the training library and accounts'}
+              </p>
             </div>
-          </SectionDisclosure>
+            <div className="flex items-center gap-1">
+              <Button variant="secondary" size="sm" onClick={() => loadAnalytics(true)}>
+                Refresh
+              </Button>
+              <Link
+                href="/settings"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+                aria-label="Settings"
+              >
+                <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </Link>
+              <button
+                onClick={() => signOut()}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+                aria-label="Sign out"
+              >
+                <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <PageTabs tabs={tabs} value={tab} onChange={setTab} />
+          </div>
         </div>
-        )}
 
-        {/* SECTION 2: Coach Analytics (Main Section) */}
-        <div className="mt-4 bg-paper-raised rounded-card border border-line shadow-card overflow-hidden">
-          <div className="p-6 border-b border-line">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight text-ink">Coach Analytics</h2>
-                <p className="text-xs text-ink-muted mt-0.5">Detailed nutrition tracking by week</p>
+        {/* CLIENTS: the weekly grid (the main screen) */}
+        {tab === 'clients' && (
+          <div key="clients" className="animate-fade-in">
+            {role === 'admin' && pendingUsers.length > 0 && (
+              <button
+                onClick={() => setTab('manage')}
+                className="mt-4 w-full flex items-center justify-between gap-3 rounded-card border border-warn/40 bg-paper-raised px-4 py-3 shadow-card text-left hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+              >
+                <span className="flex items-center gap-2 text-sm text-ink">
+                  <span className="w-2 h-2 rounded-full bg-warn shrink-0" aria-hidden="true" />
+                  {pendingUsers.length === 1
+                    ? '1 person is waiting for access.'
+                    : `${pendingUsers.length} people are waiting for access.`}
+                </span>
+                <span className="shrink-0 inline-flex items-center gap-0.5 text-sm font-medium text-ink">
+                  Review
+                  <svg className="w-4 h-4 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                </span>
+              </button>
+            )}
+
+            <div className="mt-4 bg-paper-raised rounded-card border border-line shadow-card overflow-hidden">
+              <div className="p-4 md:p-6 border-b border-line space-y-4">
+                <WeekSelector
+                  label={formatWeekRange(weekStart)}
+                  isCurrentWeek={isCurrentWeek()}
+                  onPrev={() => navigateWeek(-1)}
+                  onNext={() => navigateWeek(1)}
+                  onGoToCurrent={goToCurrentWeek}
+                />
+                <UserChips
+                  users={coachAnalytics}
+                  flaggedUsers={flaggedUsers}
+                  selectedUsers={selectedUsers}
+                  open={userSelectorOpen}
+                  onToggleOpen={() => setUserSelectorOpen(!userSelectorOpen)}
+                  onToggleUser={toggleUserSelection}
+                  onSelectAll={selectAllUsers}
+                  onClear={deselectAllUsers}
+                />
               </div>
-            </div>
 
-            {/* Week Selector */}
-            <div className="mb-4">
-              <WeekSelector
-                label={formatWeekRange(weekStart)}
-                isCurrentWeek={isCurrentWeek()}
-                onPrev={() => navigateWeek(-1)}
-                onNext={() => navigateWeek(1)}
-                onGoToCurrent={goToCurrentWeek}
-              />
-            </div>
-
-            {/* User Selector (Collapsible) */}
-            <div className="mb-4">
-              <UserChips
-                users={coachAnalytics}
-                flaggedUsers={flaggedUsers}
-                selectedUsers={selectedUsers}
-                open={userSelectorOpen}
-                onToggleOpen={() => setUserSelectorOpen(!userSelectorOpen)}
-                onToggleUser={toggleUserSelection}
-                onSelectAll={selectAllUsers}
-                onClear={deselectAllUsers}
-              />
+              {coachAnalytics.length === 0 ? (
+                <div className="p-12 text-center">
+                  <p className="text-sm text-ink-muted">No clients yet</p>
+                </div>
+              ) : filteredCoachAnalytics.length === 0 ? (
+                <div className="p-12 text-center">
+                  <p className="text-sm text-ink-muted">Pick clients above to see their week</p>
+                </div>
+              ) : (
+                <CoachTable
+                  users={filteredCoachAnalytics}
+                  weekStart={weekStart}
+                  expandedRows={expandedRows}
+                  loadingExpanded={loadingExpanded}
+                  expandedRowsData={expandedRowsData}
+                  mealPhotosData={mealPhotosData}
+                  expandedRowViewMode={expandedRowViewMode}
+                  onToggleExpand={toggleExpand}
+                  onUpdateViewMode={updateViewMode}
+                  getTimezone={(userId) => userMetrics.find(u => u.user_id === userId)?.timezone}
+                  getMacroVisibility={macroVisibilityFor}
+                  onOpenCookbook={(userId, email) => setCookbookUser({ id: userId, email })}
+                  weightTrends={weightTrends ?? undefined}
+                  weightLoading={weightTrends === null && !weightFailed}
+                  weightFailed={weightFailed}
+                  onRetryWeight={() =>
+                    loadWeight(coachAnalytics.map(u => u.user_id), format(weekStart, 'yyyy-MM-dd'))
+                  }
+                  getTrainingMarker={trainingMarkerFor}
+                  trainingData={trainingData}
+                  onOpenTraining={(userId, email) => setTrainingUser({ id: userId, email })}
+                  onRetryTraining={retryTraining}
+                />
+              )}
             </div>
           </div>
+        )}
 
-          {/* Coach Analytics Table */}
-          {filteredCoachAnalytics.length === 0 ? (
-            <div className="p-12 text-center">
-              <p className="text-sm text-ink-muted">No users selected</p>
-            </div>
-          ) : (
-            <CoachTable
-              users={filteredCoachAnalytics}
-              weekStart={weekStart}
-              expandedRows={expandedRows}
-              loadingExpanded={loadingExpanded}
-              expandedRowsData={expandedRowsData}
-              mealPhotosData={mealPhotosData}
-              expandedRowViewMode={expandedRowViewMode}
-              coachingAnalysisData={coachingAnalysisData}
-              loadingCoaching={loadingCoaching}
-              onToggleExpand={toggleExpand}
-              onUpdateViewMode={updateViewMode}
-              onRefreshCoaching={handleRefreshCoaching}
-              getTimezone={(userId) => userMetrics.find(u => u.user_id === userId)?.timezone}
-              getMacroVisibility={macroVisibilityFor}
-              onOpenCookbooks={(userId, email) => setCookbookUser({ id: userId, email })}
-              getReflectionMarker={reflectionMarkerFor}
-              onViewReflection={(userId, email, dateStr) =>
-                setReflectionsUser({ id: userId, email, focusDate: dateStr })
-              }
-              onOpenReflections={(userId, email) => setReflectionsUser({ id: userId, email })}
-              getTrainingMarker={trainingMarkerFor}
-              trainingData={trainingData}
-              onOpenTraining={(userId, email) => setTrainingUser({ id: userId, email })}
-              onRetryTraining={retryTraining}
+        {/* LIBRARY: programs, workouts and exercises for every client */}
+        {tab === 'library' && viewer && (
+          <div key="library" className="mt-4 animate-fade-in">
+            <TrainingLibraryPanel
+              inline
+              role={role}
+              viewerId={viewer.id}
+              clients={libraryClients}
+              onAssigned={refreshTraining}
             />
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Training library: exercises, workouts and programs for every client */}
-        <div className="mt-4">
-          <TrainingLibraryCard onOpen={() => setLibraryOpen(true)} refreshKey={libraryKey} />
-        </div>
+        {/* MANAGE: everything else, most used first */}
+        {tab === 'manage' && (
+          <div key="manage" className="mt-4 space-y-4 animate-fade-in pb-8">
+            {role === 'admin' && (
+              <PendingAccess
+                users={pendingUsers}
+                busyUserId={updatingAccess}
+                onGrant={(userId) => handleAccessToggle(userId, false)}
+                onDelete={(user) => setDeleteTarget(user)}
+              />
+            )}
 
-        {/* Coach view: a slim client table for macros + practice management */}
-        {role === 'coach' && (
-          <div className="mt-4">
             <UserActivityTable
               users={paginatedUserMetrics}
               filteredCount={filteredAndSortedUserMetrics.length}
@@ -1176,11 +988,10 @@ export default function AnalyticsScreen() {
               totalPages={totalPages}
               onPrevPage={() => setCurrentPage(prev => Math.max(1, prev - 1))}
               onNextPage={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-              viewerRole="coach"
-              coaches={[]}
+              viewerRole={role}
+              coaches={role === 'admin' ? coachOptions : []}
               updatingTier={updatingTier}
               updatingClient={updatingClient}
-              updatingReflections={updatingReflections}
               updatingMacroVisibility={updatingMacroVisibility}
               updatingMealPhotos={updatingMealPhotos}
               updatingAccess={updatingAccess}
@@ -1188,7 +999,6 @@ export default function AnalyticsScreen() {
               updatingMacros={updatingMacros}
               onTierChange={handleTierChange}
               onClientToggle={handleClientToggle}
-              onReflectionsToggle={handleReflectionsToggle}
               onMacroVisibilityToggle={handleMacroVisibilityToggle}
               onMealPhotosToggle={handleMealPhotosToggle}
               onAccessToggle={handleAccessToggle}
@@ -1196,6 +1006,20 @@ export default function AnalyticsScreen() {
               onDeleteUser={(user) => setDeleteTarget(user)}
               onMacroUpdate={handleMacroUpdate}
             />
+
+            {role === 'admin' && (
+              <AccessPasses
+                passes={accessPasses}
+                busyId={passBusy}
+                creating={creatingPass}
+                onCreate={handleCreatePass}
+                onToggleActive={handleTogglePass}
+                onDelete={handleDeletePass}
+              />
+            )}
+
+            {/* The one switch for the food analyser's web search, for everyone */}
+            {role === 'admin' && <WebSearchSwitch />}
           </div>
         )}
       </div>
@@ -1205,18 +1029,7 @@ export default function AnalyticsScreen() {
           userId={cookbookUser.id}
           email={cookbookUser.email}
           fullName={userMetrics.find(u => u.user_id === cookbookUser.id)?.full_name ?? null}
-          clientVisibility={macroVisibilityFor(cookbookUser.id)}
           onClose={() => setCookbookUser(null)}
-        />
-      )}
-
-      {reflectionsUser && (
-        <ReflectionsPanel
-          userId={reflectionsUser.id}
-          email={reflectionsUser.email}
-          fullName={userMetrics.find(u => u.user_id === reflectionsUser.id)?.full_name ?? null}
-          focusDate={reflectionsUser.focusDate ?? null}
-          onClose={() => setReflectionsUser(null)}
         />
       )}
 
@@ -1230,25 +1043,10 @@ export default function AnalyticsScreen() {
         />
       )}
 
-      {libraryOpen && role && viewer && (
-        <TrainingLibraryPanel
-          role={role}
-          viewerId={viewer.id}
-          clients={coachAnalytics
-            .map(u => ({ id: u.user_id, name: u.full_name ?? u.email }))
-            .sort((a, b) => a.name.localeCompare(b.name))}
-          onClose={() => {
-            setLibraryOpen(false);
-            setLibraryKey(k => k + 1);
-          }}
-          onAssigned={refreshTraining}
-        />
-      )}
-
       <ConfirmDialog
         open={deleteTarget !== null}
         title={`Delete ${deleteTarget?.full_name ?? deleteTarget?.email ?? ''}?`}
-        message="This permanently deletes the account and every log, meal, cookbook and reflection attached to it. There is no undo."
+        message="This permanently deletes the account and every log, meal, workout, weigh-in and cookbook attached to it. There is no undo."
         confirmLabel={deleting ? 'Deleting…' : 'Delete forever'}
         destructive
         onConfirm={handleDeleteUser}

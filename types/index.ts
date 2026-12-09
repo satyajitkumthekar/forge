@@ -84,108 +84,6 @@ export interface Meal {
   position?: number;
 }
 
-// ============================================
-// ANCHOR COOKBOOKS (coach-authored meal programs)
-// ============================================
-
-export interface CookbookIngredient {
-  /** Display line as written in the coach's document, e.g. "200g paneer, crumbled" */
-  text: string;
-  /** Estimated share of the meal's totals — becomes the logged preset row */
-  calories: number;
-  protein: number;
-  /** Grams; absent on cookbooks converted before carbs and fat were tracked */
-  carbs?: number | null;
-  fat?: number | null;
-}
-
-export interface CookbookMeal {
-  name: string;
-  timeMinutes: number;
-  blurb: string;
-  ingredients: CookbookIngredient[];
-  sauces: string[];
-  steps: string[];
-  /** The coach's personalized quip for this meal; empty string if none */
-  zinger: string;
-  calories: number;
-  protein: number;
-  /** Grams; absent on cookbooks converted before carbs and fat were tracked */
-  carbs?: number | null;
-  fat?: number | null;
-}
-
-export interface AnchorCookbookContent {
-  /** Full document masthead title, e.g. "AKSHAY'S ANCHOR MEAL COOKBOOK" */
-  title: string;
-  /** Short purpose label for cards/lists, e.g. "Anchor Meals", "Travel Edition" */
-  shortTitle: string;
-  /** Client's first name, for the byline */
-  clientName: string;
-  subtitle: string;
-  taglines: string[];
-  intro: string;
-  howItWorks: {
-    rows: Array<{ label: string; protein: number; calories: number }>;
-    footer: string;
-  };
-  meals: CookbookMeal[];
-  cheatSheetNote: string;
-  sauceGuide: { useFreely: string[]; useSparingly: string[] };
-  groceryKit: { title: string; items: string[]; note: string };
-  signoff: string;
-}
-
-export interface AnchorCookbook {
-  id: string;
-  user_id: string;
-  created_by?: string | null;
-  status: 'draft' | 'published';
-  content: AnchorCookbookContent;
-  revealed_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-// ============================================
-// DAILY REFLECTIONS (next-day morning practice)
-// ============================================
-
-export type ReflectionGoalType = 'cut' | 'maintenance' | 'bulk';
-export type ReflectionVerdict = 'success' | 'fail_calories' | 'fail_protein' | 'fail_both';
-export type ReflectionStatus = 'pending' | 'in_progress' | 'completed' | 'incomplete' | 'missed';
-export type ReflectionPath = 'smooth' | 'moments' | 'couldnt' | 'wouldnt';
-export type ReflectionFailReason = 'didnt_know' | 'no_time_access' | 'outside_control';
-
-export interface DailyReflection {
-  id: string;
-  user_id: string;
-  /** The day being reflected ON (yesterday), YYYY-MM-DD */
-  reflection_date: string;
-  /** Gate snapshot — computed server-side, read-only for clients */
-  total_calories: number;
-  total_protein: number;
-  target_calories: number;
-  maintenance_calories: number;
-  target_protein: number;
-  goal_type: ReflectionGoalType;
-  verdict: ReflectionVerdict;
-  suspicious_low: boolean;
-  status: ReflectionStatus;
-  path: ReflectionPath | null;
-  fail_reason: ReflectionFailReason | null;
-  heard_before: boolean | null;
-  showed_up: boolean | null;
-  logging_complete: boolean | null;
-  /** Free-text answers keyed by step id (see components/reflection/flow.ts) */
-  answers: Record<string, string>;
-  current_step: string | null;
-  started_at: string | null;
-  completed_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
 /** An entry code with limited uses, redeemable from the holding screen */
 export interface AccessPass {
   id: string;
@@ -194,14 +92,6 @@ export interface AccessPass {
   uses_remaining: number;
   active: boolean;
   created_at: string;
-}
-
-/** Slim per-day row for the coach ledger markers (get_week_reflections) */
-export interface WeekReflectionMarker {
-  user_id: string;
-  reflection_date: string;
-  status: ReflectionStatus;
-  verdict: ReflectionVerdict;
 }
 
 export interface UserSettings {
@@ -229,18 +119,6 @@ export interface RateLimitStatus {
   coach_calls_limit: number;
   resets_at: string;
   account_type: 'basic' | 'pro' | 'admin' | 'coach';
-}
-
-export interface CoachContext {
-  recentLogs: { [date: string]: FoodEntry[] };
-  targetCalories: number;
-  targetProtein: number;
-  maintenanceCalories: number;
-}
-
-export interface ChatMessage {
-  role: 'user' | 'assistant';
-  content: string;
 }
 
 export interface WeeklyStats {
@@ -280,18 +158,6 @@ export interface UserPositionInfo {
   hasAccess: boolean;
 }
 
-export interface AnalyticsSummary {
-  totalUsers: number;
-  totalFoodLogs: number;
-  totalCoachCalls: number;
-}
-
-export interface DailyMetrics {
-  dailyActiveUsers: Array<{ date: string; user_count: number }>;
-  dailyFoodLogs: Array<{ date: string; log_count: number }>;
-  dailyCoachCalls: Array<{ date: string; call_count: number }>;
-}
-
 export interface UserMetric {
   user_id: string;
   email: string;
@@ -299,7 +165,6 @@ export interface UserMetric {
   user_rank: number;
   account_type: AccountType;
   food_logs_count: number;
-  coach_calls_count: number;
   last_active: string | null;
   client: boolean;
   maintenance_calories: number;
@@ -307,7 +172,6 @@ export interface UserMetric {
   target_protein: number;
   coach_reminder: string | null;
   timezone?: string | null;
-  reflections_enabled: boolean;
   /** Older single switch; equals NOT (show_calories AND show_protein) */
   macros_hidden?: boolean;
   /** The four numbers staff let this client see (defaults: on, on, off, off) */
@@ -354,24 +218,4 @@ export interface CoachAnalyticsRow {
   daily_deficit: number;
   weekly_deficit: number;
   days_logged: number;
-}
-
-export interface MealTableRow {
-  meal: string;
-  timing: string;
-  examples: string[];
-  avgCal: number;
-  avgPro: number;
-  frequency: string;
-  change: string | null;  // "ADD 2 eggs → +140cal, +12g pro" or null
-}
-
-export interface MealCoachingAnalysis {
-  mealTable: MealTableRow[];
-  totals: {
-    currentCal: number;
-    currentPro: number;
-    targetCal: number;
-    targetPro: number;
-  };
 }

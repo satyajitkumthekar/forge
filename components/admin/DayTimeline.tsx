@@ -38,6 +38,9 @@ interface DayTimelineProps {
   clientVisibility?: MacroVisibility;
   /** Shown under the food (the day's training) */
   footer?: React.ReactNode;
+  /** The day's weigh-in in kg; null = none that day; leave out for a
+   *  client who has never weighed in (nothing is shown) */
+  weightKg?: number | null;
 }
 
 export default function DayTimeline({
@@ -52,6 +55,7 @@ export default function DayTimeline({
   photos,
   clientVisibility,
   footer,
+  weightKg,
 }: DayTimelineProps) {
   const [viewing, setViewing] = useState<{ photo: MealPhoto; number: number } | null>(null);
   // Calculate totals for this day
@@ -77,7 +81,14 @@ export default function DayTimeline({
     <div className="w-52 flex-shrink-0">
       {/* Day Header with totals */}
       <div className="mb-2">
-        <div className="text-xs font-semibold tracking-tight text-ink">{dayName} {format(date, 'M/d')}</div>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-xs font-semibold tracking-tight text-ink">{dayName} {format(date, 'M/d')}</div>
+          {weightKg !== undefined && (
+            <div className={`text-[11px] tabular-nums ${weightKg === null ? 'text-ink-faint' : 'font-medium text-ink-soft'}`}>
+              {weightKg === null ? 'no weigh-in' : `${weightKg.toFixed(1)} kg`}
+            </div>
+          )}
+        </div>
         {totalCal === 0 ? (
           <div className="text-xs text-ink-faint mt-1">-</div>
         ) : (

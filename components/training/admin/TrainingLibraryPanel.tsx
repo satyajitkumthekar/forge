@@ -1,8 +1,10 @@
 /**
- * TrainingLibraryPanel - the coach's library, full screen: Programs,
- * Workouts and Exercises. Build once, reuse for every client. Programs can
- * be assigned straight from here. Coaches see the shared library; they can
- * change what they made and save their own copy of anything else.
+ * TrainingLibraryPanel - the coach's library: Programs, Workouts and
+ * Exercises. Build once, reuse for every client. Programs can be assigned
+ * straight from here. Coaches see the shared library; they can change what
+ * they made and save their own copy of anything else.
+ * Full screen by default; `inline` draws it inside a page (the Admin page's
+ * Library tab). The builders and sheets open full screen either way.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -26,12 +28,15 @@ interface TrainingLibraryPanelProps {
   role: 'admin' | 'coach';
   viewerId: string;
   clients: ClientOption[];
-  onClose: () => void;
+  /** Full screen only: the Close button */
+  onClose?: () => void;
   /** Something was assigned (refresh the weekly grid) */
   onAssigned?: () => void;
+  /** Draw inside the page instead of full screen */
+  inline?: boolean;
 }
 
-export default function TrainingLibraryPanel({ role, viewerId, clients, onClose, onAssigned }: TrainingLibraryPanelProps) {
+export default function TrainingLibraryPanel({ role, viewerId, clients, onClose, onAssigned, inline = false }: TrainingLibraryPanelProps) {
   const today = appToday();
   const [tab, setTab] = useState<Tab>('programs');
   const [exercises, setExercises] = useState<Exercise[] | null>(null);
@@ -96,20 +101,21 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
     else setExerciseEdit({ exercise: null });
   };
 
-  return (
-    <Portal>
-      <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label="Training library">
-        {/* Sticky header */}
-        <div className="sticky top-0 z-10 px-4 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
-          <div className="max-w-3xl mx-auto">
+  const content = (
+    <>
+        {/* Header (sticky when full screen) */}
+        <div className={inline ? 'mb-1' : 'sticky top-0 z-10 px-4 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70'}>
+          <div className={inline ? '' : 'max-w-3xl mx-auto'}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold tracking-tight text-ink">Training library</h2>
                 <p className="text-[11px] text-ink-muted truncate tabular-nums">{counts ?? 'Loading…'}</p>
               </div>
-              <Button variant="secondary" size="sm" onClick={onClose}>
-                Close
-              </Button>
+              {!inline && onClose && (
+                <Button variant="secondary" size="sm" onClick={onClose}>
+                  Close
+                </Button>
+              )}
             </div>
             <div className="mt-2 flex items-center justify-between gap-2">
               <SegmentedControl
@@ -132,7 +138,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
           </div>
         </div>
 
-        <div className="max-w-3xl mx-auto px-4 py-4 space-y-3 pb-12">
+        <div className={inline ? 'py-3 space-y-3 pb-12' : 'max-w-3xl mx-auto px-4 py-4 space-y-3 pb-12'}>
           {error ? (
             <div className="text-center py-16">
               <p className="text-sm text-ink">{error}</p>
@@ -347,6 +353,15 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
             onAssigned?.();
           }}
         />
+    </>
+  );
+
+  if (inline) return <div className="max-w-3xl">{content}</div>;
+
+  return (
+    <Portal>
+      <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label="Training library">
+        {content}
       </div>
     </Portal>
   );

@@ -221,13 +221,10 @@ export const CACHE_KEYS = {
   calendarMonth: (month: string) => `calendar_${month}`,
   settings: 'user_settings',
   analytics: 'analytics_data',
-  chatMessages: 'coach_messages',
   frequentItems: 'frequent_items',
   offlineQueue: 'offline_queue',
   accountType: 'account_type',
   meals: 'meals',
-  cookbooks: 'cookbooks',
-  reflection: 'active_reflection',
   /** Older single hide flag. No longer written; read once as the fallback
    *  for a device that has not cached the four switches yet. */
   macrosHidden: 'macros_hidden',
@@ -235,4 +232,6 @@ export const CACHE_KEYS = {
   mealPhotosEnabled: 'meal_photos_enabled',
   hasTraining: 'has_training',
   trainingWeek: (weekStart: string) => `training_week_${weekStart}`,
+  weighIns: 'weigh_ins',
+  cookbookPdf: 'cookbook_pdf',
 };

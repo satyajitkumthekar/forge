@@ -34,12 +34,6 @@ const MealsIcon = ({ color }: { color: string }) => (
   </Svg>
 );
 
-const CoachIcon = ({ color }: { color: string }) => (
-  <Svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-    <Path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-2v2h-2v-2H9V9h2V7h2v2h4v2z" fill={color} />
-  </Svg>
-);
-
 const FeedbackIcon = ({ color }: { color: string }) => (
   <Svg width="24" height="24" viewBox="0 0 24 24" fill="none">
     <Path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" fill={color} />
@@ -141,14 +135,6 @@ export default function TabLayout() {
           title: 'Train',
           tabBarIcon: ({ color }) => <TrainIcon color={color} />,
           href: hasTraining ? undefined : null,
-        }}
-      />
-      <Tabs.Screen
-        name="coach"
-        options={{
-          title: 'Coach',
-          tabBarIcon: ({ color }) => <CoachIcon color={color} />,
-          href: null, // Hidden for all users
         }}
       />
       <Tabs.Screen

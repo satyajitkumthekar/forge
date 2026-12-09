@@ -1,400 +1,467 @@
 /**
- * CookbookPanel - full-screen admin surface for a client's anchor cookbooks.
- * Upload-based authoring: the coach uploads the PDF they already make with
- * Claude; the server converts it once (never stored) and the preview below
- * is pixel-identical to what the client will see. Publish bakes each recipe
- * into is_anchor meal presets server-side.
+ * CookbookPanel - one client's cookbook, for their coach: the PDF the coach
+ * made, uploaded as it is (no AI, no conversion). The client sees exactly
+ * this file in Meals.
  *
- * Two levels: list (all cookbooks for this client) and detail (preview +
- * actions). Upload always creates a new draft; Replace PDF re-converts into
- * the open cookbook, republishing automatically if it was live so the
- * client's presets never drift from the document.
+ *   No cookbook yet  -> Upload PDF
+ *   Picked a file    -> checked here first (opens, page count, page 1), a
+ *                       title from the file name, then Upload
+ *   Has a cookbook   -> title, pages, size, when, whether the client has
+ *                       opened it; Preview, Replace PDF, Remove
+ *
+ * One cookbook per client, 20 MB at most. Password-protected or damaged
+ * PDFs are refused with the reason. Failures show here, nothing retries
+ * on its own.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
-import { format } from 'date-fns';
-import { api } from '@/lib/api';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from '@/lib/database';
+import type { CookbookPdf } from '@/lib/db-cookbook-pdf';
+import { closePdf, drawPage, openPdf, pdfProblem } from '@/lib/pdf';
 import { toast } from '@/lib/toast';
-import type { AnchorCookbook, MacroVisibility } from '@/types';
+import Portal from '@/components/training/Portal';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
+import PdfViewer from '@/components/cookbook/PdfViewer';
 import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
-import CookbookView from '@/components/cookbook/CookbookView';
+import { dayMonth, dayShort } from '@/utils/training';
+import { formatYMD } from '@/utils/date';
+import {
+  COOKBOOK_TITLE_MAX_CHARS,
+  cookbookFileProblem,
+  cookbookTitleProblem,
+  firstName,
+  formatFileSize,
+  titleFromFileName,
+} from '@/utils/cookbook-pdf';
 
 interface CookbookPanelProps {
   userId: string;
   email: string;
   fullName?: string | null;
-  /** The client's number switches: the preview shows carbs and fat only
-   *  for a client who is shown them */
-  clientVisibility?: MacroVisibility;
   onClose: () => void;
 }
 
-const fileToBase64 = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-};
+/** A file picked and checked, waiting for Upload */
+interface Staged {
+  file: File;
+  pageCount: number;
+  thumb: string | null;
+  title: string;
+}
 
-type ConfirmKind = 'publish' | 'unpublish' | 'delete';
+const dayOf = (iso: string) => dayShort(formatYMD(new Date(iso)));
 
-export default function CookbookPanel({ userId, email, fullName, clientVisibility, onClose }: CookbookPanelProps) {
+/** Page 1 of a PDF as a small picture, and its page count */
+async function inspect(bytes: ArrayBuffer): Promise<{ pageCount: number; thumb: string | null }> {
+  const doc = await openPdf(bytes);
+  try {
+    let thumb: string | null = null;
+    try {
+      thumb = (await drawPage(await doc.getPage(1), 120, 1)).url;
+    } catch (err) {
+      // A page that won't draw still leaves a usable PDF; the tile shows an icon
+      console.error('[Cookbook] Could not draw page 1:', err);
+    }
+    return { pageCount: doc.numPages, thumb };
+  } finally {
+    closePdf(doc);
+  }
+}
+
+function PdfTile({ thumb, loading }: { thumb: string | null; loading?: boolean }) {
+  return (
+    <div className="relative w-[84px] shrink-0 rounded-[3px] overflow-hidden bg-white border border-line shadow-card" style={{ paddingTop: '141.4%' }}>
+      {thumb ? (
+        <img src={thumb} alt="Page 1" className="absolute inset-0 w-full h-full object-cover animate-fade-in" draggable={false} />
+      ) : loading ? (
+        <div className="absolute inset-0 skeleton-shimmer" />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold tracking-wider text-ink-faint">PDF</div>
+      )}
+    </div>
+  );
+}
+
+export default function CookbookPanel({ userId, email, fullName, onClose }: CookbookPanelProps) {
+  const name = firstName(fullName, email);
   const displayName = fullName?.trim() || email;
-  const [cookbooks, setCookbooks] = useState<AnchorCookbook[] | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [converting, setConverting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<{ kind: ConfirmKind; id: string } | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [renameValue, setRenameValue] = useState('');
-  // Which cookbook the next upload replaces; null = create a new one
-  const replaceTargetRef = useRef<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const selected = cookbooks?.find((c) => c.id === selectedId) ?? null;
+  const [current, setCurrent] = useState<CookbookPdf | null | undefined>(undefined);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [currentThumb, setCurrentThumb] = useState<string | null>(null);
+  const [thumbLoading, setThumbLoading] = useState(false);
+  // The old AI-made in-app cookbook (hidden once this ships): its date, if published
+  const [oldCookbookDate, setOldCookbookDate] = useState<string | null>(null);
+
+  const [checking, setChecking] = useState(false);
+  const [staged, setStaged] = useState<Staged | null>(null);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
+  const [titleProblem, setTitleProblem] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const live = useRef(true);
+  const thumbs = useRef<Set<string>>(new Set());
+
+  const keepThumb = (url: string | null) => {
+    if (url) thumbs.current.add(url);
+    return url;
+  };
 
   useEffect(() => {
-    loadCookbooks();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    live.current = true;
+    return () => {
+      live.current = false;
+      thumbs.current.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
+
+  const busy = uploading || removing || checking;
+
+  // Escape closes, unless something is being saved
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy && !previewing && !confirmRemove) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, previewing, confirmRemove, onClose]);
+
+  const load = useCallback(async () => {
+    setLoadFailed(false);
+    setCurrent(undefined);
+    try {
+      const [pdf, oldDate] = await Promise.all([
+        db.cookbookPdfs.forClient(userId),
+        db.cookbookPdfs.oldInAppCookbookDate(userId).catch(() => null),
+      ]);
+      if (!live.current) return;
+      setOldCookbookDate(oldDate);
+      setCurrent(pdf);
+    } catch (err) {
+      console.error('[Cookbook] Load failed:', err);
+      if (live.current) setLoadFailed(true);
+    }
   }, [userId]);
 
-  const loadCookbooks = async () => {
-    try {
-      const list = await db.cookbooks.adminListForUser(userId);
-      setCookbooks(list);
-    } catch (err) {
-      console.error('[Cookbooks] Error loading:', err);
-      toast.error('Failed to load cookbooks');
-      setCookbooks([]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Page 1 of the current cookbook, for the tile
+  useEffect(() => {
+    if (!current) {
+      setCurrentThumb(null);
+      return;
     }
+    let cancelled = false;
+    setThumbLoading(true);
+    (async () => {
+      try {
+        const { thumb } = await inspect(await db.cookbookPdfs.download(current.path));
+        if (cancelled || !live.current) return;
+        setCurrentThumb(keepThumb(thumb));
+      } catch (err) {
+        console.error('[Cookbook] Thumbnail failed:', err);
+        if (!cancelled && live.current) setCurrentThumb(null);
+      } finally {
+        if (!cancelled && live.current) setThumbLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [current]);
+
+  const pick = () => {
+    if (busy) return;
+    fileInput.current?.click();
   };
 
-  const pickPdf = (replaceId: string | null) => {
-    replaceTargetRef.current = replaceId;
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (fileInput.current) fileInput.current.value = '';
     if (!file) return;
 
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      toast.error('Please select a PDF file');
+    setFileProblem(null);
+    setUploadError(null);
+    setTitleProblem(null);
+    const problem = cookbookFileProblem(file);
+    if (problem) {
+      setStaged(null);
+      setFileProblem(problem);
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error('PDF must be less than 10MB');
+
+    setChecking(true);
+    setStaged(null);
+    try {
+      const { pageCount, thumb } = await inspect(await file.arrayBuffer());
+      if (!live.current) return;
+      setStaged({ file, pageCount, thumb: keepThumb(thumb), title: titleFromFileName(file.name) });
+    } catch (err) {
+      console.error('[Cookbook] Check failed:', err);
+      if (!live.current) return;
+      const kind = pdfProblem(err);
+      setFileProblem(
+        kind === 'password'
+          ? 'This PDF is locked with a password, so clients could not open it. Save a copy without a password and try again.'
+          : kind === 'invalid'
+            ? "This PDF is damaged or isn't really a PDF. Export it again and try again."
+            : "Couldn't check this PDF. Check your connection and try again."
+      );
+    } finally {
+      if (live.current) setChecking(false);
+    }
+  };
+
+  const upload = async () => {
+    if (!staged || uploading) return;
+    const issue = cookbookTitleProblem(staged.title);
+    if (issue) {
+      setTitleProblem(issue);
       return;
     }
-
-    const replaceId = replaceTargetRef.current;
-    replaceTargetRef.current = null;
-    setConverting(true);
-
+    const replacing = !!current;
+    setUploading(true);
+    setUploadError(null);
     try {
-      const base64 = await fileToBase64(file);
-      const { content } = await api.convertAnchorCookbook(base64);
-      const saved = await db.cookbooks.adminSaveDraft(replaceId, userId, content);
-
-      // A live cookbook must never drift from its presets — republish now
-      const wasPublished = replaceId
-        ? cookbooks?.find((c) => c.id === replaceId)?.status === 'published'
-        : false;
-      if (wasPublished) {
-        await db.cookbooks.adminPublish(saved.id);
-        toast.success('Cookbook updated and republished');
-      } else {
-        toast.success(`"${content.shortTitle}" ready. Review and publish`);
-      }
-
-      await loadCookbooks();
-      setSelectedId(saved.id);
+      const saved = await db.cookbookPdfs.upload(userId, staged.file, {
+        title: staged.title.trim(),
+        pageCount: staged.pageCount,
+      });
+      if (!live.current) return;
+      setCurrentThumb(staged.thumb);
+      setStaged(null);
+      setCurrent(saved);
+      toast.success(replacing ? `Replaced. ${name} will see the new one in Meals.` : `Uploaded. ${name} will see it in Meals.`);
     } catch (err) {
-      console.error('[Cookbooks] Conversion error:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to convert the PDF');
+      console.error('[Cookbook] Upload failed:', err);
+      if (live.current) setUploadError("Couldn't upload. Check your connection and try again.");
     } finally {
-      setConverting(false);
+      if (live.current) setUploading(false);
     }
   };
 
-  const handleConfirm = async () => {
-    if (!confirm) return;
-    const { kind, id } = confirm;
-    setConfirm(null);
-    setBusy(true);
+  const remove = async () => {
+    setConfirmRemove(false);
+    setRemoving(true);
     try {
-      if (kind === 'publish') {
-        await db.cookbooks.adminPublish(id);
-        toast.success(`Published. Live for ${displayName}`);
-      } else if (kind === 'unpublish') {
-        await db.cookbooks.adminUnpublish(id);
-        toast.success('Unpublished. Back to draft');
-      } else {
-        await db.cookbooks.adminRemove(id);
-        toast.success('Cookbook deleted');
-        setSelectedId(null);
-      }
-      await loadCookbooks();
+      await db.cookbookPdfs.remove(userId);
+      if (!live.current) return;
+      setCurrent(null);
+      toast.success(`Removed from ${name}'s Meals`);
     } catch (err) {
-      console.error('[Cookbooks] Action error:', err);
-      toast.error(err instanceof Error ? err.message : 'Action failed');
+      console.error('[Cookbook] Remove failed:', err);
+      toast.error("Couldn't remove it. Check your connection and try again.");
     } finally {
-      setBusy(false);
+      if (live.current) setRemoving(false);
     }
   };
 
-  const handleRename = async () => {
-    if (!selected) return;
-    const value = renameValue.trim();
-    setRenaming(false);
-    if (!value || value === selected.content.shortTitle) return;
-    try {
-      await db.cookbooks.adminRename(selected, value);
-      await loadCookbooks();
-    } catch (err) {
-      console.error('[Cookbooks] Rename error:', err);
-      toast.error('Failed to rename');
-    }
-  };
+  const loadPreview = useCallback(() => {
+    if (!current) return Promise.reject(new Error('No cookbook'));
+    return db.cookbookPdfs.download(current.path);
+  }, [current]);
 
-  const statusChip = (status: AnchorCookbook['status']) =>
-    status === 'published' ? (
-      <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-accent-100 text-accent-700">
-        Live
-      </span>
-    ) : (
-      <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-paper-inset text-ink-muted border border-line">
-        Draft
-      </span>
-    );
-
-  const backIcon = (
-    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-    </svg>
-  );
+  const oldNote =
+    oldCookbookDate && !current ? (
+      <div className="flex items-start gap-2.5 rounded-card border border-warn/40 bg-warn-soft/40 px-4 py-3 text-sm text-ink animate-fade-in">
+        <span className="mt-1.5 w-2 h-2 rounded-full bg-warn shrink-0" aria-hidden="true" />
+        <p>
+          {name}'s old in-app cookbook from {dayMonth(formatYMD(new Date(oldCookbookDate)))} disappears when this ships. Upload their PDF to replace it.
+        </p>
+      </div>
+    ) : null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto">
-      {/* Hidden PDF input — same native pattern as ChatInput's image picker */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="application/pdf"
-        onChange={handleFileChange}
-        className="hidden"
-      />
+    <Portal>
+      <div className="fixed inset-x-0 bottom-0 z-[60] bg-paper overflow-y-auto" style={{ top: 'var(--safe-top, 0px)' }} role="dialog" aria-modal="true" aria-label={`Cookbook for ${displayName}`}>
+        <input ref={fileInput} type="file" accept="application/pdf,.pdf" onChange={onFile} className="hidden" />
 
-      {/* Sticky frosted header */}
-      <div className="sticky top-0 z-10 px-4 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
-        <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Sticky frosted header */}
+        <div className="sticky top-0 z-10 px-4 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
+          <div className="max-w-2xl mx-auto flex items-center gap-2">
             <button
-              onClick={() => (selected ? setSelectedId(null) : onClose())}
-              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label={selected ? 'Back to cookbooks' : 'Close'}
+              onClick={onClose}
+              disabled={uploading || removing}
+              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150 disabled:opacity-40"
+              aria-label="Close"
             >
-              {backIcon}
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
             </button>
             <div className="min-w-0">
-              {selected && renaming ? (
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleRename()}
-                    autoFocus
-                    className="!py-1.5 !text-sm"
-                  />
-                  <Button variant="secondary" size="sm" onClick={handleRename}>
-                    Save
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h1 className="text-sm font-semibold tracking-tight text-ink truncate">
-                      {selected ? selected.content.shortTitle : 'Cookbooks'}
-                    </h1>
-                    {selected && statusChip(selected.status)}
-                    {selected && (
-                      <button
-                        onClick={() => {
-                          setRenameValue(selected.content.shortTitle);
-                          setRenaming(true);
-                        }}
-                        className="p-1.5 text-ink-faint hover:text-ink-muted rounded transition-colors"
-                        aria-label="Rename"
-                      >
-                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-ink-muted truncate">{fullName ? `${fullName} · ${email}` : email}</p>
-                </>
-              )}
+              <h1 className="text-sm font-semibold tracking-tight text-ink">Cookbook</h1>
+              <p className="text-[11px] text-ink-muted truncate">{fullName ? `${fullName} · ${email}` : email}</p>
             </div>
           </div>
+        </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {selected ? (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy || converting}
-                  onClick={() => pickPdf(selected.id)}
-                >
-                  Replace PDF
-                </Button>
-                {selected.status === 'published' ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => setConfirm({ kind: 'unpublish', id: selected.id })}
-                  >
-                    Unpublish
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={busy || converting}
-                    onClick={() => setConfirm({ kind: 'publish', id: selected.id })}
-                  >
-                    Publish
-                  </Button>
-                )}
-                <button
-                  onClick={() => setConfirm({ kind: 'delete', id: selected.id })}
-                  disabled={busy}
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center text-ink-faint hover:text-danger rounded-ctrl transition-colors"
-                  aria-label="Delete cookbook"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              </>
-            ) : (
-              <Button variant="primary" size="sm" disabled={converting} onClick={() => pickPdf(null)}>
-                Upload PDF
+        <div className="max-w-2xl mx-auto px-4 py-6 space-y-4 pb-16">
+          {loadFailed ? (
+            <div className="text-center py-16" role="alert">
+              <p className="text-sm font-medium text-ink">Couldn't load the cookbook</p>
+              <p className="text-xs text-ink-muted mt-1">Check your connection and try again.</p>
+              <Button variant="secondary" size="sm" className="mt-4" onClick={load}>
+                Try again
               </Button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Converting: skeleton document while Claude reads the PDF */}
-      {converting ? (
-        <div className="max-w-2xl mx-auto px-6 py-12">
-          <div className="flex items-center gap-3 mb-8">
-            <svg className="animate-spin h-4 w-4 text-ink" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-            </svg>
-            <span className="text-sm font-medium text-ink">Claude is reading the cookbook… about a minute</span>
-          </div>
-          <Skeleton className="h-3 w-28 mb-4" />
-          <Skeleton className="h-8 w-4/5 mb-2" />
-          <Skeleton className="h-3 w-40 mb-10" />
-          <Skeleton className="h-3.5 w-full mb-2" />
-          <Skeleton className="h-3.5 w-full mb-2" />
-          <Skeleton className="h-3.5 w-2/3 mb-10" />
-          <Skeleton className="h-5 w-56 mb-3" />
-          <Skeleton className="h-3.5 w-full mb-2" />
-          <Skeleton className="h-3.5 w-5/6 mb-2" />
-          <Skeleton className="h-3.5 w-3/4" />
-        </div>
-      ) : selected ? (
-        /* Detail: the exact document the client will see */
-        <CookbookView cookbook={selected} mode="preview" clientVisibility={clientVisibility} />
-      ) : (
-        /* List level */
-        <div className="max-w-2xl mx-auto px-4 py-6">
-          {cookbooks === null ? (
-            <div className="space-y-3">
-              <Skeleton className="h-20 w-full rounded-card" />
-              <Skeleton className="h-20 w-full rounded-card" />
             </div>
-          ) : cookbooks.length === 0 ? (
-            <div className="text-center py-16">
-              <p className="text-sm font-medium text-ink">No cookbooks yet</p>
-              <p className="text-xs text-ink-muted mt-1 max-w-xs mx-auto">
-                Upload the PDF you made with Claude — it becomes an in-app document with
-                one-tap meal logging for {displayName}.
-              </p>
-              <Button variant="primary" size="sm" className="mt-5" onClick={() => pickPdf(null)}>
-                Upload PDF
-              </Button>
+          ) : current === undefined ? (
+            <div className="flex gap-4 bg-paper-raised rounded-card border border-line p-4 shadow-card">
+              <Skeleton className="w-[84px] h-[119px] rounded-[3px]" />
+              <div className="flex-1 pt-1">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-1/2 mt-2" />
+                <Skeleton className="h-3 w-1/3 mt-2" />
+              </div>
             </div>
           ) : (
-            <div className="space-y-3 animate-fade-in">
-              {cookbooks.map((cb) => (
-                <button
-                  key={cb.id}
-                  onClick={() => setSelectedId(cb.id)}
-                  className="w-full text-left bg-paper-raised rounded-card border border-line p-4 shadow-card hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-ink break-words">
-                        {cb.content.shortTitle}
-                      </div>
-                      <div className="text-xs text-ink-muted mt-0.5">
-                        {cb.content.meals.length} meal{cb.content.meals.length === 1 ? '' : 's'} ·
-                        Updated {format(new Date(cb.updated_at), 'MMM d')}
-                      </div>
+            <>
+              {/* The cookbook the client has now */}
+              {current && !staged && (
+                <div className="flex gap-4 bg-paper-raised rounded-card border border-line p-4 shadow-card animate-fade-in">
+                  <PdfTile thumb={currentThumb} loading={thumbLoading} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold tracking-tight text-ink break-words">{current.title}</div>
+                    <div className="text-xs text-ink-muted mt-1 tabular-nums">
+                      {current.pageCount} page{current.pageCount === 1 ? '' : 's'} · {formatFileSize(current.sizeBytes)} · uploaded {dayOf(current.uploadedAt)}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {statusChip(cb.status)}
-                      <svg className="w-4 h-4 text-ink-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
+                    <div className={`text-xs mt-1 ${current.seenAt ? 'text-accent-700 font-medium' : 'text-ink-faint'}`}>
+                      {current.seenAt ? `Opened ${dayOf(current.seenAt)}` : 'Not opened yet'}
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      <Button size="sm" variant="secondary" onClick={() => setPreviewing(true)} disabled={busy}>
+                        Preview
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={pick} disabled={busy}>
+                        Replace PDF
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmRemove(true)} disabled={busy}>
+                        {removing ? 'Removing…' : 'Remove'}
+                      </Button>
                     </div>
                   </div>
-                </button>
-              ))}
-            </div>
+                </div>
+              )}
+
+              {/* Nothing yet */}
+              {!current && !staged && !checking && (
+                <div className="text-center py-12 bg-paper-raised rounded-card border border-line shadow-card animate-fade-in">
+                  <div className="w-12 h-12 mx-auto mb-3 bg-paper-inset rounded-full flex items-center justify-center">
+                    <svg className="w-6 h-6 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                    </svg>
+                  </div>
+                  <p className="text-sm font-medium text-ink">No cookbook yet</p>
+                  <p className="text-xs text-ink-muted mt-1 max-w-xs mx-auto">
+                    Upload the PDF you made for {name}. They'll see it in Meals.
+                  </p>
+                  <Button size="sm" className="mt-5" onClick={pick} disabled={busy}>
+                    Upload PDF
+                  </Button>
+                  <p className="text-[11px] text-ink-faint mt-3">PDF only, up to 20 MB</p>
+                </div>
+              )}
+
+              {/* Checking a picked file */}
+              {checking && (
+                <div className="flex gap-4 bg-paper-raised rounded-card border border-line p-4 shadow-card" aria-live="polite">
+                  <PdfTile thumb={null} loading />
+                  <div className="flex-1 pt-1">
+                    <p className="text-sm text-ink">Checking the PDF…</p>
+                    <Skeleton className="h-3 w-1/2 mt-3" />
+                  </div>
+                </div>
+              )}
+
+              {/* Picked and checked: name it, then upload */}
+              {staged && (
+                <div className="bg-paper-raised rounded-card border border-line p-4 shadow-card animate-fade-in">
+                  <div className="flex gap-4">
+                    <PdfTile thumb={staged.thumb} />
+                    <div className="min-w-0 flex-1">
+                      <label htmlFor="cookbook-title" className="block text-xs font-medium text-ink-soft mb-1.5">
+                        Title {name} sees
+                      </label>
+                      <input
+                        id="cookbook-title"
+                        value={staged.title}
+                        onChange={(e) => {
+                          setStaged({ ...staged, title: e.target.value });
+                          if (titleProblem) setTitleProblem(null);
+                        }}
+                        maxLength={COOKBOOK_TITLE_MAX_CHARS}
+                        disabled={uploading}
+                        className={`w-full px-3 py-2 text-base md:text-sm text-ink bg-paper-raised border rounded-ctrl focus:outline-none focus:ring-1 focus:ring-ink-muted ${
+                          titleProblem ? 'border-danger' : 'border-line-strong'
+                        }`}
+                      />
+                      {titleProblem && <p className="text-xs text-danger mt-1">{titleProblem}</p>}
+                      <div className="text-xs text-ink-muted mt-2 tabular-nums">
+                        {staged.pageCount} page{staged.pageCount === 1 ? '' : 's'} · {formatFileSize(staged.file.size)}
+                      </div>
+                      {current && <div className="text-xs text-ink-soft mt-1">Replaces {current.title}</div>}
+                    </div>
+                  </div>
+                  {uploadError && (
+                    <p className="text-sm text-danger mt-3" role="alert">
+                      {uploadError}
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-line">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setStaged(null);
+                        setUploadError(null);
+                      }}
+                      disabled={uploading}
+                    >
+                      Cancel
+                    </Button>
+                    <Button size="sm" onClick={upload} disabled={uploading}>
+                      {uploading ? `Uploading ${formatFileSize(staged.file.size)}…` : current ? 'Replace' : 'Upload'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {fileProblem && (
+                <div className="rounded-card border border-danger/30 bg-paper-raised px-4 py-3 shadow-card animate-fade-in" role="alert">
+                  <p className="text-sm text-ink">{fileProblem}</p>
+                  <Button variant="secondary" size="sm" className="mt-3" onClick={pick}>
+                    Choose another PDF
+                  </Button>
+                </div>
+              )}
+
+              {oldNote}
+            </>
           )}
         </div>
-      )}
 
-      <ConfirmDialog
-        open={confirm?.kind === 'publish'}
-        title={`Send to ${displayName}?`}
-        message="They'll get a personal reveal on next open, and every recipe becomes a one-tap preset in their app."
-        confirmLabel="Publish"
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirm(null)}
-      />
-      <ConfirmDialog
-        open={confirm?.kind === 'unpublish'}
-        title={`Remove from ${displayName}'s app?`}
-        message="The cookbook returns to draft and its presets are removed. Their logged history is untouched."
-        confirmLabel="Unpublish"
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirm(null)}
-      />
-      <ConfirmDialog
-        open={confirm?.kind === 'delete'}
-        title="Delete this cookbook?"
-        message="This can't be undone. Their logged history is untouched."
-        confirmLabel="Delete"
-        destructive
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirm(null)}
-      />
-    </div>
+        <ConfirmDialog
+          open={confirmRemove}
+          title={`Remove ${name}'s cookbook?`}
+          message="It disappears from their Meals. You can upload it again any time."
+          confirmLabel="Remove"
+          destructive
+          onConfirm={remove}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      </div>
+
+      {previewing && current && (
+        <PdfViewer title={current.title} load={loadPreview} whose="this" backLabel="Close preview" onClose={() => setPreviewing(false)} />
+      )}
+    </Portal>
   );
 }

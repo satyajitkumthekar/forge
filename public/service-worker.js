@@ -5,6 +5,12 @@
 
 const CACHE_NAME = 'forge-cache-v4';
 const RUNTIME_CACHE = 'forge-runtime-v4';
+// Cookbook PDFs and the PDF.js files that show them. Both sit at paths whose
+// content never changes (each upload gets a new file name; PDF.js sits under
+// its version number), so a kept copy is always right. Kept apart from the
+// runtime cache so busy API traffic never pushes them out.
+const PDF_CACHE = 'forge-pdf-v1';
+const PDFJS_CACHE = 'forge-pdfjs-v1';
 const OFFLINE_URL = '/offline.html';
 
 // Files to cache immediately on install
@@ -30,7 +36,7 @@ self.addEventListener('install', (event) => {
 
 // Activate event - clean up old caches
 self.addEventListener('activate', (event) => {
-  const currentCaches = [CACHE_NAME, RUNTIME_CACHE];
+  const currentCaches = [CACHE_NAME, RUNTIME_CACHE, PDF_CACHE, PDFJS_CACHE];
   event.waitUntil(
     caches.keys()
       .then((cacheNames) => {
@@ -69,6 +75,34 @@ self.addEventListener('fetch', (event) => {
   // Strategy: NetworkOnly for OpenAI API (always fresh)
   if (url.hostname.includes('openai.com')) {
     event.respondWith(fetch(request));
+    return;
+  }
+
+  // Strategy: CacheFirst for cookbook PDFs (the last 3) and PDF.js
+  const isCookbookPdf = url.hostname.includes('supabase.co') &&
+    url.pathname.includes('/storage/v1/object/') &&
+    url.pathname.includes('/cookbook-pdfs/');
+  const isPdfjs = url.origin === self.location.origin && url.pathname.startsWith('/pdfjs/');
+  if (isCookbookPdf || isPdfjs) {
+    const cacheName = isCookbookPdf ? PDF_CACHE : PDFJS_CACHE;
+    const maxEntries = isCookbookPdf ? 3 : 40;
+    event.respondWith(
+      caches.open(cacheName).then((cache) =>
+        cache.match(request, { ignoreVary: true }).then((cachedResponse) => {
+          if (cachedResponse) {
+            return cachedResponse;
+          }
+          return fetch(request).then((response) => {
+            if (response.status === 200) {
+              cache.put(request, response.clone())
+                .then(() => cleanupCache(cacheName, maxEntries))
+                .catch(() => {});
+            }
+            return response;
+          });
+        })
+      )
+    );
     return;
   }
 

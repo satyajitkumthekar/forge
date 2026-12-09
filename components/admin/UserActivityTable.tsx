@@ -28,7 +28,6 @@ interface UserActivityTableProps {
   coaches: { user_id: string; label: string }[];
   updatingTier: string | null;
   updatingClient: string | null;
-  updatingReflections: string | null;
   /** Switches being saved right now, as `${userId}:${macro}` */
   updatingMacroVisibility: Set<string>;
   updatingMealPhotos: string | null;
@@ -37,7 +36,6 @@ interface UserActivityTableProps {
   updatingMacros: string | null;
   onTierChange: (userId: string, newTier: 'basic' | 'pro' | 'admin' | 'coach') => void;
   onClientToggle: (userId: string, currentValue: boolean) => void;
-  onReflectionsToggle: (userId: string, currentValue: boolean) => void;
   /** Flip one of the four numbers (calories, protein, carbs, fat) for a client */
   onMacroVisibilityToggle: (user: UserMetric, macro: MacroKey) => void;
   onMealPhotosToggle: (userId: string, currentValue: boolean) => void;
@@ -68,7 +66,6 @@ export default function UserActivityTable({
   coaches,
   updatingTier,
   updatingClient,
-  updatingReflections,
   updatingMacroVisibility,
   updatingMealPhotos,
   updatingAccess,
@@ -76,7 +73,6 @@ export default function UserActivityTable({
   updatingMacros,
   onTierChange,
   onClientToggle,
-  onReflectionsToggle,
   onMacroVisibilityToggle,
   onMealPhotosToggle,
   onAccessToggle,
@@ -91,7 +87,7 @@ export default function UserActivityTable({
       <div className="p-6 border-b border-line">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-sm font-semibold tracking-tight text-ink">User Activity</h2>
+            <h2 className="text-sm font-semibold tracking-tight text-ink">Users</h2>
             <p className="text-xs text-ink-muted mt-0.5">
               Showing {filteredCount > 0 ? (currentPage - 1) * usersPerPage + 1 : 0}-{Math.min(currentPage * usersPerPage, filteredCount)} of {filteredCount} users
               {searchQuery && ` (filtered from ${totalCount} total)`}
@@ -133,7 +129,6 @@ export default function UserActivityTable({
                   <th className={headerCellClass}>User #</th>
                   {isAdminViewer && <th className={headerCellClass}>Tier</th>}
                   {isAdminViewer && <th className={headerCellClass}>Client</th>}
-                  <th className={headerCellClass}>Practice</th>
                   <th className={headerCellClass}>Shown to client</th>
                   <th className={headerCellClass}>Photos</th>
                   {isAdminViewer && <th className={headerCellClass}>Access</th>}
@@ -142,7 +137,6 @@ export default function UserActivityTable({
                   <th className={headerCellClass}>Target Cal</th>
                   <th className={headerCellClass}>Target Pro</th>
                   <th className={headerCellClass}>Food Logs</th>
-                  <th className={headerCellClass}>Coach Calls</th>
                   <th className={headerCellClass}>Last Active</th>
                   {isAdminViewer && <th className={headerCellClass}></th>}
                 </tr>
@@ -197,20 +191,6 @@ export default function UserActivityTable({
                         </button>
                       </td>
                     )}
-                    <td className="px-4 py-3">
-                      {/* Morning practice (daily reflection) — opt-in per client */}
-                      <button
-                        onClick={() => onReflectionsToggle(user.user_id, user.reflections_enabled)}
-                        disabled={updatingReflections === user.user_id}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                          user.reflections_enabled
-                            ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
-                            : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
-                        } ${updatingReflections === user.user_id ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
-                      >
-                        {updatingReflections === user.user_id ? '...' : user.reflections_enabled ? 'ON' : 'OFF'}
-                      </button>
-                    </td>
                     <td className="px-4 py-3">
                       {/* Which of the four numbers this client sees in their app.
                           Green = shown, grey = hidden. Each flips on its own,
@@ -348,7 +328,6 @@ export default function UserActivityTable({
                       />
                     </td>
                     <td className="px-4 py-3 text-sm text-ink-soft tabular-nums">{user.food_logs_count}</td>
-                    <td className="px-4 py-3 text-sm text-ink-soft tabular-nums">{user.coach_calls_count}</td>
                     <td className="px-4 py-3 text-sm text-ink-muted">{formatDateTime(user.last_active)}</td>
                     {isAdminViewer && (
                       <td className="px-4 py-3">
