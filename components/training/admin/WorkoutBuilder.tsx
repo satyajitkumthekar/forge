@@ -627,7 +627,7 @@ function BlockEditor({ block, index, last, onChange, onMove, onRemove }: BlockEd
         {block.tempo && (
           <div className="mt-3 rounded-ctrl bg-paper-inset border border-line px-3 py-2.5">
             <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Tempo (seconds)</span>
+              <span className="text-xs font-medium text-ink-muted">Tempo (seconds)</span>
               <button onClick={() => onChange({ tempo: null })} className="text-xs text-ink-muted hover:text-ink">
                 Remove
               </button>

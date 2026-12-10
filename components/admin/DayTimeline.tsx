@@ -131,9 +131,9 @@ export default function DayTimeline({
               <div className={`relative ${mealIdx > 0 ? 'pt-1.5' : ''} pb-0.5`}>
                 <span className="absolute -left-[18px] top-[5px] h-[9px] w-[9px] rounded-full bg-ink" />
                 <div className="flex items-baseline justify-between gap-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted min-w-0">
+                  <div className="text-[11px] font-semibold text-ink-soft min-w-0">
                     Meal {meal.number}
-                    <span className="font-medium normal-case tracking-normal text-ink-faint tabular-nums">
+                    <span className="font-normal text-ink-muted tabular-nums">
                       {' · '}{formatMealTime(meal, timezone)}
                     </span>
                   </div>

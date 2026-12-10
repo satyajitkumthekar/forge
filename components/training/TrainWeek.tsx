@@ -85,7 +85,7 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
             return (
               <div key={day} className={`flex gap-3 px-3 py-3 ${isToday ? 'bg-paper-inset/60' : ''}`}>
                 <div className="w-11 shrink-0 text-center pt-0.5">
-                  <div className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? 'text-ink' : 'text-ink-muted'}`}>{WEEKDAY_SHORT[i]}</div>
+                  <div className={`text-[11px] font-medium ${isToday ? 'text-ink' : 'text-ink-muted'}`}>{WEEKDAY_SHORT[i]}</div>
                   <div
                     className={`mx-auto mt-0.5 h-7 w-7 rounded-full flex items-center justify-center text-sm tabular-nums ${
                       isToday ? 'bg-ink text-white font-semibold' : 'text-ink-soft'

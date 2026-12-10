@@ -78,11 +78,22 @@ export const getTierColor = (tier: string) => {
   }
 };
 
+// Adherence pills: a soft background with a darker word colour from the same
+// family (see adherence in lib/tokens.js). Written out in full so Tailwind
+// finds every class.
+const ADHERENCE = {
+  none: 'bg-adherence-none text-adherence-none-text',
+  good: 'bg-adherence-good text-adherence-good-text',
+  warn: 'bg-adherence-warn text-adherence-warn-text',
+  alert: 'bg-adherence-alert text-adherence-alert-text',
+  danger: 'bg-adherence-danger text-adherence-danger-text',
+} as const;
+
 // Helper function to get color coding for daily calories
 // Aligned side: gradual (0-10% green, 10-20% yellow, 20-30% orange, >30% red)
 // Non-aligned side: strict (>5% red)
 export const getCaloriesColor = (calories: number, target: number, maintenance: number) => {
-  if (calories === 0) return 'bg-paper-inset text-ink-muted';
+  if (calories === 0) return ADHERENCE.none;
 
   const isDeficit = target < maintenance;  // Cutting
   const isSurplus = target > maintenance;  // Bulking
@@ -96,15 +107,15 @@ export const getCaloriesColor = (calories: number, target: number, maintenance: 
   if (isAligned) {
     // ALIGNED SIDE (good direction) - Gradual thresholds
     const absDiff = Math.abs(percentDiff);
-    if (absDiff <= 10) return 'bg-accent-100 text-accent-700';      // 0-10%
-    if (absDiff <= 20) return 'bg-warn-soft text-warn';    // 10-20%
-    if (absDiff <= 30) return 'bg-alert-soft text-alert';    // 20-30%
-    return 'bg-danger-soft text-danger';                             // >30%
+    if (absDiff <= 10) return ADHERENCE.good;      // 0-10%
+    if (absDiff <= 20) return ADHERENCE.warn;    // 10-20%
+    if (absDiff <= 30) return ADHERENCE.alert;    // 20-30%
+    return ADHERENCE.danger;                             // >30%
   } else {
     // NON-ALIGNED SIDE (bad direction) - Strict threshold
     const absDiff = Math.abs(percentDiff);
-    if (absDiff <= 5) return 'bg-accent-100 text-accent-700';       // 0-5% tolerance
-    return 'bg-danger-soft text-danger';                             // >5%
+    if (absDiff <= 5) return ADHERENCE.good;       // 0-5% tolerance
+    return ADHERENCE.danger;                             // >5%
   }
 };
 
@@ -112,22 +123,22 @@ export const getCaloriesColor = (calories: number, target: number, maintenance: 
 // 0-10% green (the gate's protein floor carries the same 10% grace),
 // 10-20% yellow, 20-30% orange, >30% red
 export const getProteinColor = (protein: number, target: number) => {
-  if (protein === 0) return 'bg-paper-inset text-ink-muted';
+  if (protein === 0) return ADHERENCE.none;
 
   // Calculate percentage below target
   const percentBelow = ((target - protein) / target) * 100;
 
   // Green: at or above target, or 0-10% below
-  if (percentBelow <= 10) return 'bg-accent-100 text-accent-700';    // 0-10% below
+  if (percentBelow <= 10) return ADHERENCE.good;    // 0-10% below
 
   // Yellow: 10-20% below target
-  if (percentBelow <= 20) return 'bg-warn-soft text-warn';  // 10-20% below
+  if (percentBelow <= 20) return ADHERENCE.warn;  // 10-20% below
 
   // Orange: 20-30% below target
-  if (percentBelow <= 30) return 'bg-alert-soft text-alert';  // 20-30% below
+  if (percentBelow <= 30) return ADHERENCE.alert;  // 20-30% below
 
   // Red: more than 30% below target
-  return 'bg-danger-soft text-danger';                                // >30% below
+  return ADHERENCE.danger;                                // >30% below
 };
 
 // Calculate deficit/surplus status and color
@@ -143,11 +154,11 @@ export const getDeficitDisplay = (dailyDeficit: number, targetCal: number, maint
   if (isDeficit) {
     // In deficit
     label = `${Math.abs(dailyDeficit)} cal deficit`;
-    color = (isCutting) ? 'text-accent-700' : 'text-danger';
+    color = isCutting ? 'text-adherence-good-text' : 'text-adherence-danger-text';
   } else if (isSurplus) {
     // In surplus
     label = `${Math.abs(dailyDeficit)} cal surplus`;
-    color = (isBulking) ? 'text-accent-700' : 'text-danger';
+    color = isBulking ? 'text-adherence-good-text' : 'text-adherence-danger-text';
   }
 
   return { label, color };

@@ -46,7 +46,7 @@ interface UserActivityTableProps {
 }
 
 const headerCellClass =
-  'px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-muted';
+  'px-4 py-3 text-left text-xs font-medium text-ink-muted whitespace-nowrap';
 
 const macroInputClass =
   'w-20 px-2 py-1.5 text-right text-sm text-ink tabular-nums bg-paper-raised border border-line-strong rounded-ctrl focus:outline-none focus:ring-1 focus:ring-ink-muted';
@@ -99,7 +99,7 @@ export default function UserActivityTable({
         <div className="relative">
           <input
             type="text"
-            placeholder="Search users by name or email..."
+            placeholder="Search users by name or email…"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             className="w-full pl-10 px-4 py-2.5 border border-line-strong rounded-ctrl bg-paper-raised text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-1 focus:ring-ink-muted"
@@ -133,11 +133,11 @@ export default function UserActivityTable({
                   <th className={headerCellClass}>Photos</th>
                   {isAdminViewer && <th className={headerCellClass}>Access</th>}
                   {isAdminViewer && <th className={headerCellClass}>Coach</th>}
-                  <th className={headerCellClass}>Maintenance Cal</th>
-                  <th className={headerCellClass}>Target Cal</th>
-                  <th className={headerCellClass}>Target Pro</th>
-                  <th className={headerCellClass}>Food Logs</th>
-                  <th className={headerCellClass}>Last Active</th>
+                  <th className={headerCellClass}>Maintenance cal</th>
+                  <th className={headerCellClass}>Target cal</th>
+                  <th className={headerCellClass}>Target pro</th>
+                  <th className={headerCellClass}>Food logs</th>
+                  <th className={headerCellClass}>Last active</th>
                   {isAdminViewer && <th className={headerCellClass}></th>}
                 </tr>
               </thead>
@@ -158,7 +158,7 @@ export default function UserActivityTable({
                             value={user.account_type}
                             onChange={(e) => onTierChange(user.user_id, e.target.value as 'basic' | 'pro' | 'admin' | 'coach')}
                             disabled={updatingTier === user.user_id}
-                            className={`appearance-none rounded-full pl-2.5 pr-6 py-1 text-[11px] font-semibold uppercase tracking-wide border cursor-pointer ${getTierColor(user.account_type)} ${updatingTier === user.user_id ? 'opacity-50 cursor-wait' : ''}`}
+                            className={`appearance-none rounded-full pl-2.5 pr-6 py-1 text-xs font-medium border cursor-pointer ${getTierColor(user.account_type)} ${updatingTier === user.user_id ? 'opacity-50 cursor-wait' : ''}`}
                           >
                             <option value="basic">Basic</option>
                             <option value="pro">Pro</option>
@@ -181,7 +181,7 @@ export default function UserActivityTable({
                         <button
                           onClick={() => onClientToggle(user.user_id, user.client)}
                           disabled={updatingClient === user.user_id}
-                          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
                             user.client
                               ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                               : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
@@ -207,7 +207,7 @@ export default function UserActivityTable({
                               disabled={saving}
                               aria-pressed={shown}
                               title={`${name} ${plural ? 'are' : 'is'} ${shown ? 'shown to' : 'hidden from'} this client. Tap to ${shown ? 'hide' : 'show'}.`}
-                              className={`px-2.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                              className={`px-2.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
                                 shown
                                   ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                                   : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
@@ -225,7 +225,7 @@ export default function UserActivityTable({
                         onClick={() => onMealPhotosToggle(user.user_id, user.meal_photos_enabled === true)}
                         disabled={updatingMealPhotos === user.user_id}
                         title={user.meal_photos_enabled ? 'Client can add meal photos. Tap to turn off.' : 'Meal photos off. Tap to turn on.'}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
                           user.meal_photos_enabled
                             ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                             : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
@@ -240,10 +240,10 @@ export default function UserActivityTable({
                         <button
                           onClick={() => onAccessToggle(user.user_id, user.access_granted)}
                           disabled={updatingAccess === user.user_id}
-                          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
                             user.access_granted
                               ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
-                              : 'bg-warn-soft text-warn border border-warn/30 hover:bg-warn-soft'
+                              : 'bg-warn-soft text-warn-text border border-warn/30 hover:bg-warn-soft'
                           } ${updatingAccess === user.user_id ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
                         >
                           {updatingAccess === user.user_id ? '...' : user.access_granted ? 'IN' : 'OUT'}

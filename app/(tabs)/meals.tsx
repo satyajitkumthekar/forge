@@ -1,6 +1,8 @@
 /**
  * Meals Screen - Saved Meals (reusable food combos)
- * ABSTRACTION: Uses db.meals and db.food APIs, never calls Supabase directly
+ * Opened from Track's Meals button as a full page (no tab bar) with a back
+ * arrow. ABSTRACTION: Uses db.meals and db.food APIs, never calls Supabase
+ * directly
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -10,7 +12,6 @@ import type { CookbookPdf } from '@/lib/db-cookbook-pdf';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { appToday } from '@/utils/date';
 import { toast } from '@/lib/toast';
-import { useAuth } from '@/contexts/AuthContext';
 import MealBuilder from '@/components/meals/MealBuilder';
 import PdfViewer from '@/components/cookbook/PdfViewer';
 import Button from '@/components/ui/Button';
@@ -32,12 +33,23 @@ type BuilderState = null | { mode: 'new' } | { mode: 'edit'; meal: Meal };
 
 const MealsGlyph = (
   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+  </svg>
+);
+
+/** Back to Track: the previous screen, or Track when Meals was opened directly */
+function goBack() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+}
+
+const PlusIcon = (
+  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 5v14M5 12h14" />
   </svg>
 );
 
 export default function MealsScreen() {
-  const { signOut } = useAuth();
   // Which of the four numbers staff let this person see
   const visibility = useMacroVisibility();
   const [meals, setMeals] = useState<Meal[]>([]);
@@ -271,43 +283,40 @@ export default function MealsScreen() {
 
   return (
     <div className="h-full flex flex-col bg-paper">
-      {/* Frosted in-page header */}
-      <div className="bg-paper-raised/80 backdrop-blur-md border-b border-line/70 px-4 md:px-6 lg:px-8 py-3">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
-          <h1 className="text-base md:text-lg font-semibold tracking-tight text-ink">Meals</h1>
-          <div className="flex items-center gap-1">
-            <Button size="sm" onClick={() => setBuilder({ mode: 'new' })}>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              New Meal
-            </Button>
-            <Link
-              href="/settings"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Settings"
-            >
-              <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-            </Link>
-            <button
-              onClick={() => signOut()}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Sign out"
-            >
-              <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </button>
-          </div>
+      {/* Header on the page: back to Track, the title, New meal, Settings */}
+      <header className="px-4 md:px-6 lg:px-8">
+        <div className="max-w-3xl mx-auto flex items-center h-[52px] pt-2">
+          <button
+            type="button"
+            onClick={goBack}
+            className="w-11 h-11 -ml-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+            aria-label="Back to Track"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <h1 className="flex-1 min-w-0 truncate text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Meals</h1>
+          <Button variant="text" onClick={() => setBuilder({ mode: 'new' })} className="px-2.5">
+            {PlusIcon}
+            New meal
+          </Button>
+          <Link
+            href="/settings"
+            className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+            aria-label="Settings"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" strokeWidth={1.6} />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+            </svg>
+          </Link>
         </div>
-      </div>
+      </header>
 
       {/* Scrollable list */}
-      <div className="flex-1 overflow-y-auto p-3 md:p-4">
-        <div className="max-w-3xl mx-auto space-y-3 pb-8">
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pt-2 pb-8">
+        <div className="max-w-3xl mx-auto space-y-3">
         {loading ? (
           <>
             {[0, 1, 2].map((i) => (
@@ -321,35 +330,27 @@ export default function MealsScreen() {
           <>
             {/* The coach's cookbook PDF, above personal meals */}
             {cookbook && (
-              <div className="space-y-3">
-                <div className="pt-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  From your coach
-                </div>
+              <div>
+                <h2 className="mx-0.5 mb-2 text-[13px] font-semibold text-ink">From your coach</h2>
                 <button
                   onClick={() => setCookbookOpen(true)}
-                  className="w-full text-left bg-paper-raised rounded-card border border-line shadow-card p-5 hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-fade-in"
+                  className="w-full text-left bg-paper-raised rounded-card border border-line px-4 py-3.5 hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-fade-in"
                 >
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.25em] text-ink-muted">
-                    Superhuman Lab
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="text-base font-semibold tracking-tight text-ink break-words">
-                        {cookbook.title}
-                      </div>
+                      <div className="text-xs text-ink-muted">Superhuman Lab</div>
+                      <div className="mt-0.5 text-[15px] font-medium text-ink break-words">{cookbook.title}</div>
                       <div className="text-xs text-ink-muted mt-0.5 tabular-nums">
                         {cookbook.pageCount} page{cookbook.pageCount === 1 ? '' : 's'} · from your coach
                       </div>
                     </div>
-                    <svg className="w-4 h-4 text-ink-faint flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    <svg className="w-4 h-4 text-ink-muted flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 18l6-6-6-6" />
                     </svg>
                   </div>
                 </button>
                 {personalMeals.length > 0 && (
-                  <div className="pt-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    My Meals
-                  </div>
+                  <h2 className="mx-0.5 mt-5 -mb-1 text-[13px] font-semibold text-ink">My meals</h2>
                 )}
               </div>
             )}
@@ -362,7 +363,7 @@ export default function MealsScreen() {
                   subtitle="Save your go-to combos once, log them in one tap."
                 />
                 <div className="px-8 pb-8 -mt-2 flex justify-center">
-                  <Button onClick={() => setBuilder({ mode: 'new' })}>New Meal</Button>
+                  <Button onClick={() => setBuilder({ mode: 'new' })}>New meal</Button>
                 </div>
               </Card>
             ) : null}
@@ -387,12 +388,12 @@ export default function MealsScreen() {
                   {/* Summary row (tap to expand) */}
                   <button
                     onClick={() => toggleExpanded(meal.id)}
-                    className="w-full min-h-[44px] flex items-center justify-between gap-3 p-4 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors"
+                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors"
                     aria-expanded={isExpanded}
                     aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${meal.name}`}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold tracking-tight text-ink break-words">{meal.name}</div>
+                      <div className="text-[15px] font-medium text-ink break-words">{meal.name}</div>
                       <div className="text-xs text-ink-muted tabular-nums mt-0.5">{summary}</div>
                       {mealCarbsFat && (
                         <div className="text-xs text-ink-muted tabular-nums mt-0.5">{mealCarbsFat}</div>
@@ -403,14 +404,15 @@ export default function MealsScreen() {
                       fill="none"
                       stroke="currentColor"
                       viewBox="0 0 24 24"
+                      aria-hidden="true"
                     >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 9l6 6 6-6" />
                     </svg>
                   </button>
 
                   {/* Item list */}
                   {isExpanded && (
-                    <div className="border-t border-line/60 divide-y divide-line/60 animate-fade-in">
+                    <div className="border-t border-line-divider divide-y divide-line-divider animate-fade-in">
                       {meal.items.map((item) => {
                         const itemNumbers = [
                           visibility.calories ? `${item.calories}c` : null,
@@ -422,7 +424,7 @@ export default function MealsScreen() {
                         return (
                           <div key={item.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
                             <div className="min-w-0 flex-1">
-                              <div className="font-medium text-ink text-sm break-words">{item.name}</div>
+                              <div className="text-sm text-ink break-words">{item.name}</div>
                               {itemCarbsFat && (
                                 <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{itemCarbsFat}</div>
                               )}
@@ -438,28 +440,49 @@ export default function MealsScreen() {
                     </div>
                   )}
 
-                  {/* Actions row */}
-                  <div className="border-t border-line/60 px-3 py-2 flex items-center gap-2">
+                  {/* Actions row: plain words, the delete icon drawn faint */}
+                  <div className="border-t border-line-divider pl-4 pr-1 flex items-center gap-4">
                     <Button
-                      size="sm"
+                      variant="text"
                       onClick={() => handleAdd(meal)}
                       disabled={addingMealId !== null}
-                      className="min-w-[80px]"
+                      aria-label={addedMealId === meal.id ? `${meal.name} added to today` : `Add ${meal.name} to today`}
+                      // Holds its width so Edit doesn't shift as the words change
+                      className="!min-w-[108px] !justify-start"
                     >
-                      {addedMealId === meal.id ? '✓ Added' : addingMealId === meal.id ? 'Adding...' : 'Add'}
+                      {addedMealId === meal.id ? (
+                        <>
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M5 13l4 4L19 7" />
+                          </svg>
+                          Added
+                        </>
+                      ) : addingMealId === meal.id ? (
+                        'Adding…'
+                      ) : (
+                        <>
+                          {PlusIcon}
+                          Add to today
+                        </>
+                      )}
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setBuilder({ mode: 'edit', meal })}>
+                    <Button
+                      variant="text"
+                      onClick={() => setBuilder({ mode: 'edit', meal })}
+                      aria-label={`Edit ${meal.name}`}
+                      className="text-ink-soft"
+                    >
                       Edit
                     </Button>
                     <div className="flex-1" />
                     <button
                       onClick={() => setConfirmDeleteId(meal.id)}
-                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-ink-muted hover:text-danger hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+                      className="w-11 h-11 flex items-center justify-center text-ink-faint hover:text-danger active:text-danger active:bg-paper-inset rounded-ctrl transition duration-150"
                       title="Delete"
                       aria-label={`Delete ${meal.name}`}
                     >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3" />
                       </svg>
                     </button>
                   </div>

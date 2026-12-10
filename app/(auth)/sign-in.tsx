@@ -59,7 +59,7 @@ export default function SignInScreen() {
         {/* Logo / Title */}
         <div className="flex flex-col items-center mb-8">
           <div className="w-16 h-16 bg-ink rounded-card flex items-center justify-center mb-4">
-            <span className="text-white text-2xl font-bold tracking-tight">SL</span>
+            <span className="text-white text-2xl font-semibold tracking-tight">SL</span>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Superhuman Lab</h1>
           <p className="text-sm text-ink-muted mt-2">Track your nutrition with AI</p>
@@ -103,17 +103,17 @@ export default function SignInScreen() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                 </svg>
-                Signing in...
+                Signing in…
               </>
             ) : (
-              'Sign In'
+              'Sign in'
             )}
           </Button>
 
           <p className="text-center text-sm text-ink-muted pt-2">
             Don&apos;t have an account?{' '}
             <Link href="/sign-up" className="text-ink font-semibold hover:underline">
-              Sign Up
+              Sign up
             </Link>
           </p>
         </form>

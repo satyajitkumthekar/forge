@@ -172,14 +172,14 @@ function ExerciseProgressSheet({ exercise, onClose }: { exercise: ProgressExerci
     >
       <div className="space-y-5">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-2">
+          <div className="text-[13px] font-semibold text-ink mb-2">
             {exercise.kind === 'weight_reps' ? 'Top set each workout' : exercise.kind === 'reps' ? 'Most reps each workout' : 'Longest hold each workout'}
           </div>
           <TrendChart points={points} unit={unit === 'reps' ? undefined : unit} />
         </div>
 
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">Every workout</div>
+          <div className="text-[13px] font-semibold text-ink mb-1">Every workout</div>
           <div className="divide-y divide-line">
             {sessions.map((session) => {
               const top = bestSet(exercise.kind, session.sets);

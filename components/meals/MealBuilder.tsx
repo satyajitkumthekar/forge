@@ -223,26 +223,24 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
 
   return (
     <div className="flex flex-col h-full bg-paper">
-      {/* Header (same chrome as Settings) */}
-      <div className="bg-paper-raised border-b border-line px-4 md:px-6 lg:px-8 py-4">
-        <div className="max-w-3xl mx-auto">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleBack}
-              className="p-2 hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Back"
-            >
-              <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <h1 className="text-lg font-semibold tracking-tight text-ink">{meal ? 'Edit Meal' : 'New Meal'}</h1>
-          </div>
+      {/* Header on the page (same chrome as Settings) */}
+      <header className="px-4 md:px-6 lg:px-8">
+        <div className="max-w-2xl mx-auto flex items-center h-[52px] pt-2">
+          <button
+            onClick={handleBack}
+            className="w-11 h-11 -ml-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+            aria-label="Back"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <h1 className="text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">{meal ? 'Edit meal' : 'New meal'}</h1>
         </div>
-      </div>
+      </header>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 py-4">
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pt-3 pb-4">
         <div className="max-w-2xl mx-auto space-y-4">
           <Input
             id="meal-builder-name"
@@ -299,13 +297,13 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
             <Card className="overflow-hidden">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b border-line bg-paper-inset/70">
-                    <th className="text-left py-2.5 px-3 text-xs font-semibold text-ink-muted uppercase tracking-wider">Food</th>
+                  <tr className="border-b border-line-divider">
+                    <th className="text-left py-2.5 px-3 text-xs font-medium text-ink-muted">Food</th>
                     {visibility.calories && (
-                      <th className="text-center py-2.5 px-2 text-xs font-semibold text-ink-muted uppercase tracking-wider whitespace-nowrap">Cal</th>
+                      <th className="text-center py-2.5 px-2 text-xs font-medium text-ink-muted whitespace-nowrap">Cal</th>
                     )}
                     {visibility.protein && (
-                      <th className="text-center py-2.5 px-2 text-xs font-semibold text-ink-muted uppercase tracking-wider whitespace-nowrap">Pro</th>
+                      <th className="text-center py-2.5 px-2 text-xs font-medium text-ink-muted whitespace-nowrap">Pro</th>
                     )}
                     <th className="w-14"></th>
                   </tr>
@@ -314,28 +312,28 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
                   {items.map((item) => {
                     const itemCarbsFat = carbsFatLine(item, visibility);
                     return (
-                    <tr key={item.uid} className="border-b border-line/60 last:border-b-0 hover:bg-paper-inset/50 transition-colors animate-entry-in">
+                    <tr key={item.uid} className="border-b border-line-divider last:border-b-0 hover:bg-paper-inset/50 transition-colors animate-entry-in">
                       <td className="py-3 px-3">
-                        <div className="font-medium text-ink text-sm">{item.name}</div>
+                        <div className="text-ink text-sm">{item.name}</div>
                         {itemCarbsFat && (
                           <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{itemCarbsFat}</div>
                         )}
                       </td>
                       {visibility.calories && (
                         <td className="py-3 px-2 text-center">
-                          <div className="text-xs font-semibold text-ink tabular-nums">{item.calories}</div>
+                          <div className="text-sm font-medium text-ink tabular-nums">{item.calories}</div>
                         </td>
                       )}
                       {visibility.protein && (
                         <td className="py-3 px-2 text-center">
-                          <div className="text-xs font-semibold text-ink tabular-nums">{item.protein}g</div>
+                          <div className="text-[13px] text-ink-muted tabular-nums">{item.protein}g</div>
                         </td>
                       )}
                       <td className="py-1.5 px-2 text-right">
                         <div className="flex items-center justify-end">
                           <button
                             onClick={() => removeItem(item.uid)}
-                            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-ink-muted hover:text-danger hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-ink-faint hover:text-danger hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
                             title="Remove"
                             aria-label="Remove item"
                           >
@@ -357,10 +355,10 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
 
       {/* Analyze bar + footer (bottom of the builder layout) */}
       <div
-        className="bg-paper-raised/70 backdrop-blur-sm border-t border-line"
+        className="bg-paper border-t border-line"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="max-w-2xl mx-auto px-3 py-3">
+        <div className="max-w-2xl mx-auto px-3 py-2">
           {/* Error Message */}
           {error && (
             <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs flex items-start gap-1.5">
@@ -382,7 +380,8 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
               <button
                 type="button"
                 onClick={clearImage}
-                className="absolute -top-1.5 -right-1.5 p-1 bg-paper-raised text-ink-soft hover:text-danger active:text-danger rounded-full border border-line shadow-card"
+                aria-label="Remove photo"
+                className="absolute -top-1.5 -right-1.5 p-1 bg-paper-raised text-ink-soft hover:text-danger active:text-danger rounded-full border border-line"
               >
                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -394,9 +393,13 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
           {/* Input Bar */}
           <form onSubmit={handleAnalyze} className="flex items-end gap-2">
             {/* Image Upload Button */}
-            <label className="flex-shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center bg-paper-inset hover:bg-paper-deep active:bg-paper-deep text-ink-soft hover:text-ink rounded-ctrl cursor-pointer transition duration-150">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            <label
+              aria-label="Add a photo"
+              className="flex-shrink-0 w-11 h-11 flex items-center justify-center rounded-full bg-paper-inset hover:bg-paper-deep active:bg-paper-deep text-ink cursor-pointer transition duration-150"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                <circle cx="12" cy="13" r="3.5" strokeWidth={1.7} />
               </svg>
               <input
                 id="meal-builder-image-input"
@@ -412,31 +415,24 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
             <GrowingTextBox
               value={description}
               onChange={setDescription}
-              placeholder="Add 1 or multiple items (e.g., 2 rotis, dal, rice)"
+              placeholder="What's in this meal?"
               disabled={analyzing}
             />
 
-            {/* Send Button */}
+            {/* Add Button: works out the items, as Log does on Track. While
+                it works it keeps its width and shows a spinner. */}
             <button
               type="submit"
               disabled={analyzing || (!description.trim() && !image)}
-              className="flex-shrink-0 px-4 min-h-[44px] bg-ink hover:bg-ink-soft text-white rounded-ctrl transition duration-150 ease-out active:scale-[0.98] disabled:bg-ink-faint disabled:cursor-not-allowed disabled:active:scale-100 font-medium text-sm flex items-center gap-1.5"
+              aria-label={analyzing ? 'Working it out' : undefined}
+              className="relative flex-shrink-0 h-11 px-[18px] bg-ink hover:bg-ink-soft text-white rounded-full transition duration-150 ease-out active:scale-[0.97] disabled:bg-ink-faint disabled:cursor-not-allowed disabled:active:scale-100 font-medium text-[15px] flex items-center justify-center"
             >
-              {analyzing ? (
-                <>
-                  <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  <span className="hidden sm:inline">Analyzing...</span>
-                </>
-              ) : (
-                <>
-                  <span className="hidden sm:inline">Send</span>
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                  </svg>
-                </>
+              <span className={analyzing ? 'invisible' : undefined}>Add</span>
+              {analyzing && (
+                <svg className="absolute animate-spin h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                </svg>
               )}
             </button>
           </form>
@@ -444,7 +440,7 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
           {/* Footer: Save */}
           <div className="mt-2">
             <Button fullWidth onClick={handleSave} disabled={!canSave || saving}>
-              {saving ? 'Saving...' : 'Save Meal'}
+              {saving ? 'Saving…' : 'Save meal'}
             </Button>
           </div>
         </div>

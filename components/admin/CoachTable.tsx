@@ -190,10 +190,10 @@ export default function CoachTable({
                           <div className="text-center text-xs text-ink-faint">-</div>
                         ) : (
                           <div className="space-y-1">
-                            <div className={`px-2 py-1 rounded-full text-xs font-bold text-center tabular-nums ${calColor}`}>
+                            <div className={`px-2 py-1 rounded-full text-xs font-medium text-center tabular-nums ${calColor}`}>
                               {cal}
                             </div>
-                            <div className={`px-2 py-1 rounded-full text-xs font-bold text-center tabular-nums ${proColor}`}>
+                            <div className={`px-2 py-1 rounded-full text-xs font-medium text-center tabular-nums ${proColor}`}>
                               {Number(pro).toFixed(0)}g
                             </div>
                           </div>

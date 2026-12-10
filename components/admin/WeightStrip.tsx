@@ -18,7 +18,7 @@ interface WeightStripProps {
   today: string;
 }
 
-const label = 'text-[11px] font-semibold uppercase tracking-wider text-ink-muted';
+const label = 'text-xs font-medium text-ink-muted';
 
 export default function WeightStrip({ trend, loading, failed, onRetry, today }: WeightStripProps) {
   if (loading) {

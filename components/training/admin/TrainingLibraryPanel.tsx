@@ -250,10 +250,10 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
               ) : (
                 grouped.map((group) => (
                   <div key={group.part}>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted px-1 mb-1.5 mt-2">
-                      {group.part} <span className="font-medium text-ink-faint tabular-nums normal-case tracking-normal">· {group.items.length}</span>
+                    <div className="text-[13px] font-semibold text-ink px-1 mb-1.5 mt-2">
+                      {group.part} <span className="font-normal text-ink-muted tabular-nums">· {group.items.length}</span>
                     </div>
-                    <div className="bg-paper-raised rounded-card border border-line shadow-card divide-y divide-line overflow-hidden">
+                    <div className="bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden">
                       {group.items.map((exercise) => (
                         <button
                           key={exercise.id}

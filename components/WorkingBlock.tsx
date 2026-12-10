@@ -62,7 +62,7 @@ export default function WorkingBlock({ state }: { state: WorkingState }) {
   const looking = [...lookups].reverse().find((lookup) => !lookup.done);
 
   return (
-    <div className="px-4 py-3" role="status" aria-live="polite" aria-busy="true">
+    <div className="px-3.5 py-3" role="status" aria-live="polite" aria-busy="true">
       <div className="text-sm text-ink-muted leading-snug break-words">{state.typed || 'Photo'}</div>
 
       <div className="mt-1.5">

@@ -60,7 +60,7 @@ export default function DayPicker({ min, max, value, onChange, today, marked, cu
 
       <div className="grid grid-cols-7 gap-y-1 text-center">
         {WEEKDAY_LETTER.map((letter, i) => (
-          <div key={i} className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint py-1">
+          <div key={i} className="text-[11px] font-medium text-ink-muted py-1">
             {letter}
           </div>
         ))}

@@ -15,8 +15,9 @@ const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLa
 
 // Size, padding, border and type shared by the box, its one-line hint and
 // the hidden copy used for measuring, so all three line up exactly. One
-// line comes to 44px, the height of the buttons beside it.
-const SHAPE = 'w-full px-3 py-[9px] border rounded-ctrl text-base';
+// line comes to 44px, the height of the buttons beside it, and the 22px
+// corners make that one line a pill (a taller box keeps round corners).
+const SHAPE = 'w-full px-4 py-[9px] border rounded-[22px] text-base';
 
 interface GrowingTextBoxProps {
   value: string;
@@ -123,7 +124,7 @@ export default function GrowingTextBox({
         enterKeyHint="send"
         aria-label={placeholder}
         disabled={disabled}
-        className={`${SHAPE} block resize-none overflow-hidden border-line-strong focus:outline-none focus:ring-1 focus:ring-ink-muted bg-paper-raised/70 backdrop-blur-sm text-ink transition duration-150`}
+        className={`${SHAPE} block resize-none overflow-hidden border-line focus:outline-none focus:ring-1 focus:ring-ink-muted bg-paper-raised text-ink transition duration-150`}
       />
 
       {/* The hint, kept to one line with an ellipsis on narrow screens
@@ -131,7 +132,7 @@ export default function GrowingTextBox({
       {!value && placeholder && (
         <span
           aria-hidden="true"
-          className={`${SHAPE} absolute left-0 top-0 border-transparent truncate select-none pointer-events-none text-ink-faint`}
+          className={`${SHAPE} absolute left-0 top-0 border-transparent truncate select-none pointer-events-none text-ink-muted`}
         >
           {placeholder}
         </span>

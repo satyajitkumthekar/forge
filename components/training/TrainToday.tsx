@@ -105,7 +105,7 @@ export default function TrainToday({ range, today, onOpen, onDoToday, onCardio }
 
       {program?.notes && (
         <Card className="p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">About {program.name}</div>
+          <div className="text-[13px] font-semibold text-ink mb-1">About {program.name}</div>
           <p className="text-sm text-ink-soft whitespace-pre-line break-words">{program.notes}</p>
         </Card>
       )}

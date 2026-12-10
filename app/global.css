@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Dev note: Metro caches this file's compiled CSS by its own content, so a
+   Tailwind class used for the first time in a component may not appear in a
+   running dev server until this file changes or the server restarts with
+   `expo start -c`. Production builds are unaffected. */
+
 /* Self-hosted Inter variable font (latin subset incl. U+2193 for gap markers) */
 @font-face {
   font-family: 'Inter';
@@ -43,7 +48,7 @@ body::before {
   left: 0;
   right: 0;
   height: var(--safe-top);
-  background-color: #1F1C18;
+  background-color: #141414;
   z-index: 100;
 }
 
@@ -56,7 +61,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* Eggshell paper base so overscroll/safe areas match the app */
-  background-color: #FAF9F6;
+  background-color: #F5F3EE;
   /* No rubber-band bounce in the installed PWA */
   overscroll-behavior-y: none;
 }
@@ -119,7 +124,7 @@ body, #root, #__next {
   outline: none;
 }
 :focus-visible {
-  outline: 2px solid rgba(31, 28, 24, 0.75);
+  outline: 2px solid rgba(20, 20, 20, 0.75);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -131,8 +136,8 @@ textarea:focus-visible {
 
 /* Text selection in brand ink */
 ::selection {
-  background-color: #1F1C18;
-  color: #FAF9F6;
+  background-color: #141414;
+  color: #F5F3EE;
 }
 
 /* Shimmer skeletons: light sweep across a warm base */
@@ -144,7 +149,7 @@ textarea:focus-visible {
 .skeleton-shimmer {
   position: relative;
   overflow: hidden;
-  background-color: #EDE9E0;
+  background-color: #E7E4DB;
 }
 .skeleton-shimmer::after {
   content: '';
@@ -163,7 +168,7 @@ textarea:focus-visible {
   right: -12px;
   width: 12px;
   height: 100%;
-  background: linear-gradient(to right, rgba(31, 28, 24, 0.06), transparent);
+  background: linear-gradient(to right, rgba(20, 20, 20, 0.06), transparent);
   pointer-events: none;
 }
 

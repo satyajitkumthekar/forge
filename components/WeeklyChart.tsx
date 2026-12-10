@@ -61,7 +61,7 @@ export default function WeeklyChart({
         label: getDayName(day.date),
         frontColor: C.line,
         topLabelComponent: () => (
-          <Text style={{ fontSize: 11, fontWeight: 'bold', color: C.ink, marginBottom: 4 }}>
+          <Text style={{ fontSize: 11, fontWeight: '600', color: C.ink, marginBottom: 4 }}>
             {day.calories > 0 ? day.calories : ''}
           </Text>
         ),
@@ -105,7 +105,7 @@ export default function WeeklyChart({
       label: getDayName(day.date),
       frontColor: barColor,
       topLabelComponent: () => (
-        <Text style={{ fontSize: 11, fontWeight: 'bold', color: C.ink, marginBottom: 4 }}>
+        <Text style={{ fontSize: 11, fontWeight: '600', color: C.ink, marginBottom: 4 }}>
           {day.calories > 0 ? day.calories : ''}
         </Text>
       ),
@@ -120,7 +120,7 @@ export default function WeeklyChart({
         label: getDayName(day.date),
         frontColor: C.line,
         topLabelComponent: () => (
-          <Text style={{ fontSize: 11, fontWeight: 'bold', color: C.ink, marginBottom: 4 }}>
+          <Text style={{ fontSize: 11, fontWeight: '600', color: C.ink, marginBottom: 4 }}>
             {day.protein > 0 ? `${Math.round(day.protein * 10) / 10}g` : ''}
           </Text>
         ),
@@ -147,7 +147,7 @@ export default function WeeklyChart({
       label: getDayName(day.date),
       frontColor: barColor,
       topLabelComponent: () => (
-        <Text style={{ fontSize: 11, fontWeight: 'bold', color: C.ink, marginBottom: 4 }}>
+        <Text style={{ fontSize: 11, fontWeight: '600', color: C.ink, marginBottom: 4 }}>
           {day.protein > 0 ? `${Math.round(day.protein * 10) / 10}g` : ''}
         </Text>
       ),
@@ -160,7 +160,7 @@ export default function WeeklyChart({
       {showCalories && (
       <View style={{ backgroundColor: C.paper, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 16 }}>
         <View style={{ marginBottom: 16 }}>
-          <Text style={{ fontSize: 14, fontWeight: 'bold', color: C.ink, marginBottom: 6 }}>
+          <Text style={{ fontSize: 14, fontWeight: '600', color: C.ink, marginBottom: 6 }}>
             Daily Calories
           </Text>
           <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -223,7 +223,7 @@ export default function WeeklyChart({
       {showProtein && targetProtein > 0 && (
         <View style={{ backgroundColor: C.paper, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 16 }}>
           <View style={{ marginBottom: 16 }}>
-            <Text style={{ fontSize: 14, fontWeight: 'bold', color: C.ink, marginBottom: 6 }}>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: C.ink, marginBottom: 6 }}>
               Daily Protein
             </Text>
             <Text style={{ fontSize: 12, color: C.muted }}>

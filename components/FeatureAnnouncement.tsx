@@ -25,18 +25,18 @@ export default function FeatureAnnouncement({ open, onExplore, onDismiss }: Feat
           </svg>
         </div>
 
-        <h2 className="text-lg font-semibold tracking-tight text-ink mb-2">My Meals is here</h2>
+        <h2 className="text-lg font-semibold tracking-tight text-ink mb-2">Saved meals are here</h2>
         <p className="text-sm text-ink-soft leading-relaxed mb-6">
-          A lot of you asked for this — the ability to save your own meals. Now you have it.
+          A lot of you asked for this: the ability to save your own meals. Now you have it.
           Build a meal and save it, or select items straight from your log and turn them into
           one. Then add the whole meal to any day in a single tap.
         </p>
 
         <div className="space-y-2">
           <Button fullWidth onClick={onExplore}>
-            Explore Meals
+            Explore meals
           </Button>
-          <Button variant="ghost" fullWidth onClick={onDismiss}>
+          <Button variant="text" fullWidth onClick={onDismiss}>
             Got it
           </Button>
         </div>

@@ -52,7 +52,7 @@ export default function UserChips({
                   onSelectAll();
                 }}
               >
-                Select All
+                Select all
               </Button>
               <Button
                 variant="secondary"
@@ -81,10 +81,10 @@ export default function UserChips({
         <div className="mt-3 space-y-3">
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={onSelectAll}>
-              Select All
+              Select all
             </Button>
             <Button variant="secondary" size="sm" onClick={onClear}>
-              Deselect All
+              Deselect all
             </Button>
           </div>
           <div className="flex flex-wrap gap-2">

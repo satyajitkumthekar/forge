@@ -297,7 +297,7 @@ export default function DashboardScreen() {
               {visibility.calories && (
               <div className="bg-paper-raised rounded-card border border-line p-4 shadow-card hover:border-line-strong transition-all">
                 <p className="text-xs font-semibold text-ink-muted mb-1">Avg Calories</p>
-                <p className="text-[28px] font-bold tracking-tight tabular-nums leading-tight text-ink">{shownAvgCalories}</p>
+                <p className="text-2xl font-semibold tracking-tight tabular-nums leading-tight text-ink">{shownAvgCalories}</p>
                 <p className="text-xs text-ink-muted mt-0.5">per day</p>
               </div>
               )}
@@ -306,7 +306,7 @@ export default function DashboardScreen() {
               {visibility.protein && (
               <div className="bg-paper-raised rounded-card border border-line p-4 shadow-card hover:border-line-strong transition-all">
                 <p className="text-xs font-semibold text-ink-muted mb-1">Avg Protein</p>
-                <p className="text-[28px] font-bold tracking-tight tabular-nums leading-tight text-ink">{shownAvgProtein}g</p>
+                <p className="text-2xl font-semibold tracking-tight tabular-nums leading-tight text-ink">{shownAvgProtein}g</p>
                 <p className="text-xs text-ink-muted mt-0.5">per day</p>
               </div>
               )}
@@ -318,8 +318,8 @@ export default function DashboardScreen() {
               <div className={`${deficitBgColor} rounded-card border border-line p-4 shadow-card hover:border-line-strong transition-all`}>
                 <p className="text-xs font-semibold text-ink-muted mb-2">Daily Status</p>
                 <p className={`text-sm font-medium ${deficitColor} leading-relaxed`}>
-                  You are in an average <span className="font-bold">{isDeficit ? 'deficit' : isSurplus ? 'surplus' : 'maintenance'}</span> of{' '}
-                  <span className="font-bold text-base tabular-nums">{shownDailyValue}</span> cal/day
+                  You are in an average <span className="font-semibold">{isDeficit ? 'deficit' : isSurplus ? 'surplus' : 'maintenance'}</span> of{' '}
+                  <span className="font-semibold text-base tabular-nums">{shownDailyValue}</span> cal/day
                 </p>
               </div>
 
@@ -327,8 +327,8 @@ export default function DashboardScreen() {
               <div className={`${weeklyDeficitBgColor} rounded-card border border-line p-4 shadow-card hover:border-line-strong transition-all`}>
                 <p className="text-xs font-semibold text-ink-muted mb-2">Weekly Status</p>
                 <p className={`text-sm font-medium ${weeklyDeficitColor} leading-relaxed`}>
-                  You are in a weekly <span className="font-bold">{isDeficit ? 'deficit' : isSurplus ? 'surplus' : 'maintenance'}</span> of{' '}
-                  <span className="font-bold text-base tabular-nums">{shownWeeklyValue}</span> cal
+                  You are in a weekly <span className="font-semibold">{isDeficit ? 'deficit' : isSurplus ? 'surplus' : 'maintenance'}</span> of{' '}
+                  <span className="font-semibold text-base tabular-nums">{shownWeeklyValue}</span> cal
                 </p>
               </div>
               </>

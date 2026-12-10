@@ -1,9 +1,10 @@
 /**
  * MacroTable Component - the day's food log
- * One quiet card per meal segment ("Meal 1, 2, 3"), each under a light
- * header with its time and totals. Tapping a meal's header (or its
- * "Add to this meal" pill) pins it as the target for the next log; in
- * selection mode it selects the whole meal. Rows keep duplicate/delete.
+ * One flat card per meal segment ("Meal 1, 2, 3"), its foods split by
+ * dividers, under a one-line header with its time and totals. Tapping a
+ * meal's header (or its "Add to this meal" words) pins it as the target for
+ * the next log; in selection mode it selects the whole meal. Rows keep their
+ * small duplicate and delete icons, drawn faint.
  * Optional selection mode lets the user save entries as a reusable meal.
  * While the AI works on a log, its place in the list shows the working
  * (WorkingBlock). Once saved, a food the AI analysed opens a short note of
@@ -76,6 +77,15 @@ function MealHeader({ meal, isAutoTarget, isPinned, selecting, onClick, visibili
   // Only once every food in the meal has the numbers (a row still loading,
   // or an older food without them, would make this a partial total)
   const carbsFat = groupCarbsFatLine(meal.entries, visibility);
+  // "8:12 AM · 445 kcal · 37g", each part kept whole if the line wraps
+  const meta = [
+    time,
+    visibility.calories ? `${shownCalories.toLocaleString('en-US')} kcal` : null,
+    visibility.protein ? `${shownProtein}g` : null,
+  ]
+    .filter(Boolean)
+    .map((part) => (part as string).replace(/ /g, ' '))
+    .join(' · ');
 
   return (
     <div
@@ -96,52 +106,37 @@ function MealHeader({ meal, isAutoTarget, isPinned, selecting, onClick, visibili
             ? `Meal ${meal.number}, ${time}. Your next item goes here. Tap to cancel`
             : `Meal ${meal.number}, ${time}. Add to this meal`
       }
-      className="flex items-center justify-between gap-3 px-1 pb-2 min-h-[44px] cursor-pointer select-none rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
+      className="flex items-baseline justify-between gap-3 px-0.5 pt-3.5 pb-1.5 cursor-pointer select-none rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
+        <div className="text-xs text-ink-muted tabular-nums">
           {isAutoTarget && !selecting && (
-            <span className="w-1.5 h-1.5 rounded-full bg-ink animate-fade-in" aria-hidden="true" />
+            <span
+              className="inline-block w-1.5 h-1.5 mr-1.5 rounded-full bg-ink align-[2px] animate-fade-in"
+              aria-hidden="true"
+            />
           )}
-          <span className="text-sm font-semibold tracking-tight text-ink">Meal {meal.number}</span>
-          <span className="text-xs text-ink-muted tabular-nums truncate">· {time}</span>
+          <span className="text-[13px] font-semibold text-ink">Meal {meal.number}</span> · {meta}
         </div>
-        {(visibility.calories || visibility.protein) && (
-          <div className="mt-0.5 text-xs text-ink-muted tabular-nums whitespace-nowrap">
-            {visibility.calories && <>{shownCalories} cal</>}
-            {visibility.calories && visibility.protein && <span className="text-ink-faint"> · </span>}
-            {visibility.protein && <>{shownProtein}g protein</>}
-          </div>
-        )}
-        {carbsFat && (
-          <div className="mt-0.5 text-xs text-ink-muted tabular-nums whitespace-nowrap animate-fade-in">
-            {carbsFat}
-          </div>
-        )}
+        {carbsFat && <div className="mt-0.5 text-xs text-ink-muted tabular-nums animate-fade-in">{carbsFat}</div>}
       </div>
 
-      {/* The whole header is the tap target; the pill names the action.
-          Neutral ink on eggshell: green is reserved for on-target status. */}
+      {/* The whole header is the tap target; the words name the action */}
       {selecting ? (
         <span className="text-xs font-medium text-ink-muted whitespace-nowrap">Select meal</span>
       ) : (
         !isAutoTarget && (
           <span
             key={isPinned ? 'pinned' : 'add'}
-            className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border text-[11px] font-semibold whitespace-nowrap flex-shrink-0 animate-fade-in transition-colors duration-150 ${
-              isPinned
-                ? 'border-ink text-ink bg-paper-raised'
-                : 'border-line-strong text-ink-soft bg-paper-raised/70'
+            className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap flex-shrink-0 animate-fade-in transition-colors duration-150 ${
+              isPinned ? 'text-ink' : 'text-ink-soft'
             }`}
           >
-            <svg className="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2.75}
-                d={isPinned ? 'M5 13l4 4L19 7' : 'M12 5v14m-7-7h14'}
-              />
-            </svg>
+            {isPinned && (
+              <svg className="w-3 h-3 flex-shrink-0 self-center" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M5 13l4 4L19 7" />
+              </svg>
+            )}
             {isPinned ? 'Adding here' : 'Add to this meal'}
           </span>
         )
@@ -209,7 +204,7 @@ export default function MacroTable({
 
     const photo = photos[meal.id];
     const rowClass =
-      'w-full flex items-center gap-3 px-4 min-h-[52px] border-t border-line/60 text-left transition-colors duration-150';
+      'w-full flex items-center gap-3 px-3.5 min-h-[46px] border-t border-line-divider text-left transition-colors duration-150';
 
     if (uploadingPhotoIds.has(meal.id)) {
       return (
@@ -229,11 +224,11 @@ export default function MacroTable({
         >
           <img src={photo.url} alt="" className="w-10 h-10 rounded-ctrl object-cover flex-shrink-0 border border-line" />
           <span className="flex-1 min-w-0">
-            <span className="block text-xs font-semibold text-ink">Meal photo</span>
+            <span className="block text-[13px] font-medium text-ink">Meal photo</span>
             <span className="block text-xs text-ink-muted">Your coach can see this</span>
           </span>
-          <svg className="w-4 h-4 text-ink-faint flex-shrink-0 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+          <svg className="w-4 h-4 text-ink-muted flex-shrink-0 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 18l6-6-6-6" />
           </svg>
         </button>
       );
@@ -245,10 +240,10 @@ export default function MacroTable({
         className={`${rowClass} text-ink-soft hover:text-ink hover:bg-paper-inset/60 active:bg-paper-inset`}
       >
         <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 8h3l2-3h6l2 3h3v11H4z" />
+          <circle cx="12" cy="13" r="3.5" strokeWidth={1.7} />
         </svg>
-        <span className="text-xs font-semibold">Add a photo of this meal</span>
+        <span className="text-xs font-medium">Add a photo of this meal</span>
       </button>
     );
   };
@@ -328,29 +323,37 @@ export default function MacroTable({
       <li
         key={entry.id}
         aria-busy="true"
-        className="flex items-center gap-3 pl-4 pr-1 min-h-[52px] animate-entry-in"
+        className="flex items-center pl-3.5 pr-0.5 min-h-[46px] animate-entry-in"
       >
-        <div className="flex-1 min-w-0 py-3">
+        <div className="flex-1 min-w-0 py-[7px] pr-2">
           <div className="flex items-center gap-2">
             <svg className="animate-spin h-3.5 w-3.5 flex-shrink-0 text-ink-faint" viewBox="0 0 24 24" aria-hidden="true">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
             </svg>
-            <span className="text-sm text-ink-muted leading-snug break-words min-w-0">{entry.name}</span>
+            <span className="text-sm text-ink-muted leading-[1.3] break-words min-w-0">{entry.name}</span>
           </div>
           {/* Indented past the spinner so it sits where the line will */}
           {showsCarbsOrFat(visibility) && <Skeleton className="mt-1.5 ml-[22px] h-3 w-28" />}
         </div>
 
         {(visibility.calories || visibility.protein) && (
-          <div className="flex items-center gap-2 shrink-0" aria-hidden="true">
-            {visibility.calories && <Skeleton className="h-3.5 w-8 ml-2" />}
-            {visibility.protein && <Skeleton className="h-3.5 w-8 ml-2" />}
+          <div className="flex items-center shrink-0" aria-hidden="true">
+            {visibility.calories && (
+              <span className="w-[38px] flex justify-end">
+                <Skeleton className="h-3.5 w-7" />
+              </span>
+            )}
+            {visibility.protein && (
+              <span className="w-9 flex justify-end">
+                <Skeleton className="h-3.5 w-6" />
+              </span>
+            )}
           </div>
         )}
 
         {/* Same width as the duplicate/delete pair so columns stay aligned */}
-        <div className="w-20 shrink-0" aria-hidden="true" />
+        <div className="w-[66px] shrink-0" aria-hidden="true" />
       </li>
     );
   };
@@ -380,18 +383,18 @@ export default function MacroTable({
           selecting ? 'cursor-pointer active:bg-paper-inset/60' : ''
         } ${isSelected ? 'bg-paper-inset/60' : ''}`}
       >
-        <div className="flex items-center gap-3 pl-4 pr-1 min-h-[52px]">
+        <div className="flex items-center pl-3.5 pr-0.5 min-h-[46px]">
           {note !== null ? (
             <button
               type="button"
               onClick={() => toggleNote(entry.id)}
               aria-expanded={noteOpen}
               aria-label={`${entry.name}. ${noteOpen ? 'Hide' : 'Show'} how this was worked out`}
-              className="flex-1 min-w-0 py-3 text-left rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
+              className="flex-1 min-w-0 py-[7px] pr-2 text-left rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
             >
               {/* The arrow stays with the last word, so a long name never
                   leaves it on a line of its own */}
-              <span className="text-sm text-ink leading-snug break-words">
+              <span className="text-sm text-ink leading-[1.3] break-words">
                 {nameHead}
                 <span className={nameGlued ? 'whitespace-nowrap' : undefined}>
                   {nameTail}
@@ -411,19 +414,19 @@ export default function MacroTable({
               {carbsFat && <span className="block mt-0.5 text-xs text-ink-muted tabular-nums">{carbsFat}</span>}
             </button>
           ) : (
-            <div className="flex-1 min-w-0 py-3">
-              <div className="text-sm text-ink leading-snug break-words">{entry.name}</div>
+            <div className="flex-1 min-w-0 py-[7px] pr-2">
+              <div className="text-sm text-ink leading-[1.3] break-words">{entry.name}</div>
               {carbsFat && <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{carbsFat}</div>}
             </div>
           )}
 
           {(visibility.calories || visibility.protein) && (
-            <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
+            <div className="flex items-baseline shrink-0 tabular-nums">
               {visibility.calories && (
-                <span className="w-10 text-right text-sm font-medium text-ink">{entry.calories}</span>
+                <span className="min-w-[38px] text-right text-sm font-medium text-ink">{entry.calories}</span>
               )}
               {visibility.protein && (
-                <span className="w-10 text-right text-sm text-ink-muted">{entry.protein}g</span>
+                <span className="min-w-[36px] pl-1 text-right text-[13px] text-ink-muted">{entry.protein}g</span>
               )}
             </div>
           )}
@@ -452,25 +455,26 @@ export default function MacroTable({
               </span>
             </button>
           ) : (
-            <div className="flex items-center shrink-0">
+            <div className="flex items-center self-stretch shrink-0">
               <button
                 onClick={() => handleDuplicate(entry.id)}
-                className="w-10 min-h-[44px] flex items-center justify-center text-ink-faint hover:text-ink active:text-ink active:bg-paper-inset rounded-ctrl transition duration-150"
+                className="w-[34px] self-stretch min-h-[44px] flex items-center justify-center text-ink-faint hover:text-ink active:text-ink active:bg-paper-inset rounded-ctrl transition duration-150"
                 title="Duplicate"
-                aria-label="Duplicate entry"
+                aria-label={`Duplicate ${entry.name}`}
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2" strokeWidth={1.8} />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M5 15V6a2 2 0 012-2h8" />
                 </svg>
               </button>
               <button
                 onClick={() => setConfirmDeleteId(entry.id)}
-                className="w-10 min-h-[44px] flex items-center justify-center text-ink-faint hover:text-danger active:text-danger active:bg-paper-inset rounded-ctrl transition duration-150"
+                className="w-8 self-stretch min-h-[44px] flex items-center justify-center text-ink-faint hover:text-danger active:text-danger active:bg-paper-inset rounded-ctrl transition duration-150"
                 title="Delete"
-                aria-label="Delete entry"
+                aria-label={`Delete ${entry.name}`}
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M6 18L18 6M6 6l12 12" />
+                <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 6l12 12M18 6L6 18" />
                 </svg>
               </button>
             </div>
@@ -479,7 +483,7 @@ export default function MacroTable({
 
         {/* The note runs the full width of the row, under the food it is about */}
         {noteOpen && (
-          <div className="px-4 pb-3 -mt-1 text-xs text-ink-muted leading-snug break-words animate-fade-in">{note}</div>
+          <div className="px-3.5 pb-3 -mt-1 text-xs text-ink-muted leading-snug break-words animate-fade-in">{note}</div>
         )}
       </li>
     );
@@ -488,11 +492,11 @@ export default function MacroTable({
   return (
     <div>
       {meals.length === 0 ? (
-        <Card translucent>
+        <Card className="mt-3.5">
           <EmptyState
             icon={
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
               </svg>
             }
             title="No entries yet"
@@ -500,13 +504,13 @@ export default function MacroTable({
           />
         </Card>
       ) : (
-        <div className="space-y-5">
+        <div>
           {/* Selection mode entry point, out of the way at the top right */}
           {canSelect && !selecting && (
-            <div className="flex justify-end -mb-3">
+            <div className="flex justify-end -mb-3.5">
               <button
                 onClick={startSelecting}
-                className="min-h-[36px] px-2 text-xs font-medium text-ink-muted hover:text-ink active:text-ink transition duration-150"
+                className="relative z-10 min-h-[32px] px-1 text-xs font-medium text-ink-muted hover:text-ink active:text-ink transition duration-150"
               >
                 Select
               </button>
@@ -526,10 +530,9 @@ export default function MacroTable({
                   visibility={visibility}
                 />
                 <Card
-                  translucent
-                  className={`overflow-hidden transition-shadow duration-200 ${isPinned ? 'ring-1 ring-ink/20' : ''}`}
+                  className={`overflow-hidden transition-colors duration-200 ${isPinned ? '!border-ink/40' : ''}`}
                 >
-                  <ul className="divide-y divide-line/60">{meal.entries.map((entry) => renderEntryRow(entry))}</ul>
+                  <ul className="divide-y divide-line-divider">{meal.entries.map((entry) => renderEntryRow(entry))}</ul>
                   {renderPhotoRow(meal)}
                 </Card>
               </section>
@@ -538,11 +541,11 @@ export default function MacroTable({
 
           {/* Selection footer */}
           {selecting && (
-            <Card translucent className="p-3 flex items-center gap-2 animate-toast-in">
+            <Card className="mt-3.5 p-2 pl-3 flex items-center gap-2 animate-toast-in">
               <Button size="sm" disabled={selectedIds.size === 0} onClick={() => setNameDialogOpen(true)}>
                 Save as meal ({selectedIds.size})
               </Button>
-              <Button size="sm" variant="ghost" onClick={exitSelecting}>
+              <Button size="sm" variant="text" onClick={exitSelecting}>
                 Cancel
               </Button>
             </Card>

@@ -31,19 +31,18 @@ export function SkeletonStat() {
   );
 }
 
-/** Donut + label pair (Totals) */
-export function SkeletonDonut({ size = 56 }: { size?: number }) {
+/** One Totals ring: the ring, the amount inside it and its name below */
+export function SkeletonDonut({ size = 96 }: { size?: number }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-col items-center">
       <div
-        className="animate-pulse rounded-full border-8 border-paper-deep"
+        className="animate-pulse rounded-full border-[6px] border-paper-deep flex flex-col items-center justify-center gap-1.5"
         style={{ width: size, height: size }}
-      />
-      <div className="space-y-1.5">
-        <Skeleton className="h-3 w-12" />
-        <Skeleton className="h-4 w-14" />
-        <Skeleton className="h-3 w-10" />
+      >
+        <Skeleton className="h-4 w-12" />
+        <Skeleton className="h-2.5 w-10" />
       </div>
+      <Skeleton className="mt-2 h-3 w-12" />
     </div>
   );
 }

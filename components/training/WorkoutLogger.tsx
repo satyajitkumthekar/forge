@@ -338,7 +338,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
         </div>
         {summary.bests.length > 0 && (
           <Card className="p-4 animate-entry-in">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-accent-700 mb-2">
+            <div className="text-[13px] font-semibold text-ink mb-2">
               {summary.bests.length === 1 ? 'New best' : 'New bests'}
             </div>
             <div className="space-y-1.5">
@@ -422,7 +422,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
 
         {session.instructions && (
           <Card className="p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">From your coach</div>
+            <div className="text-[13px] font-semibold text-ink mb-1">From your coach</div>
             <p className="text-sm text-ink-soft whitespace-pre-line break-words">{session.instructions}</p>
           </Card>
         )}
@@ -485,7 +485,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
 
               {/* Set table */}
               <div className="mt-3">
-                <div className={`grid ${gridCols(block.kind)} gap-2 px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint`}>
+                <div className={`grid ${gridCols(block.kind)} gap-2 px-1 pb-1 text-[11px] font-medium text-ink-muted`}>
                   <span>Set</span>
                   <span>Last</span>
                   {block.kind === 'weight_reps' && <span className="text-center">kg</span>}

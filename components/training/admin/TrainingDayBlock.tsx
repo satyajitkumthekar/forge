@@ -24,7 +24,7 @@ export default function TrainingDayBlock({ date, sessions, cardioLogged, cardioT
   if (sessions.length === 0 && cardioLogged == null && cardioTarget == null) return null;
   return (
     <div className="mt-3 pt-2 border-t border-line/70 animate-fade-in">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted mb-1.5">Training</div>
+      <div className="text-xs font-medium text-ink-muted mb-1.5">Training</div>
       <div className="max-h-64 overflow-y-auto space-y-2.5 pr-0.5">
         {sessions.map((session) => {
           const state = sessionState(session, today);

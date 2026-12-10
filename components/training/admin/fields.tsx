@@ -17,7 +17,7 @@ export function FieldLabel({ children, htmlFor }: { children: React.ReactNode; h
 export function SectionLabel({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-2 mb-2">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">{children}</div>
+      <div className="text-[13px] font-semibold text-ink">{children}</div>
       {right}
     </div>
   );

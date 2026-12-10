@@ -1,8 +1,9 @@
 /**
- * WeightButton - the labelled button in the Track screen's top row.
- * "Log weight" until the day on screen has a weigh-in, then that number
- * ("72.4 kg"). A small shimmer while the first load is on its way; disabled
- * for days ahead of today (weigh-ins can't be logged in advance).
+ * WeightButton - the plain-words button in the Track screen's top row, a
+ * small scale icon before the words. "Log weight" until the day on screen
+ * has a weigh-in, then that number ("72.4 kg"). A small shimmer while the
+ * first load is on its way; disabled for days ahead of today (weigh-ins
+ * can't be logged in advance).
  */
 
 import React from 'react';
@@ -19,16 +20,20 @@ interface WeightButtonProps {
 export function ScaleIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-      <rect x="3.5" y="3.5" width="17" height="17" rx="4" strokeWidth={1.8} />
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M8.5 9.5a5 5 0 017 0" />
-      <path strokeLinecap="round" strokeWidth={1.8} d="M12 9.5l1.2-1.6" />
+      <rect x="4" y="4" width="16" height="16" rx="4" strokeWidth={1.7} />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M9 10a4 4 0 016 0" />
+      <path strokeLinecap="round" strokeWidth={1.7} d="M12 10l1.3-1.6" />
     </svg>
   );
 }
 
 export default function WeightButton({ points, failed, date, isFuture, onOpen }: WeightButtonProps) {
   if (points === null && !failed) {
-    return <div className="h-9 w-[104px] rounded-ctrl skeleton-shimmer" aria-hidden />;
+    return (
+      <div className="h-11 px-2.5 flex items-center" aria-hidden>
+        <div className="h-4 w-[72px] rounded-md skeleton-shimmer" />
+      </div>
+    );
   }
 
   const today = points ? weighInOn(points, date) : null;
@@ -37,10 +42,10 @@ export default function WeightButton({ points, failed, date, isFuture, onOpen }:
     <button
       onClick={onOpen}
       disabled={isFuture}
-      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-ctrl border border-line bg-paper-raised text-xs font-medium text-ink hover:bg-paper-inset active:bg-paper-deep active:scale-[0.97] transition duration-150 ease-spring disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
+      className="h-11 px-2.5 inline-flex items-center gap-1.5 rounded-ctrl text-sm font-medium text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150 disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap"
       aria-label={today ? `Weight ${formatKg(today.kg)} kg. Change it` : 'Log weight'}
     >
-      <ScaleIcon className="w-4 h-4 text-ink-soft" />
+      <ScaleIcon className="w-[18px] h-[18px]" />
       {today ? (
         <span className="tabular-nums animate-fade-in">{formatKg(today.kg)} kg</span>
       ) : (

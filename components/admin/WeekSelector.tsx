@@ -24,7 +24,7 @@ export default function WeekSelector({
   onPrev,
   onNext,
   onGoToCurrent,
-  currentLabel = 'Current Week',
+  currentLabel = 'Current week',
   allowFuture = false,
 }: WeekSelectorProps) {
   return (

@@ -168,7 +168,7 @@ export default function CalendarSheet({ open, onClose, settings, viewedDate, onS
           {/* Weekday row (Monday start) */}
           <div className="grid grid-cols-7 gap-1.5 px-4 pt-3">
             {WEEKDAYS.map((letter, i) => (
-              <div key={i} className="text-center text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+              <div key={i} className="text-center text-[11px] font-medium text-ink-muted">
                 {letter}
               </div>
             ))}

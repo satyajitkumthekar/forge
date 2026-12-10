@@ -10,7 +10,7 @@ const STYLES: Record<SessionState, string> = {
   done: 'bg-accent-50 text-accent-700',
   in_progress: 'bg-paper-inset text-ink border border-line',
   today: 'bg-ink text-white',
-  missed: 'bg-warn-soft text-warn',
+  missed: 'bg-warn-soft text-warn-text',
   planned: 'bg-paper-inset text-ink-muted',
   removed: 'bg-paper-inset text-ink-faint',
 };

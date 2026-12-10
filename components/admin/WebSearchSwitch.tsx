@@ -70,7 +70,7 @@ export default function WebSearchSwitch() {
           aria-label="Web search for food"
           onClick={toggle}
           disabled={busy}
-          className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+          className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
             enabled
               ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
               : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'

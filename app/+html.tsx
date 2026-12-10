@@ -22,7 +22,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
 
         {/* PWA Configuration */}
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#FAF9F6" />
+        <meta name="theme-color" content="#F5F3EE" />
 
         {/* Apple Touch Icons */}
         <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -51,7 +51,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
 // launch never flashes black
 const responsiveBackground = `
 body {
-  background-color: #FAF9F6;
+  background-color: #F5F3EE;
 }`;
 
 // The app frame. 100dvh = dynamic viewport height: the browser keeps it in

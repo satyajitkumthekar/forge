@@ -28,9 +28,7 @@ import CookbookReveal from '@/components/cookbook/CookbookReveal';
 import WeightButton from '@/components/weight/WeightButton';
 import WeightSheet from '@/components/weight/WeightSheet';
 import { useWeighIns } from '@/components/weight/useWeighIns';
-import { useAuth } from '@/contexts/AuthContext';
-import { appToday, todayLocal, addDaysYMD, maxNavigableDate, formatDisplayDate, parseYMD } from '@/utils/date';
-import { tokens } from '@/lib/design-tokens';
+import { appToday, todayLocal, addDaysYMD, maxNavigableDate, parseYMD } from '@/utils/date';
 import Card from '@/components/ui/Card';
 import { Skeleton, SkeletonRow, SkeletonDonut } from '@/components/ui/Skeleton';
 import type { FoodEntry, UserSettings, FrequentItem, Meal, MealPhoto } from '@/types';
@@ -62,8 +60,28 @@ function DayCountSummary({ meals, items, isToday }: { meals: number; items: numb
   );
 }
 
+/** The date row's title: Today, Yesterday or Tomorrow, else the weekday */
+function dayTitle(date: string): string {
+  const today = appToday();
+  if (date === today) return 'Today';
+  if (date === addDaysYMD(today, -1)) return 'Yesterday';
+  if (date === addDaysYMD(today, 1)) return 'Tomorrow';
+  return parseYMD(date).toLocaleDateString('en-GB', { weekday: 'long' });
+}
+
+/** The line under it: "Thu 10 Dec", with the year when it isn't this year's */
+function daySubtitle(date: string): string {
+  const day = parseYMD(date);
+  const thisYear = day.getFullYear() === parseYMD(appToday()).getFullYear();
+  return day.toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(thisYear ? {} : { year: 'numeric' }),
+  });
+}
+
 export default function TrackScreen() {
-  const { signOut } = useAuth();
   const router = useRouter();
   const [currentDate, setCurrentDate] = useState(appToday());
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -97,6 +115,8 @@ export default function TrackScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [frequentItems, setFrequentItems] = useState<FrequentItem[]>([]);
+  // Whether the food list has scrolled, for the hairline at its top edge
+  const [listScrolled, setListScrolled] = useState(false);
   const [meals, setMeals] = useState<Meal[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
   // Bumped on tab focus so returning to Track revalidates via the SWR path
@@ -865,7 +885,7 @@ export default function TrackScreen() {
       setCached(CACHE_KEYS.meals, freshMeals);
       setMeals(freshMeals);
 
-      toast.success('Meal saved — find it in the Meals tab');
+      toast.success('Meal saved. Find it in Meals.');
     } catch (err) {
       console.error('Error saving meal:', err);
       toast.error('Could not save meal. Please try again.');
@@ -964,75 +984,12 @@ export default function TrackScreen() {
     setCurrentDate(appToday());
   };
 
-  // Calculate calorie color for gradient
-  const getCalorieColor = () => {
-    const totals = entries.reduce(
-      (acc, entry) => ({ calories: acc.calories + (entry.calories || 0) }),
-      { calories: 0 }
-    );
-
-    if (totals.calories === 0 || settings.target_calories === 0) return tokens.colors.ink.faint;
-
-    const isDeficit = settings.target_calories < settings.maintenance_calories;
-    const isSurplus = settings.target_calories > settings.maintenance_calories;
-
-    const diff = totals.calories - settings.target_calories;
-    const percentDiff = (diff / settings.target_calories) * 100;
-
-    const isAligned = (isDeficit && diff < 0) || (isSurplus && diff > 0);
-
-    if (isAligned) {
-      const absDiff = Math.abs(percentDiff);
-      if (absDiff <= 10) return tokens.colors.accent[500];   // on target
-      if (absDiff <= 20) return tokens.colors.warn.DEFAULT;  // 10-20%
-      if (absDiff <= 30) return tokens.colors.alert.DEFAULT; // 20-30%
-      return tokens.colors.danger.DEFAULT;                   // >30%
-    } else {
-      const absDiff = Math.abs(percentDiff);
-      if (absDiff <= 5) return tokens.colors.accent[500];
-      return tokens.colors.danger.DEFAULT;
-    }
-  };
-
-  // Calories hidden: the tint stays on the neutral ramp, no over/under signal
-  const calorieColor = visibility.calories ? getCalorieColor() : tokens.colors.ink.faint;
-
-  // Premium gradient: status color at top, softened, fading into eggshell paper
-  const getPastelGradient = (color: string) => {
-    // On-target green
-    if (color === tokens.colors.accent[500]) {
-      return 'linear-gradient(to bottom, rgba(16, 163, 127, 0.85) 0%, rgba(110, 231, 183, 0.5) 10%, rgba(209, 250, 229, 0.6) 20%, rgba(236, 253, 245, 0.7) 35%, #FAF9F6 100%)';
-    }
-    // 10-20% off (amber)
-    if (color === tokens.colors.warn.DEFAULT) {
-      return 'linear-gradient(to bottom, rgba(217, 119, 6, 0.75) 0%, rgba(252, 211, 77, 0.5) 10%, rgba(254, 243, 199, 0.6) 20%, rgba(254, 249, 195, 0.7) 35%, #FAF9F6 100%)';
-    }
-    // 20-30% off (orange)
-    if (color === tokens.colors.alert.DEFAULT) {
-      return 'linear-gradient(to bottom, rgba(234, 88, 12, 0.75) 0%, rgba(253, 186, 116, 0.5) 10%, rgba(255, 237, 213, 0.6) 20%, rgba(255, 247, 237, 0.7) 35%, #FAF9F6 100%)';
-    }
-    // >30% off (red)
-    if (color === tokens.colors.danger.DEFAULT) {
-      return 'linear-gradient(to bottom, rgba(220, 38, 38, 0.75) 0%, rgba(248, 113, 113, 0.5) 10%, rgba(254, 202, 202, 0.6) 20%, rgba(254, 226, 226, 0.7) 35%, #FAF9F6 100%)';
-    }
-    // No entries — warm neutral ramp
-    return 'linear-gradient(to bottom, rgba(180, 174, 162, 0.55) 0%, rgba(216, 210, 198, 0.5) 10%, rgba(237, 233, 224, 0.7) 20%, rgba(244, 241, 234, 0.85) 35%, #FAF9F6 100%)';
-  };
-
-  const backgroundGradient = getPastelGradient(calorieColor);
-
   // Computed once per render so the label, Today pill, and nav guard always agree
   const isAtMaxDate = currentDate >= maxNavigableDate();
   const isOnToday = currentDate === appToday();
 
   return (
-    <div
-      className="h-full flex flex-col relative"
-      style={{
-        WebkitOverflowScrolling: 'touch',
-        background: backgroundGradient
-      }}
-    >
+    <div className="h-full flex flex-col relative">
       {/* Error Message */}
       {error && (
         <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 max-w-lg w-11/12">
@@ -1050,122 +1007,109 @@ export default function TrackScreen() {
         </div>
       )}
 
-      {/* Header with Settings */}
-      <div className="bg-paper-raised/80 backdrop-blur-md border-b border-line/70 px-4 md:px-6 lg:px-8 py-3">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex items-center justify-between mb-2">
-            <h1 className="text-base md:text-lg font-semibold tracking-tight text-ink">Superhuman Lab</h1>
-            <div className="flex items-center gap-1">
-              <div className="mr-1">
-                <WeightButton
-                  points={weight.points}
-                  failed={weight.failed}
-                  date={currentDate}
-                  isFuture={currentDate > appToday()}
-                  onOpen={() => setWeightOpen(true)}
-                />
-              </div>
-              <Link
-                href="/settings"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-                aria-label="Settings"
-              >
-                <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </Link>
-              <button
-                onClick={() => signOut()}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-                aria-label="Sign out"
-              >
-                <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                </svg>
-              </button>
-            </div>
-          </div>
-
-          {/* Date Navigation */}
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => navigateDate(-1)}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Previous day"
-            >
-              <svg className="w-4 h-4 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-
-            <div className="flex items-center gap-2">
-              <div className="text-center">
-                <div className="text-sm md:text-base font-semibold tracking-tight text-ink">
-                  {formatDisplayDate(currentDate)}
-                </div>
-                <div className="text-xs text-ink-muted mt-0.5">
-                  {parseYMD(currentDate).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric'
-                  })}
-                </div>
-              </div>
-              {!isOnToday && (
-                <button
-                  onClick={goToToday}
-                  className="px-3 py-1.5 bg-ink text-white text-xs font-medium rounded-ctrl hover:bg-ink-soft transition duration-150 ease-out active:scale-[0.98]"
-                >
-                  Today
-                </button>
-              )}
-              <button
-                onClick={() => setCalendarOpen(true)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-                aria-label="Open calendar"
-              >
-                <svg className="w-4 h-4 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-              </button>
-            </div>
-
-            <button
-              onClick={() => navigateDate(1)}
-              disabled={isAtMaxDate}
-              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-ctrl transition duration-150 ${
-                isAtMaxDate
-                  ? 'opacity-30 cursor-not-allowed'
-                  : 'hover:bg-paper-inset active:bg-paper-deep'
-              }`}
-              aria-label="Next day"
-            >
-              <svg className="w-4 h-4 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
+      {/* Header: the title, Meals, weight and Settings, on the page itself */}
+      <header className="px-4 md:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto flex items-center h-[52px] pt-2">
+          {/* The name gives way on the narrowest phones so the buttons fit */}
+          <h1 className="flex-1 min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink max-[379px]:sr-only">
+            Superhuman Lab
+          </h1>
+          <button
+            type="button"
+            onClick={() => router.push('/meals')}
+            className="ml-auto h-11 px-2.5 inline-flex items-center gap-1.5 rounded-ctrl text-sm font-medium text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150 whitespace-nowrap"
+          >
+            <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M7 3v8M5 3v4a2 2 0 004 0V3M7 11v10M17 3c-1.7 0-3 2-3 5v4h3v9" />
+            </svg>
+            Meals
+          </button>
+          <WeightButton
+            points={weight.points}
+            failed={weight.failed}
+            date={currentDate}
+            isFuture={currentDate > appToday()}
+            onOpen={() => setWeightOpen(true)}
+          />
+          <Link
+            href="/settings"
+            className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+            aria-label="Settings"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" strokeWidth={1.6} />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+            </svg>
+          </Link>
         </div>
-      </div>
 
-      {/* Totals Section */}
-      <div className="bg-paper-raised/80 backdrop-blur-md border-b border-line/70 px-4 md:px-6 lg:px-8 py-3">
+        {/* Date row: the day, a way back to today, the calendar */}
+        <div className="max-w-7xl mx-auto flex items-center justify-between h-[52px]">
+          <button
+            onClick={() => navigateDate(-1)}
+            className="w-11 h-11 -ml-3 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+            aria-label="Previous day"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+
+          <div className="flex items-center">
+            <div className="text-center">
+              <div className="text-[15px] font-semibold leading-tight text-ink">{dayTitle(currentDate)}</div>
+              <div className="text-xs leading-tight text-ink-muted mt-0.5">{daySubtitle(currentDate)}</div>
+            </div>
+            <button
+              onClick={() => setCalendarOpen(true)}
+              className="w-11 h-11 flex items-center justify-center rounded-ctrl text-ink-muted hover:text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+              aria-label="Open calendar"
+            >
+              <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="5" width="16" height="15" rx="2" strokeWidth={1.7} />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 10h16M9 3v4M15 3v4" />
+              </svg>
+            </button>
+            {!isOnToday && (
+              <button
+                onClick={goToToday}
+                className="h-11 px-1.5 -ml-1 rounded-ctrl text-[13px] font-medium text-ink hover:text-ink-soft active:opacity-70 transition duration-150 animate-fade-in"
+              >
+                Today
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={() => navigateDate(1)}
+            disabled={isAtMaxDate}
+            className="w-11 h-11 -mr-3 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150 disabled:text-line-strong disabled:bg-transparent disabled:cursor-default"
+            aria-label="Next day"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      {/* The day's rings, on the page */}
+      <div className="px-4 md:px-6 lg:px-8 pt-1.5">
         <div className="max-w-7xl mx-auto">
           {loading ? (
             // Placeholders match what this person is about to see: one ring
             // per visible number, and the carbs and fat line when it is on
             <div>
-              <div className="flex items-center justify-center gap-6">
-                {visibility.calories && <SkeletonDonut size={60} />}
-                {visibility.protein && <SkeletonDonut size={60} />}
+              <div className="flex items-start justify-center gap-11">
+                {visibility.calories && <SkeletonDonut />}
+                {visibility.protein && <SkeletonDonut />}
                 {!showsRings && (
                   <div className="min-h-[60px] flex items-center">
                     <Skeleton className="h-4 w-36" />
                   </div>
                 )}
               </div>
-              {wantsCarbsFat && <Skeleton className="h-3 w-36 mx-auto mt-2" />}
+              {wantsCarbsFat && <Skeleton className="h-3 w-36 mx-auto mt-2.5" />}
             </div>
           ) : (
             <div className="animate-fade-in">
@@ -1190,19 +1134,29 @@ export default function TrackScreen() {
         </div>
       </div>
 
-      {/* Scrollable Content */}
+      {/* Scrollable Content. A hairline appears at its top edge once the
+          list has scrolled, so food never seems to slide under the rings. */}
       <div
-        className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pt-3 pb-6 bg-transparent"
+        onScroll={(e) => {
+          const scrolled = e.currentTarget.scrollTop > 0;
+          if (scrolled !== listScrolled) setListScrolled(scrolled);
+        }}
+        className={`flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pt-1 pb-6 border-t transition-colors duration-150 ${
+          listScrolled ? 'border-line-divider' : 'border-transparent'
+        }`}
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="max-w-7xl mx-auto space-y-6">
+        <div className="max-w-7xl mx-auto">
           {/* Entries */}
           {loading ? (
-            <Card translucent className="divide-y divide-line/60">
-              <SkeletonRow />
-              <SkeletonRow />
-              <SkeletonRow />
-            </Card>
+            <div className="pt-3.5" aria-hidden="true">
+              <Skeleton className="h-3.5 w-40 mb-2" />
+              <Card className="divide-y divide-line-divider">
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+              </Card>
+            </div>
           ) : (
             <MacroTable
               entries={entries}
@@ -1224,8 +1178,12 @@ export default function TrackScreen() {
             />
           )}
 
-          {/* Frequent Items */}
-          <FrequentItems items={frequentItems} onItemClick={handleFrequentItemClick} visibility={visibility} />
+          {/* Quick add */}
+          {frequentItems.length > 0 && (
+            <div className="mt-[18px]">
+              <FrequentItems items={frequentItems} onItemClick={handleFrequentItemClick} visibility={visibility} />
+            </div>
+          )}
         </div>
       </div>
 

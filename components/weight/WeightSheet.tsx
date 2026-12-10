@@ -200,7 +200,7 @@ export default function WeightSheet({
             {month.length >= 2 && (
               <div className="mt-6 animate-fade-in">
                 <div className="flex items-baseline justify-between gap-3 mb-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Last 30 days</div>
+                  <div className="text-[13px] font-semibold text-ink">Last 30 days</div>
                   {change && <div className="text-xs font-medium text-ink-soft">{changeSentence(change)}</div>}
                 </div>
                 <TrendChart points={chartPoints(month)} byDate height={110} unit="kg" formatValue={formatKg} />

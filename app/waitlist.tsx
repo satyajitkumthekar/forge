@@ -44,7 +44,7 @@ export default function WaitlistScreen() {
     <div className="min-h-[calc(100dvh-var(--safe-top))] bg-paper flex items-center justify-center px-6 py-10">
       <div className="w-full max-w-md text-center animate-fade-in">
         <div className="w-16 h-16 mx-auto mb-6 bg-ink rounded-card flex items-center justify-center">
-          <span className="text-white text-2xl font-bold tracking-tight">SL</span>
+          <span className="text-white text-2xl font-semibold tracking-tight">SL</span>
         </div>
 
         <h1 className="text-3xl font-semibold tracking-tight text-ink mb-3">Request received</h1>
