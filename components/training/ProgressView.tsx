@@ -25,7 +25,6 @@ import {
   changeLabel,
   exerciseSummary,
   habitCountLabel,
-  newBestsThisMonth,
   programPeriod,
   setShort,
   trainingTiles,
@@ -118,8 +117,6 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     return { program: period ? rows(true) : [], all: rows(false) };
   }, [data, period]);
 
-  const newBests = useMemo(() => (data ? newBestsThisMonth(data.exercises, today) : 0), [data, today]);
-
   if (error && !data) {
     return (
       <Card className={`px-4 py-10 text-center ${who === 'coach' ? 'max-w-2xl' : ''}`}>
@@ -138,7 +135,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const hasProgramView = period !== null && data.program_exercise_ids.length > 0;
   const view: Filter = !hasProgramView ? 'all' : filter ?? (lists.program.length > 0 ? 'program' : 'all');
   const rows = view === 'program' ? lists.program : lists.all;
-  const tiles = trainingTiles(data.stats, newBests, today);
+  const tiles = trainingTiles(data.stats, today);
   const habits = data.stats?.habits ?? [];
   const nothingYet = lists.all.length === 0;
 
@@ -149,7 +146,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
         {tiles.map((tile, i) => (
           <Tile key={tile.label} tile={tile} index={i} />
         ))}
-        <WeightTile index={5} weight={weight} />
+        <WeightTile index={3} weight={weight} />
       </Card>
 
       {habits.length > 0 && (
@@ -251,9 +248,9 @@ interface Row {
   summary: ExerciseSummary;
 }
 
-/** Hairlines between the six numbers: down the middle, and under the first two rows */
+/** Hairlines between the four numbers: down the middle, and under the first row */
 const tileEdges = (index: number) =>
-  `${index % 2 === 0 ? 'border-r' : ''} ${index < 4 ? 'border-b' : ''} border-line-divider`;
+  `${index % 2 === 0 ? 'border-r' : ''} ${index < 2 ? 'border-b' : ''} border-line-divider`;
 
 function Tile({ tile, index }: { tile: StatTile; index: number }) {
   return (
@@ -312,7 +309,7 @@ function ProgressSkeleton({ narrow }: { narrow: boolean }) {
   return (
     <div className={`space-y-5 ${narrow ? 'max-w-2xl' : ''}`} aria-busy="true" aria-label="Loading progress">
       <div className="bg-paper-raised border border-line rounded-card grid grid-cols-2 overflow-hidden">
-        {Array.from({ length: 6 }, (_, i) => (
+        {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className={`px-3.5 pt-[13px] pb-3 ${tileEdges(i)}`}>
             <Skeleton className="h-3 w-20" />
             <Skeleton className="h-[18px] w-14 mt-[5px]" />

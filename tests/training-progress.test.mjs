@@ -17,7 +17,6 @@ import {
   exerciseNote,
   exerciseSummary,
   habitCountLabel,
-  newBestsThisMonth,
   niceTicks,
   programPeriod,
   programPeriodFor,
@@ -107,17 +106,6 @@ test('new bests: a first workout never counts, and a tie is not a new best', () 
   // Out-of-order data is put in date order first
   const shuffled = { kind: 'weight_reps', sessions: [session('2026-12-02', [set(0, 85, 8)]), session('2026-12-01', [set(0, 80, 8)])] };
   assert.deepEqual(workoutTops(shuffled).map((w) => [w.session.date, w.newBest]), [['2026-12-01', false], ['2026-12-02', true]]);
-});
-
-test('new bests this month count every exercise, this month only', () => {
-  const lunge = {
-    kind: 'weight_reps',
-    sessions: [session('2026-11-30', [set(0, 16, 12)]), session('2026-12-01', [set(0, 18, 12)]), session('2026-12-08', [set(0, 18, 12)])],
-  };
-  // Squat: 3 Dec and today. Lunge: 1 Dec. The 19 Nov squat best is last month.
-  assert.equal(newBestsThisMonth([SQUAT, lunge], TODAY), 3);
-  assert.equal(newBestsThisMonth([SQUAT], '2026-11-30'), 1);
-  assert.equal(newBestsThisMonth([], TODAY), 0);
 });
 
 test("an exercise's change, top set and best in a window", () => {
@@ -227,26 +215,23 @@ test('the numbers at the top of Progress', () => {
     streak_weeks: 19,
     habits: [],
   };
-  assert.deepEqual(trainingTiles(stats, 5, TODAY), [
+  assert.deepEqual(trainingTiles(stats, TODAY), [
     { label: 'Workouts done', value: '70', sub: 'since 3 Aug' },
     { label: 'This month', value: '5', sub: 'workouts in December' },
-    { label: 'On plan', value: '88%', sub: 'of planned, last 4 weeks' },
     { label: 'Streak', value: '19 weeks', sub: 'at least one workout a week' },
-    { label: 'New bests', value: '5', sub: 'this month' },
   ]);
 
-  const fresh = trainingTiles({ ...stats, done_total: 0, first_date: null, this_month: 1, on_plan: { done: 0, planned: 0 }, streak_weeks: 1 }, 0, TODAY);
+  const fresh = trainingTiles({ ...stats, done_total: 0, first_date: null, this_month: 1, on_plan: { done: 0, planned: 0 }, streak_weeks: 1 }, TODAY);
   assert.equal(fresh[0].sub, 'none yet');
   assert.equal(fresh[1].sub, 'workout in December');
-  assert.deepEqual([fresh[2].value, fresh[2].sub], ['–', 'nothing planned in 4 weeks']);
-  assert.equal(fresh[3].value, '1 week');
+  assert.equal(fresh[2].value, '1 week');
 
   // An older server without stats: dashes, never a wrong zero
-  const old = trainingTiles(undefined, 2, TODAY);
-  assert.deepEqual(old.map((t) => t.value), ['–', '–', '–', '–', '2']);
+  const old = trainingTiles(undefined, TODAY);
+  assert.deepEqual(old.map((t) => t.value), ['–', '–', '–']);
 
   // A first workout last year shows the year
-  assert.equal(trainingTiles({ ...stats, first_date: '2025-08-03' }, 0, TODAY)[0].sub, 'since 3 Aug 2025');
+  assert.equal(trainingTiles({ ...stats, first_date: '2025-08-03' }, TODAY)[0].sub, 'since 3 Aug 2025');
 });
 
 test("the days a pop-up covers: the program's, when the exercise was done in it", () => {

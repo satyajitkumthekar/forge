@@ -211,7 +211,6 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
               label={chartLabel}
               today={today}
             />
-            <div className="text-xs text-ink-muted mt-1">Tap a point to see that workout.</div>
           </div>
         )}
 
@@ -282,16 +281,12 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
             </div>
           </div>
         </div>
-        <div className={`flex items-center gap-1.5 mt-2.5 text-xs text-ink-muted ${surface === 'page' ? 'mx-0.5' : ''}`}>
-          {table.rows.some((r) => r.newBest) ? (
-            <>
-              <span className="h-1.5 w-1.5 rounded-full bg-ink shrink-0" aria-hidden />
-              New best that day. The darker number is the top set.
-            </>
-          ) : (
-            'The darker number is the top set.'
-          )}
-        </div>
+        {table.rows.some((r) => r.newBest) && (
+          <div className={`flex items-center gap-1.5 mt-2.5 text-xs text-ink-muted ${surface === 'page' ? 'mx-0.5' : ''}`}>
+            <span className="h-1.5 w-1.5 rounded-full bg-ink shrink-0" aria-hidden />
+            new best
+          </div>
+        )}
       </div>
     </div>
   );

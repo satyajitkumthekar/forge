@@ -123,7 +123,7 @@ export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardi
 
       {program?.notes && (
         <>
-          <SectionTitle>About {program.name}</SectionTitle>
+          <SectionTitle>From your coach</SectionTitle>
           <Card className="p-4">
             <p className="text-sm text-ink-soft whitespace-pre-line break-words">{program.notes}</p>
           </Card>
@@ -316,12 +316,10 @@ function HabitsCard({ habits, date, onTick }: { habits: DueHabit[]; date: string
           </button>
         ))}
       </Card>
-      {error ? (
+      {error && (
         <p className="text-xs text-danger mx-0.5 mt-2.5" role="alert">
           {error}
         </p>
-      ) : (
-        <p className="text-xs text-ink-muted mx-0.5 mt-2.5">Tap to tick. Your coach sees it.</p>
       )}
     </>
   );

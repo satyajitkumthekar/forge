@@ -16,7 +16,7 @@ const TONES: Record<SessionState, string> = {
   removed: 'text-ink-muted',
 };
 
-const LABELS: Record<SessionState, string> = { ...STATE_LABELS, in_progress: 'In progress' };
+const LABELS: Record<SessionState, string> = STATE_LABELS;
 
 export default function StatePill({ state, label, className = '' }: { state: SessionState; label?: string; className?: string }) {
   return <span className={`text-[11px] leading-4 whitespace-nowrap ${TONES[state]} ${className}`}>{label ?? LABELS[state]}</span>;

@@ -372,7 +372,7 @@ export function sessionState(session: Pick<TrainingSession, 'status' | 'session_
 
 export const STATE_LABELS: Record<SessionState, string> = {
   done: 'Done',
-  in_progress: 'Started',
+  in_progress: 'In progress',
   today: 'Today',
   missed: 'Missed',
   planned: 'Planned',

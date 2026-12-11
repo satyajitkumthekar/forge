@@ -1,7 +1,7 @@
 /**
  * TrainWeek - Monday to Sunday in one card, a row per day: each workout with
  * its quiet sub line ("Added by you", done, missed in ochre), the cardio
- * habit and the day's habits as small tick boxes, and "Add a workout" on the
+ * habit and the day's habits as small tick boxes, and one Add for the
  * days a workout can be added (6 days ago to 2 months ahead).
  * A planned workout's ⋯ holds Move and Remove. One the coach planned stays
  * visible when removed, with Undo for a few seconds and then Restore; one
@@ -63,6 +63,8 @@ export default function TrainWeek({
 
   const currentWeek = weekStartOf(today);
   const days = weekDates(weekStart);
+  // One Add for the week: it opens on today, or on this week's first day that can still take one
+  const addDay = days.includes(today) ? today : days.find((day) => canAddWorkoutOn(day, today)) ?? null;
 
   const remove = async (session: TrainingSession) => {
     setConfirmRemove(null);
@@ -108,6 +110,16 @@ export default function TrainWeek({
         currentLabel="This week"
         allowFuture
       />
+      {addDay && (
+        <div className="flex justify-end mt-1 -mb-1">
+          <Button variant="text" size="sm" onClick={() => onAddWorkout(addDay)} className="px-1">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add
+          </Button>
+        </div>
+      )}
 
       {!range ? (
         <WeekSkeleton />
@@ -120,7 +132,6 @@ export default function TrainWeek({
             const showCardio = cardioTarget != null || cardioLogged != null;
             const habits = habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], day);
             const tickable = canTickOn(day, today);
-            const canAdd = canAddWorkoutOn(day, today);
             const isToday = day === today;
             const quiet = sessions.length === 0 && !showCardio && habits.length === 0;
             return (
@@ -217,15 +228,6 @@ export default function TrainWeek({
                     <p className="text-[11px] text-danger px-1 pb-1" role="alert">
                       {habitErrors[day]}
                     </p>
-                  )}
-
-                  {canAdd && (
-                    <Button variant="text" size="sm" onClick={() => onAddWorkout(day)} className="px-1 -my-0.5 text-ink-soft">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
-                        <path d="M12 5v14M5 12h14" />
-                      </svg>
-                      Add a workout
-                    </Button>
                   )}
                 </div>
               </div>

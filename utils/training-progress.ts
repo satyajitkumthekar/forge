@@ -170,19 +170,6 @@ export function workoutTops(exercise: Pick<ProgressExercise, 'kind' | 'sessions'
   return out;
 }
 
-/** How many times this month a workout beat the best set before it, over
- *  every exercise (the "New bests" number) */
-export function newBestsThisMonth(exercises: Pick<ProgressExercise, 'kind' | 'sessions'>[], today: string): number {
-  const from = monthStart(today);
-  let count = 0;
-  for (const exercise of exercises) {
-    for (const workout of workoutTops(exercise)) {
-      if (workout.newBest && workout.session.date >= from && workout.session.date <= today) count++;
-    }
-  }
-  return count;
-}
-
 /** The days a view covers: a program's dates, or every day (null) */
 export type DateWindow = { from: string; to: string } | null;
 
@@ -379,10 +366,9 @@ export interface StatTile {
  * Workouts done, This month, On plan, Streak and New bests. Without stats
  * (an older server) the server's four show a dash.
  */
-export function trainingTiles(stats: TrainingStats | null | undefined, newBests: number, today: string): StatTile[] {
+export function trainingTiles(stats: TrainingStats | null | undefined, today: string): StatTile[] {
   const month = MONTH_LONG[Number(today.slice(5, 7)) - 1];
   const none = '–';
-  const onPlan = stats?.on_plan;
   return [
     {
       label: 'Workouts done',
@@ -395,16 +381,10 @@ export function trainingTiles(stats: TrainingStats | null | undefined, newBests:
       sub: `${stats?.this_month === 1 ? 'workout' : 'workouts'} in ${month}`,
     },
     {
-      label: 'On plan',
-      value: onPlan && onPlan.planned > 0 ? `${Math.round((100 * onPlan.done) / onPlan.planned)}%` : none,
-      sub: onPlan && onPlan.planned > 0 ? 'of planned, last 4 weeks' : 'nothing planned in 4 weeks',
-    },
-    {
       label: 'Streak',
       value: stats ? plural(stats.streak_weeks, 'week') : none,
       sub: 'at least one workout a week',
     },
-    { label: 'New bests', value: String(newBests), sub: 'this month' },
   ];
 }
 

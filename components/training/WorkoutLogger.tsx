@@ -2,8 +2,7 @@
  * WorkoutLogger - the client's full-screen workout (mockup screens 3 and 4).
  *
  * Top: the name, the day and "Week 9 of 12" (or "your own workout"), and a ⋯
- * menu with Move, Rename (workouts they added), Save to my workouts and
- * Remove. Under it a thin progress line, "5 of 17 sets done", and the
+ * menu with Move and Remove. Under it a thin progress line, "5 of 17 sets done", and the
  * coach's note in two lines with More.
  *
  * The exercises are one list with one open at a time: the first unfinished
@@ -16,18 +15,17 @@
  *
  * Each tick saves that set on the spot; a failed save says so on the row and
  * nothing is held back to retry later. A future workout opens as a preview
- * ("Do it today" moves it); a past one that was never started offers the
- * same, or logging it on its own day. Finish workout is the one black button.
+ * ("Move to today" moves it); a past one that was never started offers the
+ * same, and ticking a set logs it on its own day. Finish workout is the one
+ * black button.
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import Input from '@/components/ui/Input';
 import OverflowMenu, { type OverflowMenuItem } from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
-import Sheet from '@/components/training/Sheet';
 import ExercisePickerSheet, { type PickOutcome } from '@/components/training/admin/ExercisePickerSheet';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
@@ -85,7 +83,6 @@ interface WorkoutLoggerProps {
 
 type Typed = { reps: string; kg: string; seconds: string };
 type Tab = 'sets' | 'how';
-type NameMode = 'rename' | 'save';
 
 const EMPTY: Typed = { reps: '', kg: '', seconds: '' };
 /** How long a finished exercise stays open before the next one opens */
@@ -162,7 +159,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [pastChoice, setPastChoice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'finish' | 'close' | 'remove' | null>(null);
-  const [nameSheet, setNameSheet] = useState<NameMode | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const changed = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -609,37 +605,12 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   };
 
   // ============================================
-  // NAMES: RENAME AND SAVE TO MY WORKOUTS
-  // ============================================
-
-  const submitName = async (name: string): Promise<string | null> => {
-    try {
-      if (nameSheet === 'rename') {
-        await db.training.renameSession(session.id, name);
-        changed.current = true;
-        setSession((s) => (s ? { ...s, name } : s));
-        setNameSheet(null);
-        toast.success('Renamed');
-      } else {
-        await db.training.saveMyWorkout(session.id, name);
-        setNameSheet(null);
-        toast.success(`Saved. ${name} is under Saved by you in Add a workout.`);
-      }
-      return null;
-    } catch (err) {
-      return trainingErrorMessage(err, "Couldn't save. Check your connection and try again.");
-    }
-  };
-
-  // ============================================
   // THE SCREEN
   // ============================================
 
   const menuItems: OverflowMenuItem[] = [];
   if (!summary) {
     if (onMove && canMoveOrRemove(session)) menuItems.push({ label: 'Move', onPress: () => onMove(session) });
-    if (mine && !isRemoved) menuItems.push({ label: 'Rename', onPress: () => setNameSheet('rename') });
-    if (session.blocks.length > 0) menuItems.push({ label: 'Save to my workouts', onPress: () => setNameSheet('save') });
     if (canMoveOrRemove(session)) menuItems.push({ label: 'Remove', destructive: true, onPress: () => setConfirm('remove') });
   }
 
@@ -654,25 +625,18 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   ) : isFuture ? (
     neverStarted ? (
       <Button fullWidth className="min-h-[48px]" onClick={moveToToday} disabled={busy}>
-        {busy ? 'Moving…' : 'Do it today'}
+        {busy ? 'Moving…' : 'Move to today'}
       </Button>
     ) : null
   ) : session.status === 'done' ? null : (
-    <div className="w-full">
-      <Button
-        fullWidth
-        className="min-h-[48px]"
-        onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
-        disabled={busy || loggedCount === 0}
-      >
-        {busy ? 'Finishing…' : 'Finish workout'}
-      </Button>
-      {loggedCount === 0 && (
-        <p className="text-[11px] text-ink-muted text-center mt-1.5">
-          {session.blocks.length === 0 ? 'Add an exercise to start.' : 'Tick a set to start. Each tick saves straight away.'}
-        </p>
-      )}
-    </div>
+    <Button
+      fullWidth
+      className="min-h-[48px]"
+      onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
+      disabled={busy || loggedCount === 0}
+    >
+      {busy ? 'Finishing…' : 'Finish workout'}
+    </Button>
   );
 
   const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
@@ -874,7 +838,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
       {isFuture && (
         <Notice>
-          Planned for {dayShort(session.session_date)}. Look through it now, or tap Do it today to move it to today.
+          Planned for {dayShort(session.session_date)}.
         </Notice>
       )}
       {isRemoved && (
@@ -882,13 +846,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       )}
       {showPastChoice && (
         <Notice>
-          This was planned for {dayShort(session.session_date)}.
-          <span className="flex flex-wrap gap-x-5 -mb-2">
+          Planned for {dayShort(session.session_date)}.
+          <span className="flex -mb-2">
             <Button variant="text" size="sm" onClick={moveToToday} disabled={busy}>
-              {busy ? 'Moving…' : 'Do it today'}
-            </Button>
-            <Button variant="text" size="sm" onClick={() => setPastChoice(true)} disabled={busy}>
-              Log it on {dayShort(session.session_date)}
+              {busy ? 'Moving…' : 'Move to today'}
             </Button>
           </span>
         </Notice>
@@ -956,13 +917,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           </div>
         </Card>
       )}
-      {mine && session.blocks.length > 0 && (
-        <div className="flex justify-center pt-2">
-          <Button variant="text" onClick={() => setNameSheet('save')}>
-            Save to my workouts
-          </Button>
-        </div>
-      )}
     </>
   );
 
@@ -970,20 +924,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     <Shell
       title={session.name}
       subtitle={subtitle}
-      titleAction={
-        mine && !isRemoved && !summary ? (
-          <button
-            type="button"
-            onClick={() => setNameSheet('rename')}
-            aria-label="Rename workout"
-            className="h-8 w-8 -my-1 shrink-0 flex items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-paper-inset transition-colors duration-150"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 20h4L19 9l-4-4L4 16v4z" />
-            </svg>
-          </button>
-        ) : null
-      }
       menu={menuItems.length > 0 ? <OverflowMenu items={menuItems} accessibilityLabel={`More for ${session.name}`} disabled={busy} /> : null}
       onBack={summary ? () => onClose(true) : requestClose}
       footer={footer}
@@ -999,13 +939,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         notes={lastTimes}
         loadError={library ? null : libraryError}
         onRetry={loadLib}
-      />
-
-      <NameSheet
-        mode={nameSheet}
-        initialName={session.name}
-        onClose={() => setNameSheet(null)}
-        onSubmit={submitName}
       />
 
       <ConfirmDialog
@@ -1107,84 +1040,9 @@ function CoachNote({ text }: { text: string }) {
   );
 }
 
-/** A name for the workout: renaming one they added, or saving it to their workouts */
-function NameSheet({
-  mode,
-  initialName,
-  onClose,
-  onSubmit,
-}: {
-  mode: NameMode | null;
-  initialName: string;
-  onClose: () => void;
-  /** Resolves with the problem in words, or null when it saved */
-  onSubmit: (name: string) => Promise<string | null>;
-}) {
-  const [value, setValue] = useState(initialName);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (mode) {
-      setValue(initialName);
-      setError(null);
-      setBusy(false);
-    }
-  }, [mode, initialName]);
-
-  const submit = async () => {
-    const name = value.trim().replace(/\s+/g, ' ');
-    if (!name || name.length > 80) {
-      setError('Give the workout a name of up to 80 characters.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    const problem = await onSubmit(name);
-    if (problem) {
-      setError(problem);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Sheet
-      open={!!mode}
-      title={mode === 'rename' ? 'Rename workout' : 'Save to my workouts'}
-      subtitle={mode === 'save' ? 'Saves the exercises and sets, not the numbers you lifted.' : undefined}
-      onClose={onClose}
-      busy={busy}
-      footer={
-        <Button fullWidth className="min-h-[48px]" onClick={submit} disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
-        </Button>
-      }
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <Input
-          id="workout-name"
-          label="Name"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          maxLength={80}
-          autoFocus
-          enterKeyHint="done"
-          error={error ?? undefined}
-        />
-      </form>
-    </Sheet>
-  );
-}
-
 function Shell({
   title,
   subtitle,
-  titleAction,
   menu,
   onBack,
   footer,
@@ -1193,7 +1051,6 @@ function Shell({
 }: {
   title: string;
   subtitle?: string;
-  titleAction?: React.ReactNode;
   menu?: React.ReactNode;
   onBack: () => void;
   footer?: React.ReactNode;
@@ -1218,7 +1075,6 @@ function Shell({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1 min-w-0">
                 <h1 className="text-[17px] md:text-xl font-semibold tracking-[-0.01em] leading-snug text-ink truncate">{title}</h1>
-                {titleAction}
               </div>
               {subtitle && <div className="text-xs text-ink-muted truncate">{subtitle}</div>}
             </div>
