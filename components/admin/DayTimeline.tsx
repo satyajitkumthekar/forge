@@ -4,7 +4,6 @@
  * adherence colours, then each meal ("Meal 1 · 8:05 AM", in the same meal
  * segments the client sees) with each food and its calories and protein.
  * (The meal's own total isn't repeated: the narrow column reads cleaner.)
- * The day's training goes underneath (footer), after a thin line.
  * Display-only: totals and colours are pure derivations.
  *
  * Table shows each food's name, Log what the client typed (and the time).
@@ -35,11 +34,9 @@ interface DayTimelineProps {
   photos?: Record<string, MealPhoto>;
   /** The client's number switches; only carbs and fat matter here */
   clientVisibility?: MacroVisibility;
-  /** Shown under the food (the day's training) */
-  footer?: React.ReactNode;
   /** The day's weigh-in in kg; null or left out: none that day */
   weightKg?: number | null;
-  /** Today: a darker line on top and "· today" */
+  /** Today: marked "· today" */
   isToday?: boolean;
   /** After today: only the plan shows */
   isFuture?: boolean;
@@ -58,7 +55,6 @@ export default function DayTimeline({
   timezone,
   photos,
   clientVisibility,
-  footer,
   weightKg,
   isToday = false,
   isFuture = false,
@@ -85,7 +81,7 @@ export default function DayTimeline({
   const dayLabel = `${dayName} ${format(date, 'd')}`;
 
   return (
-    <div className={`min-w-0 pt-2.5 ${isToday ? 'border-t-2 border-ink' : 'border-t border-line'}`}>
+    <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-1.5">
         <span className="text-[13px] font-semibold text-ink whitespace-nowrap">
           {dayLabel}
@@ -152,9 +148,6 @@ export default function DayTimeline({
       ) : (
         !isFuture && <div className="text-xs text-ink-muted mt-2">No food logged</div>
       )}
-
-      {footer && (hasFood || !isFuture ? <div className="h-px bg-line mt-2.5 mb-2" aria-hidden /> : <div className="h-[9px]" aria-hidden />)}
-      {footer}
 
       <MealPhotoViewer
         photo={viewing?.photo ?? null}

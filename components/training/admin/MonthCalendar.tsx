@@ -211,9 +211,6 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
             <Legend dot={DOT.done}>Done</Legend>
             <Legend dot={DOT.planned}>Planned</Legend>
             <Legend dot={DOT.missed}>Missed</Legend>
-            <span>
-              <span className="line-through">Struck through</span>: removed by {firstName}
-            </span>
           </div>
         </div>
 
@@ -342,7 +339,8 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                 ...(s.sets.length === 0 && s.status !== 'done' ? [{ label: 'Delete', onPress: () => setDeleting(s), destructive: true }] : []),
               ];
               return (
-                <div key={s.id} className="flex items-center">
+                <div key={s.id}>
+                <div className="flex items-center">
                   <button
                     type="button"
                     onClick={() => setViewing(s)}
@@ -359,6 +357,13 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                   ) : (
                     <span className="w-4 mr-4" aria-hidden="true" />
                   )}
+                </div>
+                {/* A workout with sets logged shows them right here */}
+                {s.sets.length > 0 && s.status !== 'removed' && (
+                  <div className="px-5 pb-3 -mt-1">
+                    <SessionSetsList session={s} compact clientName={firstName} onOpenExercise={(id, name) => setExercise({ id, name })} />
+                  </div>
+                )}
                 </div>
               );
             })}

@@ -2,9 +2,10 @@
  * CoachTable - the weekly grid: one row per client with their targets, the
  * week's averages, how far they ran from maintenance, their weight and each
  * day's food pills with its training words (trained, missed, planned,
- * cardio). Opening a row shows, on top, Cookbook and Training page, the
- * weight with a small trend line and Table | Log; then seven day columns,
- * each with the day's food, a thin line, its training and its habits.
+ * cardio). Opening a row shows, on top, Cookbook and Training, the
+ * weight with a small trend line and Table | Log; then two bands of seven
+ * day columns: Food, and under it Training (workouts with their sets,
+ * cardio and habits), lined up day by day.
  * Exercise names open that exercise's progress in a pop-up.
  * Expansion, view mode and the loaded data live in the parent and arrive as
  * props; actions go back through the on* callbacks.
@@ -113,6 +114,16 @@ function DumbbellIcon() {
   );
 }
 
+/** "Food" and "Training": a small label with a hairline running to the edge */
+function BandLabel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={`flex items-center gap-2.5 min-w-[1036px] mt-3 ${className}`}>
+      <span className="text-[13px] font-semibold text-ink">{children}</span>
+      <span className="flex-1 h-px bg-line" aria-hidden />
+    </div>
+  );
+}
+
 function OpenRowSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading the week">
@@ -209,7 +220,20 @@ export default function CoachTable({
             const training = rowTraining(user.user_id);
             const range = training?.range ?? null;
             const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
-            const anyLogged = !!range?.sessions.some((s) => s.sets.length > 0 && s.status !== 'removed');
+            // Each day's training, for the band under the food (only worked out for an open row)
+            const blocks = isExpanded
+              ? days.map((d) =>
+                  range
+                    ? {
+                        sessions: range.sessions.filter((s) => s.session_date === d.key),
+                        cardioLogged: range.cardio.find((c) => c.log_date === d.key)?.minutes ?? null,
+                        cardioTarget: cardioTargetOn(range.programs, d.key),
+                        habits: habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], d.key),
+                        inProgram: programOn(range.programs, d.key) !== null,
+                      }
+                    : null,
+                )
+              : [];
 
             return (
               <React.Fragment key={user.user_id}>
@@ -324,7 +348,7 @@ export default function CoachTable({
                               {onOpenTraining && (
                                 <Button variant="text" size="sm" onClick={() => onOpenTraining(user.user_id, user.email)}>
                                   <DumbbellIcon />
-                                  Training page
+                                  Training
                                 </Button>
                               )}
                               <WeightStrip
@@ -358,19 +382,10 @@ export default function CoachTable({
                             />
                           </div>
 
+                          <BandLabel>Food</BandLabel>
                           <div className="grid grid-cols-7 gap-3.5 min-w-[1036px] mt-1.5">
                             {days.map((d) => {
                               const entries = expandedRowsData.get(user.user_id)?.[d.key] || [];
-                              const sessions = range ? range.sessions.filter((s) => s.session_date === d.key) : [];
-                              const block = range
-                                ? {
-                                    sessions,
-                                    cardioLogged: range.cardio.find((c) => c.log_date === d.key)?.minutes ?? null,
-                                    cardioTarget: cardioTargetOn(range.programs, d.key),
-                                    habits: habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], d.key),
-                                    inProgram: programOn(range.programs, d.key) !== null,
-                                  }
-                                : null;
                               return (
                                 <DayTimeline
                                   key={d.key}
@@ -387,27 +402,39 @@ export default function CoachTable({
                                   weightKg={weight ? (weighInOn(weight.points, d.key)?.kg ?? null) : null}
                                   isToday={d.key === today}
                                   isFuture={d.key > today}
-                                  footer={
-                                    block && hasTrainingDay(block) ? (
-                                      <TrainingDayBlock
-                                        date={d.key}
-                                        today={today}
-                                        {...block}
-                                        clientName={firstName(user.full_name)}
-                                        onOpenExercise={(exerciseId, exerciseName) =>
-                                          setExercise({ userId: user.user_id, exerciseId, name: exerciseName })
-                                        }
-                                      />
-                                    ) : null
-                                  }
                                 />
                               );
                             })}
                           </div>
-                          {anyLogged && (
-                            <p className="text-xs text-ink-muted mt-3.5">
-                              Click an exercise to see its progress. ↑ marks a top set that beat last time.
-                            </p>
+
+                          {/* Training: its own band under the food, lined up day by day */}
+                          {blocks.some((block) => block && hasTrainingDay(block)) && (
+                            <>
+                              <BandLabel className="mt-5">Training</BandLabel>
+                              <div className="grid grid-cols-7 gap-3.5 min-w-[1036px] mt-2.5">
+                                {days.map((d, i) => {
+                                  const block = blocks[i];
+                                  return (
+                                    <div key={d.key} className="min-w-0">
+                                      <div className="text-[11px] text-ink-muted mb-1.5">
+                                        {d.name} {d.date.getDate()}
+                                      </div>
+                                      {block && hasTrainingDay(block) && (
+                                        <TrainingDayBlock
+                                          date={d.key}
+                                          today={today}
+                                          {...block}
+                                          clientName={firstName(user.full_name)}
+                                          onOpenExercise={(exerciseId, exerciseName) =>
+                                            setExercise({ userId: user.user_id, exerciseId, name: exerciseName })
+                                          }
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </>
                           )}
                         </div>
                       )}

@@ -1,16 +1,16 @@
 /**
- * ProgramBuilder - a program's editor, full screen. Phases run back to back;
- * each has a name, weeks and its training days, with a workout for each day.
- * Then cardio and habits (the client ticks these in the app).
+ * ProgramBuilder - a program's editor, full screen: its name, notes and
+ * length, one week (a workout or Rest for each day), then cardio and habits.
+ * A program that already has more than one phase still opens and saves, each
+ * phase with its own weeks; new phases can't be added.
  *
  *   library  a program in your library, using your saved workouts
  *   client   one client's own program, or a new one built from scratch for
  *            them. It has its own workouts (their copies) in a card of their
  *            own. Once it has started, finished phases are locked and the
  *            current one can't be cut shorter than the weeks it has run;
- *            before it starts, its first day can move. Saving first asks the
- *            server what would change and says it in plain words; nothing is
- *            saved until the coach agrees. After a save the editor closes,
+ *            before it starts, its first day can move. Save saves, then
+ *            says in one line what changed. After a save the editor closes,
  *            so the next edit starts from the saved program.
  */
 
@@ -43,7 +43,6 @@ import { editableHabits, HABIT_LIMITS, habitsProblem, newUuid, type HabitDraft }
 import {
   addDays,
   dayShort,
-  isLiveProgram,
   LIMITS,
   parseWhole,
   plural,
@@ -53,11 +52,8 @@ import {
   WEEKDAY_LONG,
 } from '@/utils/training';
 import {
-  changeSentence,
   copyAsDraft,
   draftOf,
-  habitChangeSentence,
-  newProgramSentence,
   phaseDaysLine,
   phasePlan,
   workoutPhasesNote,
@@ -183,8 +179,6 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
   const [libWorkouts, setLibWorkouts] = useState<Workout[] | null>(library?.workouts ?? null);
   const [libError, setLibError] = useState<string | null>(null);
   const [libAttempt, setLibAttempt] = useState(0);
-  // A new client program: what it follows, for the sentence before creating it
-  const [clientPrograms, setClientPrograms] = useState<ClientProgram[] | null>(null);
 
   const [builder, setBuilder] = useState<BuilderState | null>(null);
   const [copyFrom, setCopyFrom] = useState<'library' | 'client' | null>(null);
@@ -192,7 +186,6 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirm, setConfirm] = useState<'archive' | 'discard' | null>(null);
-  const [confirmSave, setConfirmSave] = useState<{ input: ClientProgramInput; sentence: string } | null>(null);
 
   const clientProgramId = client?.programId ?? null;
   const clientUserId = client?.userId ?? null;
@@ -226,20 +219,6 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
   }, [clientProgramId, attempt, today]);
 
   useEffect(() => {
-    if (!client || clientProgramId || !clientUserId) return;
-    let live = true;
-    db.training
-      .listClientPrograms(clientUserId)
-      .then((list) => live && setClientPrograms(list))
-      // Only the sentence before creating uses it; the server's preview still says what is replaced
-      .catch(() => live && setClientPrograms([]));
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientProgramId, clientUserId]);
-
-  useEffect(() => {
     if (library?.workouts) setLibWorkouts(library.workouts);
   }, [library?.workouts]);
 
@@ -265,45 +244,25 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
 
   const patchPhase = (id: string, patch: Partial<PhaseDraft>) => edit(() => setPhases((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p))));
 
-  const toggleDay = (phase: PhaseDraft, day: number) => {
-    const on = [...phase.on];
-    on[day] = !on[day];
-    // The day keeps its workout when it's switched off, so switching it back on restores it
-    patchPhase(phase.id, { on });
-  };
-
   const setDayWorkout = (phase: PhaseDraft, day: number, value: string) => {
     if (value === NEW_WORKOUT) {
       setBuilder(client ? { kind: 'client-new', phase: phase.id, day } : { kind: 'library-new', phase: phase.id, day });
       return;
     }
+    // A day is a training day exactly when it has a workout; "" is Rest
     const workout = [...phase.workout];
     workout[day] = value || null;
-    patchPhase(phase.id, { workout });
+    patchPhase(phase.id, { workout, on: workout.map(Boolean) });
   };
 
   const putOnDay = (phaseId: string | null, day: number | null, workoutId: string) => {
     if (!phaseId || day == null) return;
     setPhases((prev) =>
-      prev.map((p) => (p.id === phaseId ? { ...p, workout: p.workout.map((w, d) => (d === day ? workoutId : w)) } : p))
+      prev.map((p) =>
+        p.id === phaseId ? { ...p, workout: p.workout.map((w, d) => (d === day ? workoutId : w)), on: p.on.map((on, d) => (d === day ? true : on)) } : p
+      )
     );
   };
-
-  const addPhase = () =>
-    edit(() =>
-      setPhases((prev) => {
-        const last = prev[prev.length - 1];
-        return [
-          ...prev,
-          {
-            ...emptyPhase(),
-            weeks: last && last.state !== 'finished' ? last.weeks : '4',
-            on: last ? [...last.on] : Array(7).fill(false),
-            workout: last ? [...last.workout] : Array(7).fill(null),
-          },
-        ];
-      })
-    );
 
   // ----- What the selects offer -----
   const options = useMemo(
@@ -386,14 +345,6 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
     return { ok: true, name: cleanName, notes: notes.trim() || null, content };
   };
 
-  /** The client's program that ends before this one starts (for "It starts after … ends") */
-  const follows = useMemo(() => {
-    const before = (clientPrograms ?? [])
-      .filter((p) => isLiveProgram(p) && p.end_date < start && p.end_date >= today)
-      .sort((a, b) => (a.end_date < b.end_date ? 1 : -1))[0];
-    return before?.name ?? null;
-  }, [clientPrograms, start, today]);
-
   const save = async () => {
     const result = collect();
     if (!result.ok) {
@@ -406,32 +357,9 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
     setBusy(true);
     try {
       if (loaded) {
-        const preview = await db.training.updateClientProgramPreview(loaded.program.id, input, loaded.program.updated_at ?? '', today);
-        const words = [
-          changeSentence(preview, { firstName, endDate: loaded.program.end_date }),
-          start !== loaded.program.start_date ? `It now starts ${dayShort(start)}.` : null,
-          habitChangeSentence(editableHabits(loaded.program.content.habits), result.content.habits ?? [], start, today),
-        ];
-        setConfirmSave({ input, sentence: words.filter(Boolean).join(' ') });
-      } else {
-        const preview = await db.training.createClientProgramPreview(client.userId, input, today);
-        setConfirmSave({ input, sentence: newProgramSentence(preview, { start, firstName, follows }) });
-      }
-    } catch (err) {
-      setError(trainingErrorMessage(err, "Couldn't check what saving changes. Try again."));
-    }
-    setBusy(false);
-  };
-
-  const commit = async () => {
-    if (!confirmSave || !client) return;
-    const { input } = confirmSave;
-    setConfirmSave(null);
-    setBusy(true);
-    try {
-      if (loaded) {
         const result = await db.training.updateClientProgram(loaded.program.id, input, loaded.program.updated_at ?? '', today);
-        toast.success(`${firstName}'s program saved`);
+        const changed = result.refreshed + result.added + result.removed;
+        toast.success(changed > 0 ? `Saved. ${plural(changed, 'upcoming workout')} updated.` : 'Saved.');
         client.onSaved(result.client_program_id);
       } else {
         const result = await db.training.createClientProgram(client.userId, input, today);
@@ -625,26 +553,18 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                           clientMode={!!client}
                           onRename={(v) => patchPhase(phase.id, { name: v })}
                           onWeeks={(v) => patchPhase(phase.id, { weeks: v })}
-                          onToggle={(d) => toggleDay(phase, d)}
                           onWorkout={(d, v) => setDayWorkout(phase, d, v)}
                           onRemove={() => edit(() => setPhases((prev) => prev.filter((p) => p.id !== phase.id)))}
                         />
                       )
                     )}
                   </div>
-                  {phases.length < LIMITS.phasesMax && (
-                    <AddRow onPress={addPhase} className="w-full border-t border-line-divider rounded-b-card">
-                      Add a phase
-                      <span className="text-xs font-normal text-ink-muted">copies the days of the last one</span>
-                    </AddRow>
-                  )}
                 </Card>
 
                 {/* Cardio and habits */}
                 <Card className="animate-fade-in">
                   <div className="px-5 pt-4 pb-1">
                     <h2 className="text-[13px] font-semibold text-ink">Cardio and habits</h2>
-                    <p className="text-xs text-ink-muted">{client ? `${firstName} ticks these in the app.` : 'Clients tick these in the app.'}</p>
                   </div>
                   {(cardio.on || habits.length > 0) && (
                     <div className="divide-y divide-line-divider">
@@ -726,10 +646,9 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                   <Card className="animate-fade-in">
                     <div className="px-5 pt-4 pb-1">
                       <h2 className="text-[13px] font-semibold text-ink">Workouts in this program</h2>
-                      <p className="text-xs text-ink-muted">{firstName}'s own copies. Changing one never touches your library.</p>
                     </div>
                     {drafts.length === 0 ? (
-                      <p className="px-5 pt-1 pb-3 text-[13px] text-ink-muted">No workouts yet. Add one here, or pick New workout on a training day.</p>
+                      <p className="px-5 pt-1 pb-3 text-[13px] text-ink-muted">No workouts yet.</p>
                     ) : (
                       <div className="divide-y divide-line-divider">
                         {drafts.map((d) => {
@@ -766,20 +685,10 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                   </Card>
                 )}
 
-                {client ? (
-                  <p className="px-1 text-[13px] text-ink-muted leading-relaxed">
-                    {loaded
-                      ? `Saving rebuilds ${firstName}'s workouts from today on, and shows you how many before anything changes. Workouts ${firstName} has done or started stay as they are, and so do workouts ${firstName} added.`
-                      : `Creating shows you the dates and how many workouts ${firstName} gets before anything is saved.`}
-                  </p>
-                ) : (
-                  libProgram &&
-                  library?.canEdit &&
-                  library.onArchived && (
-                    <button type="button" onClick={() => setConfirm('archive')} disabled={busy} className="min-h-[44px] text-[13px] font-medium text-danger hover:opacity-80">
-                      Retire this program
-                    </button>
-                  )
+                {libProgram && library?.canEdit && library.onArchived && (
+                  <button type="button" onClick={() => setConfirm('archive')} disabled={busy} className="min-h-[44px] text-[13px] font-medium text-danger hover:opacity-80">
+                    Retire this program
+                  </button>
                 )}
               </>
             )}
@@ -866,15 +775,6 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
         )}
 
         <ConfirmDialog
-          open={!!confirmSave}
-          title={loaded ? `Save changes to ${firstName}'s program?` : `Create ${confirmSave?.input.name ?? 'this program'} for ${firstName}?`}
-          message={confirmSave?.sentence}
-          confirmLabel={loaded ? 'Save' : 'Create program'}
-          cancelLabel="Keep editing"
-          onConfirm={commit}
-          onCancel={() => setConfirmSave(null)}
-        />
-        <ConfirmDialog
           open={confirm === 'archive'}
           title={`Retire ${libProgram?.name ?? 'this program'}?`}
           message="It leaves the library and can't be given to clients again. Clients already on it keep going."
@@ -912,12 +812,11 @@ interface PhaseEditorProps {
   clientMode: boolean;
   onRename: (v: string) => void;
   onWeeks: (v: string) => void;
-  onToggle: (day: number) => void;
   onWorkout: (day: number, value: string) => void;
   onRemove: () => void;
 }
 
-function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, clientMode, onRename, onWeeks, onToggle, onWorkout, onRemove }: PhaseEditorProps) {
+function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, clientMode, onRename, onWeeks, onWorkout, onRemove }: PhaseEditorProps) {
   const known = new Set(options.map((o) => o.id.toLowerCase()));
   const weeksWords =
     phase.state === 'now'
@@ -954,18 +853,12 @@ function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, 
         </div>
       </div>
 
-      <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap">
-        <span className="w-[92px] text-xs text-ink-muted">Training days</span>
-        <DayToggles on={phase.on} onToggle={onToggle} label={`Training days${multi ? ` in phase ${index + 1}` : ''}`} />
-      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+        {phase.on.map((on, d) => {
+            const value = on ? phase.workout[d] ?? '' : '';
 
-      {phase.on.some(Boolean) && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-          {phase.on.map((on, d) => {
-            if (!on) return null;
-            const value = phase.workout[d] ?? '';
             return (
-              <div key={d} className="min-w-0 animate-fade-in">
+              <div key={d} className="min-w-0">
                 <label htmlFor={`phase-${phase.id}-day-${d}`} className="block text-[11px] text-ink-muted mb-1">
                   {WEEKDAY_LONG[d]}
                 </label>
@@ -976,7 +869,7 @@ function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, 
                   disabled={optionsLoading}
                   aria-label={`Workout on ${WEEKDAY_LONG[d]}`}
                 >
-                  <option value="">{optionsLoading ? 'Loading…' : 'Choose…'}</option>
+                  <option value="">{optionsLoading ? 'Loading…' : 'Rest'}</option>
                   {value && !known.has(value.toLowerCase()) && !optionsLoading && (
                     <option value={value}>{clientMode ? 'Not in this program' : 'Retired workout'}</option>
                   )}
@@ -990,8 +883,7 @@ function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, 
               </div>
             );
           })}
-        </div>
-      )}
+      </div>
     </div>
   );
 }
