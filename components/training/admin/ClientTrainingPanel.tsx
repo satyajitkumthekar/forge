@@ -765,7 +765,9 @@ function ScheduleSection({ program, workouts, today }: { program: ClientProgram;
           const quiet = info.state === 'finished' || info.state === 'skipped';
           return (
             <div key={i}>
-              <div className={`text-xs ${quiet ? 'text-ink-muted' : 'text-ink'} ${info.state === 'now' ? 'font-medium' : ''}`}>{phaseTitle(info)}</div>
+              {program.content.phases.length > 1 && (
+                <div className={`text-xs ${quiet ? 'text-ink-muted' : 'text-ink'} ${info.state === 'now' ? 'font-medium' : ''}`}>{phaseTitle(info)}</div>
+              )}
               <div className="hidden sm:grid grid-cols-7 gap-2 mt-1.5">
                 {WEEKDAY_SHORT.map((label, d) => {
                   const id = phase.days[d];

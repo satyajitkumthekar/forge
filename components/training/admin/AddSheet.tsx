@@ -311,8 +311,12 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
 
   const noun = kind === 'workout' ? 'workout' : kind === 'habit' ? 'habit' : 'program';
   const presetName = preset ? (preset.kind === 'workout' ? preset.workout.name : preset.kind === 'habit' ? preset.habit.name : preset.program.name) : '';
+  // A list with nothing in it is left out, label and all
+  const nothing = (list: Row[] | null, loadError: string | null) => !loadError && list !== null && list.length === 0;
+  const libraryError = kind === 'workout' ? libWorkouts.error : kind === 'habit' ? libHabits.error : libPrograms.error;
+  const ownError = kind === 'workout' ? ownWorkouts.error : kind === 'habit' ? ownHabits.error ?? ownPrograms.error : ownPrograms.error;
   const group = (from: Exclude<From, 'new'>, list: Row[] | null, loadError: string | null, retry: () => void, empty: string) => (
-    <RowGroup
+    from !== 'other' && nothing(list, loadError) ? null : <RowGroup
       rows={list}
       error={loadError}
       onRetry={retry}
@@ -410,24 +414,22 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
                 </button>
               )}
 
-              <GroupLabel>Your library</GroupLabel>
+              {!nothing(rows.library, libraryError) && <GroupLabel>Your library</GroupLabel>}
               {kind === 'workout' && group('library', rows.library, libWorkouts.error, libWorkouts.retry, 'Your library has no workouts yet.')}
               {kind === 'habit' && group('library', rows.library, libHabits.error, libHabits.retry, 'Your library has no habits yet.')}
               {kind === 'program' && group('library', rows.library, libPrograms.error, libPrograms.retry, 'Your library has no programs yet.')}
 
-              <GroupLabel>{firstName}'s</GroupLabel>
+              {!nothing(rows.own, ownError) && <GroupLabel>{firstName}'s</GroupLabel>}
               {kind === 'workout' && group('own', rows.own, ownWorkouts.error, ownWorkouts.retry, `${firstName} has no workouts yet.`)}
               {kind === 'habit' && group('own', rows.own, ownHabits.error ?? ownPrograms.error, () => (ownHabits.retry(), ownPrograms.retry()), `${firstName} has no habits yet.`)}
               {kind === 'program' && group('own', rows.own, ownPrograms.error, ownPrograms.retry, `${firstName} has had no programs yet.`)}
 
-              <GroupLabel>Another client's</GroupLabel>
+              {!(otherList.clients && otherList.clients.length === 0 && !otherList.error) && <GroupLabel>Another client's</GroupLabel>}
               {otherList.error ? (
                 <LoadError message={otherList.error} onRetry={otherList.retry} />
               ) : !otherList.clients ? (
                 <Skeleton className="h-10 w-full rounded-[10px]" />
-              ) : otherList.clients.length === 0 ? (
-                <p className="text-[13px] text-ink-muted">None of your other clients has a program yet.</p>
-              ) : (
+              ) : otherList.clients.length === 0 ? null : (
                 <SelectBox
                   id="add-other-client"
                   aria-label="Another client"
