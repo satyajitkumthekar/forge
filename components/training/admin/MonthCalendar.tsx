@@ -414,7 +414,7 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                             onClick={() => stopHabit(h.client_habit_id as string, h.name)}
                             className="-my-2 min-h-[36px] text-xs font-medium text-ink-soft hover:text-ink"
                           >
-                            {h.origin === 'client' ? 'Remove' : 'Stop'}
+                            {h.origin === 'client' || (current?.handHabits ?? []).some((ch) => ch.id === h.client_habit_id && ch.end_date === ch.start_date) ? 'Remove' : 'Stop'}
                           </button>
                         )}
                       </li>

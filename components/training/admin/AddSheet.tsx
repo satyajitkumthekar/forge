@@ -144,6 +144,7 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
     setOtherId('');
     setStart(givenStart && givenStart >= today ? givenStart : today);
     setRepeatOn(false);
+    setDays(Array(7).fill(false));
     setWeeks('8');
     setBusy(false);
     setError(null);
