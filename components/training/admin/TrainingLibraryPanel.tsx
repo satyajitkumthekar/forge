@@ -20,6 +20,7 @@ import { toast } from '@/lib/toast';
 import { appToday, formatYMD } from '@/utils/date';
 import type { BodyPart, Exercise, Program, Workout } from '@/types/training';
 import { BODY_PARTS, cardioSummary, dayShort, KIND_LABELS, plural, programSummary, trainingErrorMessage } from '@/utils/training';
+import { daysPhrase } from '@/utils/client-program';
 import Portal from '../Portal';
 
 type Tab = 'programs' | 'workouts' | 'exercises';
@@ -108,7 +109,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
           <div className={inline ? '' : 'max-w-3xl mx-auto'}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold tracking-tight text-ink">Training library</h2>
+                <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">Training library</h2>
                 <p className="text-[11px] text-ink-muted truncate tabular-nums">{counts ?? 'Loading…'}</p>
               </div>
               {!inline && onClose && (
@@ -158,20 +159,25 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
               />
             ) : (
               programs.map((program) => (
-                <div key={program.id} className="bg-paper-raised rounded-card border border-line shadow-card animate-entry-in">
+                <div key={program.id} className="bg-paper-raised rounded-card border border-line animate-entry-in">
                   <button
                     onClick={() => setProgramEdit({ program })}
                     className="w-full text-left px-4 pt-4 pb-3 hover:bg-paper-inset/60 rounded-t-card transition duration-150"
                   >
-                    <div className="text-sm font-semibold tracking-tight text-ink break-words">{program.name}</div>
+                    <div className="text-[15px] font-medium text-ink break-words">{program.name}</div>
                     <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{programSummary(program.content)}</div>
                     {cardioSummary(program.content) && <div className="text-xs text-ink-muted tabular-nums">{cardioSummary(program.content)}</div>}
+                    {(program.content.habits ?? []).length > 0 && (
+                      <div className="text-xs text-ink-muted">
+                        Habits: {(program.content.habits ?? []).map((h) => `${h.name} ${daysPhrase(h.days)}`).join(' · ')}
+                      </div>
+                    )}
                     {program.notes && <p className="text-xs text-ink-soft mt-1.5 line-clamp-2">{program.notes}</p>}
                     {!mine(program.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
                   </button>
-                  <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
-                    <span className="text-[11px] text-ink-faint">Updated {dayShort(formatYMD(new Date(program.updated_at)))}</span>
-                    <Button size="sm" variant="secondary" onClick={() => setAssignFor(program)} disabled={clients.length === 0}>
+                  <div className="flex items-center justify-between gap-2 border-t border-line-divider px-4">
+                    <span className="text-[11px] text-ink-muted">Updated {dayShort(formatYMD(new Date(program.updated_at)))}</span>
+                    <Button size="sm" variant="text" onClick={() => setAssignFor(program)} disabled={clients.length === 0}>
                       Assign to a client
                     </Button>
                   </div>
@@ -193,11 +199,11 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                 <button
                   key={workout.id}
                   onClick={() => setWorkoutEdit({ workout })}
-                  className="w-full text-left bg-paper-raised rounded-card border border-line p-4 shadow-card hover:bg-paper-inset active:bg-paper-deep transition duration-150 animate-entry-in"
+                  className="w-full text-left bg-paper-raised rounded-card border border-line p-4 hover:bg-paper-inset/60 active:bg-paper-inset transition duration-150 animate-entry-in"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold tracking-tight text-ink break-words">{workout.name}</div>
+                      <div className="text-[15px] font-medium text-ink break-words">{workout.name}</div>
                       <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{workoutLine(workout.blocks)}</div>
                       <div className="text-xs text-ink-soft mt-1 line-clamp-1">{workout.blocks.map((b) => b.name).join(' · ')}</div>
                       {!mine(workout.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
@@ -229,8 +235,8 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                     <button
                       key={p}
                       onClick={() => setPart(p)}
-                      className={`shrink-0 min-h-[32px] px-3 rounded-full text-xs font-medium border transition duration-150 ${
-                        part === p ? 'bg-ink text-white border-ink' : 'bg-paper-inset text-ink border-line hover:bg-paper-deep'
+                      className={`shrink-0 min-h-[32px] px-3 rounded-full text-xs font-medium border transition-colors duration-150 ${
+                        part === p ? 'border-ink text-ink shadow-[inset_0_0_0_0.5px_#141414]' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
                       }`}
                     >
                       {p}
@@ -343,13 +349,9 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
           clients={clients}
           program={assignFor}
           onClose={() => setAssignFor(null)}
-          onAssigned={(result, client, program) => {
+          onDone={({ client, name }) => {
             setAssignFor(null);
-            toast.success(
-              result.sessions > 0 && result.first_date
-                ? `${program.name} assigned to ${client.name}: ${plural(result.sessions, 'workout')} from ${dayShort(result.first_date)}`
-                : `${program.name} assigned to ${client.name}`
-            );
+            toast.success(`${name} is on ${client.name}'s calendar`);
             onAssigned?.();
           }}
         />
@@ -382,7 +384,7 @@ function Empty({ title, body, action, onAction }: { title: string; body: string;
     <div className="text-center py-16 animate-fade-in">
       <p className="text-sm font-medium text-ink">{title}</p>
       <p className="text-xs text-ink-muted mt-1 max-w-xs mx-auto">{body}</p>
-      <Button size="sm" className="mt-5" onClick={onAction}>
+      <Button variant="text" className="mt-3" onClick={onAction}>
         {action}
       </Button>
     </div>

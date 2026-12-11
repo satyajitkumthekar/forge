@@ -1,28 +1,35 @@
 /**
- * WorkoutBuilder - build a library workout, or change one client's planned
- * workout. Name, instructions shown before starting, then exercises: each
- * with its sets ("3 sets × 8-12 reps @ 60 kg", or one line per set for a
- * pyramid), an optional tempo (up, pause at the top, down, pause at the
- * bottom) and a note. Same full-screen feel as the meal builder.
+ * WorkoutBuilder - build or change a workout, full screen: its name, the
+ * instructions shown before starting, then its exercises, each with its
+ * sets ("3 sets × 8-12 reps @ 60 kg", or one line per set for a pyramid),
+ * an optional tempo (up, pause at the top, down, pause at the bottom) and a
+ * note.
  *
- * Saving a client's workout asks: just this one, or every upcoming copy of
- * it in their program. Clients keep their own copies, so editing a library
- * workout never changes a program someone is already on.
+ * What it changes depends on the target:
+ *   template  a library workout (or your own copy of another coach's)
+ *   session   one day of a client's calendar ("Edit this day"): only that
+ *             day changes; exercises the client added stay theirs
+ *   client    one of a client's program workouts. The caller decides what
+ *             saving does: the client page saves it to the program after a
+ *             sentence saying what changes on the calendar; the program
+ *             editor takes it back into its draft.
+ *
+ * Quiet look: a header with the one black button, flat cards, the
+ * exercises as rows split by hairlines, rare actions in a ⋯ menu.
  */
 
 import React, { useEffect, useState } from 'react';
-import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import OverflowMenu from '@/components/ui/OverflowMenu';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
-import Input from '@/components/ui/Input';
-import Sheet from '@/components/training/Sheet';
 import ExercisePickerSheet from '@/components/training/admin/ExercisePickerSheet';
 import ExerciseFormSheet from '@/components/training/admin/ExerciseFormSheet';
-import { NumBox, SectionLabel, TextArea } from '@/components/training/admin/fields';
+import { BuilderHeader, CloseIcon, FieldLabel, NumBox, PillButton, PlusIcon, TextArea, TextBox } from '@/components/training/admin/fields';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
-import type { Exercise, ExerciseKind, SetTarget, TrainingSession, Workout, WorkoutBlock } from '@/types/training';
+import type { Exercise, ExerciseKind, SetTarget, TrainingSession, Workout, WorkoutBlock, WorkoutDraft } from '@/types/training';
 import Portal from '../Portal';
+import { newUuid } from '@/utils/training-habits';
 import {
   allSetsSame,
   blockSummary,
@@ -41,14 +48,31 @@ import {
 
 export type BuilderTarget =
   | { kind: 'template'; workout: Workout | null; canEdit: boolean }
-  | { kind: 'session'; session: TrainingSession; clientName: string };
+  | { kind: 'session'; session: TrainingSession; clientName: string }
+  | {
+      kind: 'client';
+      /** The program workout to change, or null for a new one (it gets a fresh uuid) */
+      workout: WorkoutDraft | null;
+      /** First name */
+      clientName: string;
+      /** The line under the title, e.g. "Upper/Lower 4 days · on Mon and Thu" */
+      context?: string;
+      /** The button's words: "Save changes", "Add to program", "Done" */
+      saveLabel: string;
+      /** What saving will do, as a sentence to confirm first; null saves straight away */
+      preview?: (draft: WorkoutDraft) => Promise<string | null>;
+      /** Save it, or hand it back to the program editor. Throws to show an error. */
+      commit: (draft: WorkoutDraft) => Promise<void>;
+      /** Offers "Remove from this program" (the program editor, for a workout off the schedule) */
+      onRemove?: () => void;
+    };
 
 interface WorkoutBuilderProps {
   target: BuilderTarget;
   exercises?: Exercise[] | null;
   today: string;
   onClose: () => void;
-  /** The saved library workout, or null after changing a client's workout */
+  /** The saved library workout, or null after a client's workout was saved */
   onSaved: (saved: Workout | null) => void;
   onArchived?: (id: string) => void;
   onExerciseCreated?: (exercise: Exercise) => void;
@@ -84,6 +108,8 @@ interface BlockDraft {
   count: string;
   uniform: SetDraft;
   sets: SetDraft[];
+  /** A day's workout only: the client added it (the server keeps it marked) */
+  byClient: boolean;
 }
 
 const toSetDraft = (t: SetTarget | undefined): SetDraft => ({
@@ -105,6 +131,7 @@ const toDraft = (b: WorkoutBlock): BlockDraft => ({
   count: String(b.sets.length || 3),
   uniform: toSetDraft(b.sets[0]),
   sets: b.sets.map(toSetDraft),
+  byClient: b.added_by_client === true,
 });
 
 const fromExercise = (e: Exercise): BlockDraft => ({
@@ -119,6 +146,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   count: '3',
   uniform: e.kind === 'time' ? { repsMin: '', repsMax: '', kg: '', seconds: '30' } : { repsMin: '8', repsMax: '12', kg: '', seconds: '' },
   sets: [],
+  byClient: false,
 });
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -196,25 +224,29 @@ function toBlock(d: BlockDraft): Parsed<WorkoutBlock> {
   };
 }
 
+type Collected = { name: string; instructions: string | null; blocks: WorkoutBlock[] };
+
 // ============================================
 // BUILDER
 // ============================================
 
 export default function WorkoutBuilder({ target, exercises: givenExercises, today, onClose, onSaved, onArchived, onExerciseCreated }: WorkoutBuilderProps) {
-  const source = target.kind === 'template' ? target.workout : target.session;
-  const canEdit = target.kind === 'session' || target.canEdit;
+  const source = target.kind === 'template' ? target.workout : target.kind === 'session' ? target.session : target.workout;
+  const canEdit = target.kind !== 'template' || target.canEdit;
   const asCopy = target.kind === 'template' && !!target.workout && !target.canEdit;
 
   const [name, setName] = useState(() => (asCopy ? `${source?.name} (copy)` : source?.name ?? ''));
   const [instructions, setInstructions] = useState(source?.instructions ?? '');
   const [blocks, setBlocks] = useState<BlockDraft[]>(() => (source?.blocks ?? []).map(toDraft));
+  // A new program workout's id, picked once so a preview and its save agree
+  const [draftId] = useState(() => (target.kind === 'client' ? target.workout?.id ?? newUuid() : ''));
   const [exercises, setExercises] = useState<Exercise[] | null>(givenExercises ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [scopeFor, setScopeFor] = useState<{ name: string; instructions: string | null; blocks: WorkoutBlock[] } | null>(null);
-  const [confirm, setConfirm] = useState<'archive' | 'discard' | null>(null);
+  const [confirm, setConfirm] = useState<'archive' | 'discard' | 'remove' | null>(null);
+  const [confirmSave, setConfirmSave] = useState<{ draft: WorkoutDraft; sentence: string } | null>(null);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -253,7 +285,7 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
 
   const removeBlock = (index: number) => edit(() => setBlocks((prev) => prev.filter((_, i) => i !== index)));
 
-  const collect = (): Parsed<{ name: string; instructions: string | null; blocks: WorkoutBlock[] }> => {
+  const collect = (): Parsed<Collected> => {
     const parsed: WorkoutBlock[] = [];
     for (const draft of blocks) {
       const result = toBlock(draft);
@@ -273,9 +305,20 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
       setError(result.error);
       return;
     }
-    if (target.kind === 'session') {
-      if (target.session.workout_id && target.session.client_program_id) setScopeFor(result.value);
-      else saveSession(result.value, 'one');
+    if (target.kind === 'session') return saveSession(result.value);
+    if (target.kind === 'client') {
+      const draft: WorkoutDraft = { id: draftId, ...result.value, source_workout_id: target.workout?.source_workout_id ?? null };
+      if (!target.preview) return commitClient(draft);
+      setBusy(true);
+      try {
+        const sentence = await target.preview(draft);
+        setBusy(false);
+        if (sentence) setConfirmSave({ draft, sentence });
+        else commitClient(draft);
+      } catch (err) {
+        setError(trainingErrorMessage(err, "Couldn't check what this changes. Try again."));
+        setBusy(false);
+      }
       return;
     }
     setBusy(true);
@@ -292,13 +335,25 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
     }
   };
 
-  const saveSession = async (value: { name: string; instructions: string | null; blocks: WorkoutBlock[] }, scope: 'one' | 'upcoming') => {
-    if (target.kind !== 'session') return;
-    setScopeFor(null);
+  const commitClient = async (draft: WorkoutDraft) => {
+    if (target.kind !== 'client') return;
+    setConfirmSave(null);
     setBusy(true);
     try {
-      const changed = await db.training.updateSession(target.session.id, value, scope, today);
-      toast.success(scope === 'one' ? 'Workout updated' : `Updated ${plural(changed, 'workout')}`);
+      await target.commit(draft);
+      onSaved(null);
+    } catch (err) {
+      setError(trainingErrorMessage(err, "Couldn't save the workout. Try again."));
+      setBusy(false);
+    }
+  };
+
+  const saveSession = async (value: Collected) => {
+    if (target.kind !== 'session') return;
+    setBusy(true);
+    try {
+      await db.training.updateSession(target.session.id, value, 'one', today);
+      toast.success(`${value.name} on ${dayShort(target.session.session_date)} updated`);
       onSaved(null);
     } catch (err) {
       setError(trainingErrorMessage(err, "Couldn't save the change. Try again."));
@@ -320,86 +375,113 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
     }
   };
 
-  const close = () => (dirty ? setConfirm('discard') : onClose());
+  const close = () => (dirty && !busy ? setConfirm('discard') : !busy && onClose());
 
   const title =
     target.kind === 'session'
       ? `Edit ${target.session.name}`
-      : target.workout
-        ? asCopy
-          ? 'Copy workout'
-          : 'Edit workout'
-        : 'New workout';
+      : target.kind === 'client'
+        ? target.workout
+          ? `Edit ${target.workout.name}`
+          : 'New workout'
+        : target.workout
+          ? asCopy
+            ? 'Copy workout'
+            : 'Edit workout'
+          : 'New workout';
   const subtitle =
     target.kind === 'session'
-      ? `${target.clientName} · ${dayShort(target.session.session_date)}`
-      : asCopy
-        ? 'Made by another coach. Saving makes your own copy.'
-        : undefined;
+      ? `${target.clientName}'s workout on ${dayShort(target.session.session_date)}. Only this day changes.`
+      : target.kind === 'client'
+        ? target.context ?? `${target.clientName}'s own copy. Your library stays as it is.`
+        : asCopy
+          ? 'Made by another coach. Saving makes your own copy.'
+          : target.workout
+            ? 'In your library. Programs already given to clients keep their own copy.'
+            : 'For your library';
+  const saveLabel = asCopy
+    ? 'Save as my copy'
+    : target.kind === 'session'
+      ? 'Save this day'
+      : target.kind === 'client'
+        ? target.saveLabel
+        : target.workout
+          ? 'Save workout'
+          : 'Add to library';
 
-  const parsedCount = blocks.reduce((sum, b) => sum + (b.vary ? b.sets.length : parseWhole(b.count) ?? 0), 0);
+  const setCount = blocks.reduce((sum, b) => sum + (b.vary ? b.sets.length : parseWhole(b.count) ?? 0), 0);
+  const clientName = target.kind === 'template' ? null : target.clientName;
 
   return (
     <Portal>
       <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
-        {/* Header */}
-        <div className="bg-paper-raised border-b border-line px-4 md:px-6 py-3" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
-          <div className="max-w-2xl mx-auto flex items-center gap-2">
-            <button
-              onClick={close}
-              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-              aria-label="Back"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-base font-semibold tracking-tight text-ink truncate">{title}</h1>
-              {subtitle && <p className="text-[11px] text-ink-muted truncate">{subtitle}</p>}
-            </div>
-          </div>
-        </div>
+        <BuilderHeader
+          title={title}
+          subtitle={subtitle}
+          onBack={close}
+          backDisabled={busy}
+          action={
+            <PillButton onPress={save} disabled={busy || (!canEdit && !asCopy)}>
+              {busy ? 'Saving…' : saveLabel}
+            </PillButton>
+          }
+        />
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
-          <div className="max-w-2xl mx-auto space-y-4 pb-10">
-            <Input
-              id="workout-name"
-              label="Workout name"
-              placeholder='e.g. "Upper A"'
-              value={name}
-              onChange={(e) => edit(() => setName(e.target.value))}
-              maxLength={120}
-              autoFocus={!source}
-            />
-            <TextArea
-              id="workout-instructions"
-              label="Instructions (optional)"
-              value={instructions}
-              onChange={(v) => edit(() => setInstructions(v))}
-              max={LIMITS.instructionsMax}
-              rows={2}
-              placeholder="Shown before they start, e.g. Warm up 5 minutes on the bike first."
-            />
+        <div className="flex-1 overflow-y-auto">
+          <div className="max-w-[760px] mx-auto px-4 md:px-6 py-5 space-y-3.5 pb-16">
+            {error && (
+              <div className="rounded-[12px] border border-danger/25 bg-paper-raised px-4 py-3 text-[13px] text-danger animate-fade-in" role="alert">
+                {error}
+              </div>
+            )}
 
-            <div>
-              <SectionLabel right={blocks.length > 0 ? <span className="text-xs text-ink-muted tabular-nums">{plural(blocks.length, 'exercise')} · {plural(parsedCount, 'set')}</span> : undefined}>
-                Exercises
-              </SectionLabel>
+            <Card className="p-5 space-y-4">
+              <div>
+                <FieldLabel htmlFor="workout-name">Workout name</FieldLabel>
+                <TextBox
+                  id="workout-name"
+                  value={name}
+                  onChange={(e) => edit(() => setName(e.target.value))}
+                  maxLength={120}
+                  placeholder="e.g. Upper A"
+                  autoFocus={!source}
+                  className="w-full !h-[42px] md:!text-[15px]"
+                />
+              </div>
+              <TextArea
+                id="workout-instructions"
+                label="Instructions (optional)"
+                value={instructions}
+                onChange={(v) => edit(() => setInstructions(v))}
+                max={LIMITS.instructionsMax}
+                rows={2}
+                placeholder="Shown before the workout starts, e.g. Warm up 5 minutes on the bike first."
+              />
+            </Card>
+
+            <Card>
+              <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-1">
+                <h2 className="text-[13px] font-semibold text-ink">Exercises</h2>
+                {blocks.length > 0 && (
+                  <span className="text-xs text-ink-muted tabular-nums">
+                    {plural(blocks.length, 'exercise')} · {plural(setCount, 'set')}
+                  </span>
+                )}
+              </div>
               {blocks.length === 0 ? (
-                <div className="rounded-card border border-dashed border-line-strong px-4 py-8 text-center">
+                <div className="px-5 pt-3 pb-5">
                   <p className="text-sm font-medium text-ink">No exercises yet</p>
-                  <p className="text-xs text-ink-muted mt-1">Add them from the library. You can set sets, reps, kg and tempo for each.</p>
+                  <p className="text-xs text-ink-muted mt-0.5">Add them from the library. Each gets its own sets, reps, kg and tempo.</p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y divide-line-divider">
                   {blocks.map((block, index) => (
                     <BlockEditor
                       key={block.key}
                       block={block}
                       index={index}
                       last={index === blocks.length - 1}
+                      clientName={clientName}
                       onChange={(patch) => updateBlock(index, patch)}
                       onMove={(by) => moveBlock(index, by)}
                       onRemove={() => removeBlock(index)}
@@ -407,38 +489,27 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
                   ))}
                 </div>
               )}
-              <Button variant="secondary" fullWidth className="mt-3" onClick={() => setPickerOpen(true)} disabled={blocks.length >= LIMITS.blocksMax}>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                Add exercise
-              </Button>
-            </div>
+              <button
+                type="button"
+                onClick={() => setPickerOpen(true)}
+                disabled={blocks.length >= LIMITS.blocksMax || busy}
+                className="w-full min-h-[48px] px-5 flex items-center gap-2 border-t border-line-divider text-sm font-medium text-ink hover:bg-paper-inset/60 rounded-b-card transition-colors duration-150 disabled:text-ink-faint disabled:cursor-not-allowed"
+              >
+                <PlusIcon />
+                {blocks.length >= LIMITS.blocksMax ? `A workout holds up to ${LIMITS.blocksMax} exercises` : 'Add exercise'}
+              </button>
+            </Card>
 
             {target.kind === 'template' && target.workout && target.canEdit && onArchived && (
-              <button onClick={() => setConfirm('archive')} disabled={busy} className="text-xs font-medium text-danger hover:underline">
+              <button type="button" onClick={() => setConfirm('archive')} disabled={busy} className="min-h-[44px] text-[13px] font-medium text-danger hover:opacity-80">
                 Retire this workout
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="bg-paper-raised/85 backdrop-blur-sm border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-          <div className="max-w-2xl mx-auto px-4 py-3">
-            {error && (
-              <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs" role="alert">
-                {error}
-              </div>
+            {target.kind === 'client' && target.onRemove && (
+              <button type="button" onClick={() => setConfirm('remove')} disabled={busy} className="min-h-[44px] text-[13px] font-medium text-danger hover:opacity-80">
+                Remove from this program
+              </button>
             )}
-            <div className="flex gap-2">
-              <Button variant="secondary" className="flex-1" onClick={close} disabled={busy}>
-                Cancel
-              </Button>
-              <Button className="flex-1" onClick={save} disabled={busy || (!canEdit && !asCopy)}>
-                {busy ? 'Saving…' : asCopy ? 'Save as my copy' : target.kind === 'session' ? 'Save changes' : target.workout ? 'Save workout' : 'Add to library'}
-              </Button>
-            </div>
           </div>
         </div>
 
@@ -483,28 +554,15 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
           }}
         />
 
-        <Sheet
-          open={!!scopeFor}
-          title="Save the change for"
-          subtitle={target.kind === 'session' ? `${target.clientName}'s calendar` : undefined}
-          onClose={() => setScopeFor(null)}
-        >
-          {scopeFor && target.kind === 'session' && (
-            <div className="space-y-2">
-              <ScopeOption
-                title="Just this workout"
-                detail={`${target.session.name} on ${dayShort(target.session.session_date)}`}
-                onPress={() => saveSession(scopeFor, 'one')}
-              />
-              <ScopeOption
-                title={`All upcoming ${target.session.name}`}
-                detail="Every planned copy in this program from today on, including any you changed one at a time. Workouts already started or done stay as they were."
-                onPress={() => saveSession(scopeFor, 'upcoming')}
-              />
-            </div>
-          )}
-        </Sheet>
-
+        <ConfirmDialog
+          open={!!confirmSave}
+          title={target.kind === 'client' ? `Save changes to ${target.clientName}'s program?` : 'Save changes?'}
+          message={confirmSave?.sentence}
+          confirmLabel="Save"
+          cancelLabel="Keep editing"
+          onConfirm={() => confirmSave && commitClient(confirmSave.draft)}
+          onCancel={() => setConfirmSave(null)}
+        />
         <ConfirmDialog
           open={confirm === 'archive'}
           title={`Retire ${source?.name ?? 'this workout'}?`}
@@ -512,6 +570,18 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
           confirmLabel="Retire"
           destructive
           onConfirm={archive}
+          onCancel={() => setConfirm(null)}
+        />
+        <ConfirmDialog
+          open={confirm === 'remove'}
+          title={`Remove ${source?.name ?? 'this workout'}?`}
+          message="It leaves this program when you save the program. Days it's already on stay as they are."
+          confirmLabel="Remove"
+          destructive
+          onConfirm={() => {
+            setConfirm(null);
+            if (target.kind === 'client') target.onRemove?.();
+          }}
           onCancel={() => setConfirm(null)}
         />
         <ConfirmDialog
@@ -529,18 +599,6 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
   );
 }
 
-function ScopeOption({ title, detail, onPress }: { title: string; detail: string; onPress: () => void }) {
-  return (
-    <button
-      onClick={onPress}
-      className="w-full text-left rounded-card border border-line bg-paper-raised px-4 py-3 hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-    >
-      <div className="text-sm font-semibold text-ink">{title}</div>
-      <div className="text-xs text-ink-muted mt-0.5">{detail}</div>
-    </button>
-  );
-}
-
 // ============================================
 // ONE EXERCISE
 // ============================================
@@ -549,57 +607,66 @@ interface BlockEditorProps {
   block: BlockDraft;
   index: number;
   last: boolean;
+  clientName: string | null;
   onChange: (patch: Partial<BlockDraft>) => void;
   onMove: (by: number) => void;
   onRemove: () => void;
 }
 
-function BlockEditor({ block, index, last, onChange, onMove, onRemove }: BlockEditorProps) {
+function BlockEditor({ block, index, last, clientName, onChange, onMove, onRemove }: BlockEditorProps) {
   const preview = toBlock(block);
   const setsFromCount = () => {
     const n = Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
     return Array.from({ length: n }, () => ({ ...block.uniform }));
   };
 
+  const menu = [
+    ...(index > 0 ? [{ label: 'Move up', onPress: () => onMove(-1) }] : []),
+    ...(!last ? [{ label: 'Move down', onPress: () => onMove(1) }] : []),
+    { label: 'Remove', onPress: onRemove, destructive: true },
+  ];
+
   return (
-    <Card className="p-4 animate-entry-in">
-      <div className="flex items-start gap-2">
-        <span className="mt-0.5 h-6 w-6 shrink-0 rounded-full bg-paper-inset border border-line text-[11px] font-semibold text-ink-soft flex items-center justify-center tabular-nums">
-          {index + 1}
-        </span>
+    <div className="px-5 py-4 animate-entry-in">
+      <div className="flex items-start gap-3">
+        <span className="w-5 shrink-0 pt-px text-[13px] text-ink-muted tabular-nums">{index + 1}</span>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold tracking-tight text-ink break-words">{block.name}</div>
-          <div className="text-xs text-ink-muted mt-0.5 tabular-nums">
-            {preview.ok ? blockSummary(preview.value) : <span className="text-danger">{preview.error.replace(`${block.name}: `, '').replace(`${block.name}, `, '')}</span>}
+          <div className="text-[15px] font-medium text-ink break-words">{block.name}</div>
+          <div className="text-xs text-ink-muted mt-px tabular-nums">
+            {preview.ok ? (
+              blockSummary(preview.value)
+            ) : (
+              <span className="text-danger">{preview.error.replace(`${block.name}: `, '').replace(`${block.name}, `, '')}</span>
+            )}
+            {block.byClient && clientName ? ` · added by ${clientName}` : ''}
           </div>
         </div>
-        <div className="flex items-center -mr-2 -mt-1 shrink-0">
-          <IconButton label="Move up" onPress={() => onMove(-1)} disabled={index === 0} path="M5 15l7-7 7 7" />
-          <IconButton label="Move down" onPress={() => onMove(1)} disabled={last} path="M19 9l-7 7-7-7" />
-          <IconButton label={`Remove ${block.name}`} onPress={onRemove} path="M6 18L18 6M6 6l12 12" />
-        </div>
+        <OverflowMenu items={menu} accessibilityLabel={`More for ${block.name}`} className="-mr-3 -mt-2.5" />
       </div>
 
-      {/* Targets */}
-      <div className="mt-3 pl-8">
+      <div className="mt-3 pl-8 space-y-3">
         {block.vary ? (
           <div className="space-y-2">
             {block.sets.map((set, i) => (
               <div key={i} className="flex items-center gap-2 flex-wrap">
-                <span className="w-12 text-xs font-medium text-ink-muted">Set {i + 1}</span>
+                <span className="w-11 text-xs text-ink-muted">Set {i + 1}</span>
                 <TargetBoxes kind={block.kind} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
                 {block.sets.length > 1 && (
-                  <IconButton label={`Remove set ${i + 1}`} onPress={() => onChange({ sets: block.sets.filter((_, j) => j !== i) })} path="M6 18L18 6M6 6l12 12" small />
+                  <button
+                    type="button"
+                    onClick={() => onChange({ sets: block.sets.filter((_, j) => j !== i) })}
+                    aria-label={`Remove set ${i + 1}`}
+                    className="w-8 h-8 flex items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-paper-inset transition-colors duration-150"
+                  >
+                    <CloseIcon />
+                  </button>
                 )}
               </div>
             ))}
             {block.sets.length < LIMITS.setsMax && (
-              <button
-                onClick={() => onChange({ sets: [...block.sets, { ...(block.sets[block.sets.length - 1] ?? block.uniform) }] })}
-                className="min-h-[32px] text-xs font-medium text-ink-soft hover:text-ink"
-              >
-                + Add set
-              </button>
+              <QuietButton onPress={() => onChange({ sets: [...block.sets, { ...(block.sets[block.sets.length - 1] ?? block.uniform) }] })}>
+                Add a set
+              </QuietButton>
             )}
           </div>
         ) : (
@@ -610,29 +677,10 @@ function BlockEditor({ block, index, last, onChange, onMove, onRemove }: BlockEd
           </div>
         )}
 
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-          <LinkButton
-            onPress={() =>
-              block.vary
-                ? onChange({ vary: false, count: String(block.sets.length), uniform: { ...(block.sets[0] ?? block.uniform) } })
-                : onChange({ vary: true, sets: setsFromCount() })
-            }
-          >
-            {block.vary ? 'Same for every set' : 'Vary by set'}
-          </LinkButton>
-          {!block.tempo && <LinkButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>+ Tempo</LinkButton>}
-          {!block.notesOpen && <LinkButton onPress={() => onChange({ notesOpen: true })}>+ Note</LinkButton>}
-        </div>
-
         {block.tempo && (
-          <div className="mt-3 rounded-ctrl bg-paper-inset border border-line px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-medium text-ink-muted">Tempo (seconds)</span>
-              <button onClick={() => onChange({ tempo: null })} className="text-xs text-ink-muted hover:text-ink">
-                Remove
-              </button>
-            </div>
-            <div className="grid grid-cols-4 gap-2">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="w-11 text-xs text-ink-muted">Tempo</span>
               {(
                 [
                   ['up', 'Up'],
@@ -641,39 +689,53 @@ function BlockEditor({ block, index, last, onChange, onMove, onRemove }: BlockEd
                   ['bottom', 'Bottom'],
                 ] as const
               ).map(([part, label]) => (
-                <label key={part} className="flex flex-col items-center gap-1">
-                  <NumBox
-                    value={block.tempo![part]}
-                    onChange={(v) => onChange({ tempo: { ...block.tempo!, [part]: v } })}
-                    width="w-full"
-                    inputMode={part === 'up' ? 'text' : 'numeric'}
-                    placeholder="0"
-                    aria-label={`Tempo ${label}`}
-                  />
-                  <span className="text-[11px] text-ink-muted">{label}</span>
-                </label>
+                <NumBox
+                  key={part}
+                  value={block.tempo![part]}
+                  onChange={(v) => onChange({ tempo: { ...block.tempo!, [part]: v } })}
+                  width="w-11"
+                  inputMode={part === 'up' ? 'text' : 'numeric'}
+                  placeholder={label}
+                  aria-label={`Tempo ${label}, seconds`}
+                  title={label}
+                />
               ))}
+              <button type="button" onClick={() => onChange({ tempo: null })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink">
+                Remove
+              </button>
             </div>
-            <p className="mt-2 text-[11px] text-ink-soft">
-              {preview.ok && preview.value.tempo ? tempoWords(preview.value.tempo) : 'Whole seconds from 0 to 20. X in Up means explosive.'}
+            <p className="mt-1 pl-[52px] text-xs text-ink-muted">
+              {preview.ok && preview.value.tempo ? tempoWords(preview.value.tempo) : 'Up, top, down, bottom: whole seconds from 0 to 20. X in Up means explosive.'}
             </p>
           </div>
         )}
 
         {block.notesOpen && (
-          <div className="mt-3">
-            <TextArea
-              id={`note-${block.key}`}
-              value={block.notes}
-              onChange={(v) => onChange({ notes: v })}
-              max={LIMITS.notesMax}
-              rows={2}
-              placeholder="Note for this exercise, e.g. Pause 1 second on the chest."
-            />
-          </div>
+          <TextArea
+            id={`note-${block.key}`}
+            value={block.notes}
+            onChange={(v) => onChange({ notes: v })}
+            max={LIMITS.notesMax}
+            rows={2}
+            placeholder="Note for this exercise, e.g. Pause 1 second on the chest."
+          />
         )}
+
+        <div className="flex flex-wrap gap-x-5">
+          <QuietButton
+            onPress={() =>
+              block.vary
+                ? onChange({ vary: false, count: String(block.sets.length), uniform: { ...(block.sets[0] ?? block.uniform) } })
+                : onChange({ vary: true, sets: setsFromCount() })
+            }
+          >
+            {block.vary ? 'Same for every set' : 'Vary by set'}
+          </QuietButton>
+          {!block.tempo && <QuietButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>Add tempo</QuietButton>}
+          {!block.notesOpen && <QuietButton onPress={() => onChange({ notesOpen: true })}>Add a note</QuietButton>}
+        </div>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -689,7 +751,7 @@ function TargetBoxes({ kind, value, onChange }: { kind: ExerciseKind; value: Set
   return (
     <span className="flex items-center gap-1.5 flex-wrap">
       <NumBox value={value.repsMin} onChange={(v) => onChange({ repsMin: v })} placeholder="reps" aria-label="Reps (or the low end of a range)" width="w-14" />
-      <span className="text-xs text-ink-faint">–</span>
+      <span className="text-xs text-ink-muted">to</span>
       <NumBox value={value.repsMax} onChange={(v) => onChange({ repsMax: v })} placeholder="max" aria-label="Top of the rep range (optional)" width="w-14" />
       <span className="text-xs text-ink-muted">reps</span>
       {kind === 'weight_reps' && (
@@ -703,29 +765,13 @@ function TargetBoxes({ kind, value, onChange }: { kind: ExerciseKind; value: Set
   );
 }
 
-function IconButton({ label, onPress, path, disabled, small }: { label: string; onPress: () => void; path: string; disabled?: boolean; small?: boolean }) {
+function QuietButton({ children, onPress }: { children: React.ReactNode; onPress: () => void }) {
   return (
-    <button
-      onClick={onPress}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      className={`${small ? 'min-w-[32px] min-h-[32px]' : 'min-w-[36px] min-h-[36px]'} flex items-center justify-center rounded-ctrl text-ink-muted hover:bg-paper-inset hover:text-ink active:bg-paper-deep transition duration-150 disabled:opacity-30 disabled:cursor-not-allowed`}
-    >
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={path} />
-      </svg>
-    </button>
-  );
-}
-
-function LinkButton({ children, onPress }: { children: React.ReactNode; onPress: () => void }) {
-  return (
-    <button onClick={onPress} className="min-h-[32px] text-xs font-medium text-ink-soft underline underline-offset-2 decoration-line-strong hover:text-ink">
+    <button type="button" onClick={onPress} className="min-h-[36px] text-[13px] font-medium text-ink-soft hover:text-ink transition-colors duration-150">
       {children}
     </button>
   );
 }
 
-/** For the library list: "6 exercises · 18 sets" */
+/** For lists: "6 exercises · 18 sets" */
 export const workoutLine = (blocks: WorkoutBlock[]) => `${plural(blocks.length, 'exercise')} · ${plural(totalSets(blocks), 'set')}`;

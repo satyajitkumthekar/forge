@@ -1,6 +1,7 @@
 /**
  * MoveSheet - move one planned workout to another day, today up to 62 days
- * ahead (MOVE_DAYS). Everything the coach set (exercises, targets, notes) comes along.
+ * ahead (MOVE_DAYS). Everything the coach set (exercises, targets, notes)
+ * comes along. Today and Tomorrow are one tap; the calendar reaches the rest.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -64,10 +65,12 @@ export default function MoveSheet({ session, userId, today, marked, onClose, onM
       await db.training.moveSession(session.id, date, today);
       onMoved(date);
     } catch (err) {
-      setError(trainingErrorMessage(err, "Couldn't move it. Try again."));
+      setError(trainingErrorMessage(err, "Couldn't move it. Check your connection and try again."));
       setBusy(false);
     }
   };
+
+  const dayWord = (day: string) => (relativeDay(day, today) === 'Today' ? 'today' : relativeDay(day, today) === 'Tomorrow' ? 'tomorrow' : dayShort(day));
 
   return (
     <Sheet
@@ -77,28 +80,25 @@ export default function MoveSheet({ session, userId, today, marked, onClose, onM
       onClose={onClose}
       busy={busy}
       footer={
-        <>
-          <Button variant="secondary" className="flex-1" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button className="flex-1" onClick={move} disabled={!date || busy || date === session.session_date}>
-            {busy ? 'Moving…' : date ? `Move to ${relativeDay(date, today) === 'Today' ? 'today' : dayShort(date)}` : 'Pick a day'}
-          </Button>
-        </>
+        <Button fullWidth className="min-h-[48px]" onClick={move} disabled={!date || busy || date === session.session_date}>
+          {busy ? 'Moving…' : date ? `Move to ${dayWord(date)}` : 'Pick a day'}
+        </Button>
       }
     >
       <div className="space-y-3">
-        <div className="flex gap-2">
+        <div className="flex gap-1.5">
           {[0, 1].map((offset) => {
             const day = addDays(today, offset);
             const active = date === day;
             return (
               <button
                 key={offset}
+                type="button"
                 onClick={() => setDate(day)}
                 disabled={day === session.session_date}
-                className={`min-h-[36px] px-3 rounded-full text-xs font-medium border transition duration-150 ease-spring active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed ${
-                  active ? 'bg-ink text-white border-ink' : 'bg-paper-inset text-ink border-line hover:bg-paper-deep'
+                aria-pressed={active}
+                className={`h-8 px-3 rounded-full border text-[13px] transition-colors duration-150 disabled:text-ink-faint disabled:cursor-not-allowed ${
+                  active ? 'bg-ink border-ink text-white' : 'border-line text-ink-soft hover:bg-paper-inset'
                 }`}
               >
                 {offset === 0 ? 'Today' : 'Tomorrow'}

@@ -1,47 +1,114 @@
 /**
- * SessionSetsList - what a client lifted in one workout next to the coach's
- * target: "Bench press 60×10 · 60×9 · 60×8 ↑ / target 3 sets × 8-10 reps".
- * An arrow marks a set that beat the same set last time.
- * compact: the narrow day column on the Admin page.
+ * SessionSetsList - what a client lifted in one workout, exercise by
+ * exercise: "Back squat" then "100×5 · 100×5 · 95×6 ↑". One ↑ per exercise,
+ * when its top set beat the top set last time.
+ *   compact  the admin row's narrow day column: the exercises with sets
+ *            (each name opens its progress when onOpenExercise is given),
+ *            then the ones not logged yet in one line.
+ *   (full)   a workout on the coach's training page: every exercise with
+ *            its sets, or "Not logged", and the coach's target under it.
  */
 
 import React from 'react';
-import type { TrainingSession } from '@/types/training';
-import { beatLastTime, blockSummary, formatSet } from '@/utils/training';
+import type { LoggedSet, TrainingSession, WorkoutBlock } from '@/types/training';
+import { blockSummary, formatSet } from '@/utils/training';
+import { setCompact, topBeatLastTime } from '@/utils/training-progress';
 
-export default function SessionSetsList({ session, compact = false }: { session: TrainingSession; compact?: boolean }) {
+interface SessionSetsListProps {
+  session: TrainingSession;
+  compact?: boolean;
+  /** Makes each exercise name a link to its progress */
+  onOpenExercise?: (exerciseId: string, name: string) => void;
+  /** Compact: who to credit for an exercise the client added to the coach's
+   *  workout ("added by Priya"); "the client" when left out */
+  clientName?: string | null;
+}
+
+function ExerciseName({
+  block,
+  compact,
+  onOpenExercise,
+}: {
+  block: WorkoutBlock;
+  compact: boolean;
+  onOpenExercise?: (exerciseId: string, name: string) => void;
+}) {
+  const size = compact ? 'text-xs' : 'text-sm';
+  if (!onOpenExercise) return <span className={`${size} font-medium text-ink break-words`}>{block.name}</span>;
   return (
-    <div className={compact ? 'space-y-1.5' : 'space-y-3'}>
-      {session.blocks.map((block) => {
-        const sets = session.sets.filter((s) => s.block_key === block.key).sort((a, b) => a.set_index - b.set_index);
-        const last = session.history[block.exercise_id]?.last;
-        return (
+    <button
+      type="button"
+      onClick={() => onOpenExercise(block.exercise_id, block.name)}
+      aria-label={`${block.name}: see progress`}
+      className={`${size} font-medium text-ink text-left break-words underline decoration-dotted decoration-ink-faint underline-offset-[3px] hover:decoration-solid hover:decoration-ink focus-visible:outline-none focus-visible:decoration-solid focus-visible:decoration-ink transition-colors duration-150`}
+    >
+      {block.name}
+    </button>
+  );
+}
+
+export default function SessionSetsList({ session, compact = false, onOpenExercise, clientName }: SessionSetsListProps) {
+  const blocks = session.blocks.map((block) => {
+    const sets: LoggedSet[] = session.sets
+      .filter((s) => s.block_key === block.key)
+      .sort((a, b) => a.set_index - b.set_index);
+    const up = topBeatLastTime(block.kind, sets, session.history[block.exercise_id]?.last?.sets);
+    return { block, sets, up };
+  });
+
+  const arrow = (
+    <span className="text-ink" title="Top set beat last time">
+      {/* No break before the arrow: it stays with the last set */}
+      {'\u00A0'}↑<span className="sr-only"> top set beat last time</span>
+    </span>
+  );
+
+  if (compact) {
+    const logged = blocks.filter((b) => b.sets.length > 0);
+    const waiting = blocks.filter((b) => b.sets.length === 0);
+    return (
+      <div className="space-y-[5px]">
+        {logged.map(({ block, sets, up }) => (
           <div key={block.key}>
-            <div className={`${compact ? 'text-[11px]' : 'text-sm'} font-medium text-ink break-words`}>{block.name}</div>
-            {sets.length > 0 ? (
-              <div className={`${compact ? 'text-[11px]' : 'text-sm'} text-ink-soft tabular-nums flex flex-wrap gap-x-1.5`}>
-                {sets.map((set, i) => {
-                  const up = beatLastTime(block.kind, set, last);
-                  return (
-                    <span key={set.set_index} className="whitespace-nowrap">
-                      {formatSet(block.kind, set)}
-                      {up && (
-                        <span className="text-accent-700 font-semibold" aria-label="beat last time" title="Beat last time">
-                          {' '}↑
-                        </span>
-                      )}
-                      {i < sets.length - 1 && <span className="text-ink-faint"> ·</span>}
-                    </span>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className={`${compact ? 'text-[11px]' : 'text-xs'} text-ink-faint`}>Not logged</div>
-            )}
-            <div className={`${compact ? 'text-[10px]' : 'text-xs'} text-ink-faint tabular-nums`}>target {blockSummary(block)}</div>
+            <div className="leading-[1.35]">
+              <ExerciseName block={block} compact onOpenExercise={onOpenExercise} />
+              {block.added_by_client && session.origin !== 'client' && (
+                <span className="text-[11px] text-ink-muted"> · added by {clientName || 'the client'}</span>
+              )}
+            </div>
+            <div className="text-[11px] leading-[1.4] text-ink-soft tabular-nums break-words">
+              {sets.map((set) => setCompact(block.kind, set)).join(' · ')}
+              {up && arrow}
+            </div>
           </div>
-        );
-      })}
+        ))}
+        {waiting.length > 0 && (
+          <div className="text-[11px] leading-[1.4] text-ink-muted break-words">
+            {waiting.map((b) => b.block.name).join(', ')}: not logged{session.status === 'done' ? '' : ' yet'}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {blocks.map(({ block, sets, up }) => (
+        <div key={block.key}>
+          <div>
+            <ExerciseName block={block} compact={false} onOpenExercise={onOpenExercise} />
+          </div>
+          {sets.length > 0 ? (
+            <div className="text-sm text-ink-soft tabular-nums break-words">
+              {sets.map((set) => formatSet(block.kind, set)).join(' · ')}
+              {up && arrow}
+            </div>
+          ) : (
+            <div className="text-xs text-ink-muted">Not logged</div>
+          )}
+          <div className="text-xs text-ink-muted tabular-nums">Target {blockSummary(block)}</div>
+        </div>
+      ))}
     </div>
   );
 }

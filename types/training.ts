@@ -1,7 +1,8 @@
 /**
- * Training types: the exercise library, saved workouts and programs, and a
- * client's assigned program, calendar and logged sets. Shapes match the JSON
- * the training_* server functions return (supabase/migrations/20261209_training.sql).
+ * Training types: the exercise library, saved workouts and programs, and each
+ * client's own programs, workouts, calendar, logged sets and habit ticks.
+ * Shapes match the JSON the training_* server functions return
+ * (supabase/migrations/20261209_training.sql, 20261211_client_programs.sql).
  */
 
 export type ExerciseKind = 'weight_reps' | 'reps' | 'time';
@@ -51,6 +52,10 @@ export interface WorkoutBlock {
   notes?: string | null;
   tempo?: Tempo | null;
   sets: SetTarget[];
+  /** Only on a day's workout: the client added this exercise themself. The
+   *  coach's changes to the workout keep it. Library and program workouts
+   *  never carry it. */
+  added_by_client?: boolean;
 }
 
 export interface Workout {
@@ -67,7 +72,9 @@ export interface Workout {
 export interface ProgramPhase {
   name?: string | null;
   weeks: number;
-  /** Monday first; a workout id or null (rest) for each weekday */
+  /** Monday first; a workout id or null (rest) for each weekday. A library
+   *  program points at library workouts, a client's program at its own
+   *  workouts (ClientWorkout ids). */
   days: (string | null)[];
 }
 
@@ -77,11 +84,27 @@ export interface ProgramCardio {
   days: number[];
 }
 
+/** A habit: a tick box with a name and the days it's due */
+export interface ProgramHabit {
+  /** A uuid the app picks for a new habit (newUuid()); ticks point at it */
+  key: string;
+  /** Up to 60 characters */
+  name: string;
+  /** ISO weekdays it's due, 1 = Monday ... 7 = Sunday */
+  days: number[];
+  /** Client programs only, set by the server: the first day it's due */
+  from?: string;
+  /** Client programs only, set by the server: the first day it's no longer
+   *  due (it was removed, or its days changed and a copy with the new days
+   *  took over). Editors hide habits that have one. */
+  until?: string | null;
+}
+
 export interface ProgramContent {
   phases: ProgramPhase[];
   cardio?: ProgramCardio | null;
-  /** Only on assigned copies: workout id to name, as it was when assigned */
-  names?: Record<string, string>;
+  /** Up to 10 running habits. Editors send { key, name, days } only. */
+  habits?: ProgramHabit[];
 }
 
 export interface Program {
@@ -95,9 +118,10 @@ export interface Program {
   updated_at: string;
 }
 
-/** A program as given to one client (a copy, with its own dates) */
+/** A client's own program: a copy with its own dates, workouts and habits */
 export interface ClientProgram {
   id: string;
+  /** The library program it came from, if any */
   program_id: string | null;
   name: string;
   notes: string | null;
@@ -105,6 +129,39 @@ export interface ClientProgram {
   start_date: string;
   /** Last day. Ending early pulls it in; before start_date = cancelled */
   end_date: string;
+  /** When it last changed. The server always sends it; send it back exactly
+   *  as received when saving (never through Date, which drops microseconds
+   *  and gets the save refused). Optional only for data cached before
+   *  20261211. */
+  updated_at?: string;
+}
+
+/** One of a client's own workouts: a workout of one of their programs
+ *  (client_program_id set), or one they saved themself (null) */
+export interface ClientWorkout {
+  id: string;
+  user_id: string;
+  client_program_id: string | null;
+  name: string;
+  instructions: string | null;
+  /** The coach's version: never marked added_by_client */
+  blocks: WorkoutBlock[];
+  /** The library workout it was copied from, if that still exists */
+  source_workout_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A program workout as the program editor sends it. A new one gets a fresh
+ *  uuid from the app (newUuid()), so the program's days can point at it
+ *  before it is saved. */
+export interface WorkoutDraft {
+  id: string;
+  name: string;
+  instructions: string | null;
+  blocks: WorkoutBlock[];
+  source_workout_id: string | null;
 }
 
 export interface LoggedSet {
@@ -132,11 +189,18 @@ export interface ExerciseHistory {
 
 export type SessionStatus = 'planned' | 'done' | 'removed';
 
+/** How a workout got onto its day: the program's schedule, a coach, or the client */
+export type SessionOrigin = 'schedule' | 'coach' | 'client';
+
 export interface TrainingSession {
   id: string;
   user_id: string;
   client_program_id: string | null;
+  /** The client workout it was made from (a program's or a saved one), if any */
+  client_workout_id: string | null;
+  /** The library workout it started from, if any */
   workout_id: string | null;
+  origin: SessionOrigin;
   name: string;
   instructions: string | null;
   blocks: WorkoutBlock[];
@@ -160,10 +224,52 @@ export interface CardioLog {
   minutes: number;
 }
 
+/** One habit done on one day */
+export interface HabitTick {
+  client_program_id: string;
+  habit_key: string;
+  log_date: string;
+}
+
+/** A habit of one of the programs covering a range (ended ones included) */
+export interface HabitItem {
+  client_program_id: string;
+  key: string;
+  name: string;
+  /** ISO weekdays, 1 = Monday ... 7 = Sunday */
+  days: number[];
+  /** First day due */
+  from: string;
+  /** First day no longer due, or null while it runs */
+  until: string | null;
+}
+
 export interface TrainingRange {
   programs: ClientProgram[];
   sessions: TrainingSession[];
   cardio: CardioLog[];
+  /** The habits of the programs covering the range, and the range's ticks.
+   *  The server always sends it; optional only because a range cached
+   *  before 20261211 lacks it. */
+  habits?: { items: HabitItem[]; ticks: HabitTick[] };
+}
+
+/** A light row for month views: no blocks, sets or history */
+export interface SessionSummary {
+  id: string;
+  client_program_id: string | null;
+  client_workout_id: string | null;
+  workout_id: string | null;
+  origin: SessionOrigin;
+  name: string;
+  planned_date: string;
+  session_date: string;
+  week_number: number | null;
+  phase_index: number | null;
+  status: SessionStatus;
+  removed_by_client: boolean;
+  /** Sets logged */
+  set_count: number;
 }
 
 export interface ProgressSession {
@@ -183,6 +289,34 @@ export interface ProgressExercise {
   sessions: ProgressSession[];
 }
 
+/** One habit (by name) over the last 28 days */
+export interface HabitStat {
+  name: string;
+  /** Days ticked */
+  done: number;
+  /** Days it was due (today counts once ticked) */
+  due: number;
+}
+
+/** The numbers at the top of Progress */
+export interface TrainingStats {
+  /** Workouts done: finished, or a past day with at least one set ticked */
+  done_total: number;
+  /** The first day a workout was done */
+  first_date: string | null;
+  /** Done this calendar month */
+  this_month: number;
+  /** Last 28 days by planned day, program and coach workouts only. A workout
+   *  the client removed counts as missed; one a coach removed doesn't count;
+   *  today counts once done. */
+  on_plan: { done: number; planned: number };
+  /** Weeks in a row (Monday to Sunday) with a workout done; this week counts
+   *  once it has one */
+  streak_weeks: number;
+  /** Last 28 days, one row per habit name, A to Z */
+  habits: HabitStat[];
+}
+
 export interface TrainingProgress {
   current_program: {
     id: string;
@@ -191,19 +325,31 @@ export interface TrainingProgress {
     end_date: string;
     state: 'current' | 'upcoming' | 'ended';
   } | null;
+  /** The current program's exercises, plus any logged in its planned workouts */
   program_exercise_ids: string[];
   exercises: ProgressExercise[];
+  stats: TrainingStats;
 }
 
 /** One client-day on the coach's weekly grid */
 export interface WeekTrainingMarker {
   client_id: string;
   day: string;
+  /** Planned by the program or a coach (what the client adds is extra) */
   sessions: number;
   done: number;
   logged: number;
   removed: number;
   cardio_minutes: number;
+}
+
+/** A program a new one cuts short: it ends the day before the new start (one
+ *  that hadn't begun by then is cancelled, or removed if it has nothing) */
+export interface ReplacedProgram {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
 }
 
 export interface AssignPreview {
@@ -212,7 +358,7 @@ export interface AssignPreview {
   last_date: string | null;
   end_date: string;
   weeks: number;
-  replaces: { id: string; name: string; start_date: string; end_date: string }[];
+  replaces: ReplacedProgram[];
   removes: number;
 }
 
@@ -225,3 +371,66 @@ export interface AssignResult {
   weeks: number;
   removed: number;
 }
+
+/** What creating a client program would do (nothing is saved) */
+export interface NewClientProgramPreview {
+  sessions: number;
+  first_date: string | null;
+  last_date: string | null;
+  end_date: string;
+  weeks: number;
+  replaces: ReplacedProgram[];
+  /** Not-started program and coach workouts from the start date on that come off */
+  removes: number;
+  /** Workouts the client added from the start date on: they stay on their
+   *  days, no longer part of a program */
+  unlinks: number;
+}
+
+export interface NewClientProgramResult {
+  client_program_id: string;
+  sessions: number;
+  first_date: string | null;
+  last_date: string | null;
+  end_date: string;
+  weeks: number;
+  removed: number;
+  updated_at: string;
+}
+
+/** What saving changes to a client program would do (nothing is saved).
+ *  Counts of workouts on the calendar. */
+export interface ClientProgramChangePreview {
+  /** Upcoming program workouts left exactly as they were */
+  kept: number;
+  /** Workouts that changed: a new version, or another workout on that day */
+  refreshed: number;
+  added: number;
+  removed: number;
+  /** The client's own workouts that left the program (outside its new dates) */
+  unlinked: number;
+  end_date: string;
+}
+
+export interface ClientProgramChangeResult extends ClientProgramChangePreview {
+  client_program_id: string;
+  updated_at: string;
+}
+
+/** A client's program saved as a new library program */
+export interface ProgramAsTemplateResult {
+  program_id: string;
+  /** Library workouts created for it (one per scheduled workout) */
+  workouts: number;
+}
+
+/** What to put on a day (training_add_workout_to_day) */
+export type AddWorkoutSource =
+  /** One of the client's own workouts: their program's, or one they saved */
+  | { client_workout_id: string }
+  /** A library workout (staff only) */
+  | { workout_id: string }
+  /** Built on the spot (staff only) */
+  | { draft: { name: string; instructions: string | null; blocks: WorkoutBlock[] } }
+  /** An empty workout named "Workout" */
+  | { blank: true };

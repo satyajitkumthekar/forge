@@ -1,25 +1,24 @@
 /**
- * TrainWeek - Monday to Sunday, one row per day: each workout with its state
- * and the cardio tick on cardio days. A workout's ⋯ opens Move and Remove;
- * a removed one stays visible (faint) with Undo, then Restore.
+ * TrainWeek - Monday to Sunday in one card, a row per day: each workout with
+ * its quiet sub line ("Added by you", done, missed in ochre), the cardio
+ * habit and the day's habits as small tick boxes, and "Add a workout" on the
+ * days a workout can be added (6 days ago to 2 months ahead).
+ * A planned workout's ⋯ holds Move and Remove. One the coach planned stays
+ * visible when removed, with Undo for a few seconds and then Restore; one
+ * the client added is deleted. Habits tick for today and the 6 days before.
  */
 
 import React, { useEffect, useState } from 'react';
 import WeekSelector from '@/components/admin/WeekSelector';
-import Sheet from '@/components/training/Sheet';
-import StatePill from '@/components/training/StatePill';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
+import { Chevron, LineParts, TickBox } from '@/components/training/TrainToday';
+import Button from '@/components/ui/Button';
+import OverflowMenu from '@/components/ui/OverflowMenu';
+import { Skeleton } from '@/components/ui/Skeleton';
 import type { TrainingRange, TrainingSession } from '@/types/training';
-import {
-  addDays,
-  cardioTargetOn,
-  dayShort,
-  sessionState,
-  weekDates,
-  weekRangeLabel,
-  weekStartOf,
-  WEEKDAY_SHORT,
-} from '@/utils/training';
+import { addDays, cardioTargetOn, weekDates, weekRangeLabel, weekStartOf, WEEKDAY_SHORT } from '@/utils/training';
+import { canTickOn, habitsDueOn, type DueHabit } from '@/utils/training-habits';
+import { addedByClient, canAddWorkoutOn, canMoveOrRemove, sessionLineParts } from '@/utils/training-workout';
 
 interface TrainWeekProps {
   range: TrainingRange | null;
@@ -28,16 +27,33 @@ interface TrainWeekProps {
   onWeekChange: (weekStart: string) => void;
   onOpen: (session: TrainingSession) => void;
   onMove: (session: TrainingSession) => void;
+  /** Removes (the coach's) or deletes (one the client added); false if it failed */
   onRemove: (session: TrainingSession) => Promise<boolean>;
   onRestore: (session: TrainingSession) => Promise<void>;
   onCardio: (date: string, target: number | null, logged: number | null) => void;
+  onAddWorkout: (date: string) => void;
+  /** Ticks or unticks straight away; resolves with the problem in words if it didn't save */
+  onTickHabit: (habit: DueHabit, date: string, done: boolean) => Promise<string | null>;
 }
 
-export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpen, onMove, onRemove, onRestore, onCardio }: TrainWeekProps) {
-  const [menuFor, setMenuFor] = useState<TrainingSession | null>(null);
+export default function TrainWeek({
+  range,
+  weekStart,
+  today,
+  onWeekChange,
+  onOpen,
+  onMove,
+  onRemove,
+  onRestore,
+  onCardio,
+  onAddWorkout,
+  onTickHabit,
+}: TrainWeekProps) {
   const [confirmRemove, setConfirmRemove] = useState<TrainingSession | null>(null);
   const [justRemoved, setJustRemoved] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [habitErrors, setHabitErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!justRemoved) return;
@@ -53,7 +69,7 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
     setBusy(session.id);
     const ok = await onRemove(session);
     setBusy(null);
-    if (ok) setJustRemoved(session.id);
+    if (ok && !addedByClient(session)) setJustRemoved(session.id);
   };
 
   const restore = async (session: TrainingSession) => {
@@ -63,8 +79,26 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
     setJustRemoved(null);
   };
 
+  const tick = async (habit: DueHabit, date: string) => {
+    const id = `${date}:${habit.client_program_id}:${habit.key}`;
+    if (pending.has(id)) return;
+    setPending((prev) => new Set(prev).add(id));
+    setHabitErrors((prev) => {
+      const next = { ...prev };
+      delete next[date];
+      return next;
+    });
+    const problem = await onTickHabit(habit, date, !habit.done);
+    setPending((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    if (problem) setHabitErrors((prev) => ({ ...prev, [date]: problem }));
+  };
+
   return (
-    <div className="space-y-3">
+    <div>
       <WeekSelector
         label={weekRangeLabel(weekStart)}
         isCurrentWeek={weekStart === currentWeek}
@@ -75,18 +109,26 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
         allowFuture
       />
 
-      {!range ? null : (
-        <div className="bg-paper-raised rounded-card border border-line shadow-card divide-y divide-line overflow-hidden animate-fade-in">
+      {!range ? (
+        <WeekSkeleton />
+      ) : (
+        <div className="mt-3 bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden animate-fade-in">
           {days.map((day, i) => {
             const sessions = range.sessions.filter((s) => s.session_date === day);
             const cardioTarget = cardioTargetOn(range.programs, day);
             const cardioLogged = range.cardio.find((c) => c.log_date === day)?.minutes ?? null;
+            const showCardio = cardioTarget != null || cardioLogged != null;
+            const habits = habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], day);
+            const tickable = canTickOn(day, today);
+            const canAdd = canAddWorkoutOn(day, today);
             const isToday = day === today;
+            const quiet = sessions.length === 0 && !showCardio && habits.length === 0;
             return (
-              <div key={day} className={`flex gap-3 px-3 py-3 ${isToday ? 'bg-paper-inset/60' : ''}`}>
-                <div className="w-11 shrink-0 text-center pt-0.5">
+              <div key={day} className="flex gap-2 pl-2 pr-2 py-2">
+                <div className="w-11 shrink-0 text-center pt-2">
                   <div className={`text-[11px] font-medium ${isToday ? 'text-ink' : 'text-ink-muted'}`}>{WEEKDAY_SHORT[i]}</div>
                   <div
+                    aria-current={isToday ? 'date' : undefined}
                     className={`mx-auto mt-0.5 h-7 w-7 rounded-full flex items-center justify-center text-sm tabular-nums ${
                       isToday ? 'bg-ink text-white font-semibold' : 'text-ink-soft'
                     }`}
@@ -94,73 +136,96 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
                     {Number(day.slice(8, 10))}
                   </div>
                 </div>
-                <div className="min-w-0 flex-1 space-y-1.5 py-0.5">
-                  {sessions.length === 0 && cardioTarget == null && cardioLogged == null && (
-                    <div className="text-sm text-ink-faint pt-1.5">Rest</div>
-                  )}
+
+                <div className="min-w-0 flex-1">
+                  {quiet && <div className="text-[13px] text-ink-muted pt-2.5 pb-1 px-1">Rest</div>}
+
                   {sessions.map((session) => {
-                    const state = sessionState(session, today);
-                    const removed = state === 'removed';
-                    const canChange = session.status === 'planned' && session.sets.length === 0;
+                    const removed = session.status === 'removed';
                     return (
-                      <div key={session.id} className="flex items-center gap-1 animate-entry-in">
-                        <button
-                          onClick={() => (removed ? undefined : onOpen(session))}
-                          disabled={removed}
-                          className="min-w-0 flex-1 text-left flex items-center gap-2 min-h-[40px] rounded-ctrl -ml-1 px-1 hover:bg-paper-inset active:bg-paper-deep transition duration-150 disabled:hover:bg-transparent disabled:cursor-default"
-                        >
-                          <span className={`text-sm font-medium break-words ${removed ? 'text-ink-faint line-through' : 'text-ink'}`}>{session.name}</span>
-                          <StatePill
-                            state={state}
-                            label={removed ? (session.removed_by_client ? 'Removed' : 'Removed by coach') : undefined}
-                          />
-                        </button>
+                      <div key={session.id} className="flex items-center animate-entry-in">
                         {removed ? (
+                          <div className="min-w-0 flex-1 min-h-[52px] px-1 py-1.5 flex flex-col justify-center">
+                            <span className="text-[15px] font-medium text-ink-muted line-through break-words">{session.name}</span>
+                            <span className="text-xs text-ink-muted">{session.removed_by_client ? 'Removed by you' : 'Removed by your coach'}</span>
+                          </div>
+                        ) : (
                           <button
-                            onClick={() => restore(session)}
-                            disabled={busy === session.id}
-                            className="min-h-[40px] px-2.5 text-xs font-semibold text-ink rounded-ctrl hover:bg-paper-inset active:bg-paper-deep transition duration-150 disabled:opacity-50"
+                            type="button"
+                            onClick={() => onOpen(session)}
+                            className="min-w-0 flex-1 min-h-[52px] px-1 py-1.5 rounded-ctrl flex items-center gap-2 text-left hover:bg-paper-inset/60 active:bg-paper-inset transition-colors duration-150"
                           >
-                            {busy === session.id ? '…' : justRemoved === session.id ? 'Undo' : 'Restore'}
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[15px] font-medium text-ink break-words">{session.name}</span>
+                              <span className="block text-xs text-ink-muted tabular-nums">
+                                <LineParts parts={sessionLineParts(session, today)} />
+                              </span>
+                            </span>
+                            {!canMoveOrRemove(session) && <Chevron />}
                           </button>
-                        ) : canChange ? (
-                          <button
-                            onClick={() => setMenuFor(session)}
+                        )}
+                        {removed ? (
+                          <Button variant="text" size="sm" onClick={() => restore(session)} disabled={busy === session.id} className="px-2 shrink-0">
+                            {busy === session.id ? 'Restoring…' : justRemoved === session.id ? 'Undo' : 'Restore'}
+                          </Button>
+                        ) : canMoveOrRemove(session) ? (
+                          <OverflowMenu
+                            accessibilityLabel={`More for ${session.name}`}
                             disabled={busy === session.id}
-                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-ctrl text-ink-muted hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-                            aria-label={`Move or remove ${session.name}`}
-                          >
-                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                              <circle cx="5" cy="12" r="1.6" />
-                              <circle cx="12" cy="12" r="1.6" />
-                              <circle cx="19" cy="12" r="1.6" />
-                            </svg>
-                          </button>
+                            items={[
+                              { label: 'Move', onPress: () => onMove(session) },
+                              { label: 'Remove', destructive: true, onPress: () => setConfirmRemove(session) },
+                            ]}
+                          />
                         ) : null}
                       </div>
                     );
                   })}
-                  {(cardioTarget != null || cardioLogged != null) && (
-                    <button
-                      onClick={() => onCardio(day, cardioTarget, cardioLogged)}
-                      disabled={day > today}
-                      className="flex items-center gap-2 min-h-[32px] rounded-ctrl -ml-1 px-1 hover:bg-paper-inset active:bg-paper-deep transition duration-150 disabled:hover:bg-transparent disabled:cursor-default"
-                    >
-                      <span
-                        className={`h-5 w-5 rounded-full flex items-center justify-center ${
-                          cardioLogged != null ? 'bg-accent-500 text-white' : 'border-[1.5px] border-line-strong'
-                        }`}
-                      >
-                        {cardioLogged != null && (
-                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                          </svg>
-                        )}
-                      </span>
-                      <span className={`text-xs tabular-nums ${cardioLogged != null ? 'text-ink font-medium' : 'text-ink-muted'}`}>
-                        Cardio {cardioLogged ?? cardioTarget} min
-                      </span>
-                    </button>
+
+                  {(showCardio || habits.length > 0) && (
+                    <div className={`flex flex-wrap gap-x-4 px-1 ${day > today ? 'opacity-60' : ''}`}>
+                      {showCardio && (
+                        <button
+                          type="button"
+                          onClick={() => onCardio(day, cardioTarget, cardioLogged)}
+                          disabled={day > today}
+                          className="min-h-[36px] flex items-center gap-2 text-left disabled:cursor-default"
+                        >
+                          <TickBox on={cardioLogged != null} round size={18} />
+                          <span className={`text-[13px] tabular-nums ${cardioLogged != null ? 'text-ink' : 'text-ink-soft'}`}>
+                            Cardio {cardioLogged ?? cardioTarget} min
+                          </span>
+                        </button>
+                      )}
+                      {habits.map((habit) => (
+                        <button
+                          key={`${habit.client_program_id}:${habit.key}`}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={habit.done}
+                          onClick={() => tick(habit, day)}
+                          disabled={!tickable}
+                          className="min-h-[36px] flex items-center gap-2 text-left disabled:cursor-default"
+                        >
+                          <TickBox on={habit.done} size={18} />
+                          <span className={`text-[13px] break-words ${habit.done ? 'text-ink' : 'text-ink-soft'}`}>{habit.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {habitErrors[day] && (
+                    <p className="text-[11px] text-danger px-1 pb-1" role="alert">
+                      {habitErrors[day]}
+                    </p>
+                  )}
+
+                  {canAdd && (
+                    <Button variant="text" size="sm" onClick={() => onAddWorkout(day)} className="px-1 -my-0.5 text-ink-soft">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      Add a workout
+                    </Button>
                   )}
                 </div>
               </div>
@@ -169,42 +234,18 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
         </div>
       )}
 
-      <Sheet open={!!menuFor} title={menuFor?.name ?? ''} subtitle={menuFor ? dayShort(menuFor.session_date) : undefined} onClose={() => setMenuFor(null)}>
-        {menuFor && (
-          <div className="space-y-1 -mx-1">
-            <MenuItem
-              label="Open workout"
-              onPress={() => {
-                const s = menuFor;
-                setMenuFor(null);
-                onOpen(s);
-              }}
-            />
-            <MenuItem
-              label="Move to another day"
-              onPress={() => {
-                const s = menuFor;
-                setMenuFor(null);
-                onMove(s);
-              }}
-            />
-            <MenuItem
-              label="Remove from my week"
-              danger
-              onPress={() => {
-                const s = menuFor;
-                setMenuFor(null);
-                setConfirmRemove(s);
-              }}
-            />
-          </div>
-        )}
-      </Sheet>
+      {range && (range.habits?.items.length ?? 0) > 0 && (
+        <p className="text-xs text-ink-muted mx-0.5 mt-2.5">Habits tick for today and the 6 days before. Your coach sees them.</p>
+      )}
 
       <ConfirmDialog
         open={!!confirmRemove}
         title={`Remove ${confirmRemove?.name ?? 'this workout'}?`}
-        message="It comes off your calendar and your coach sees it was removed. You can undo it."
+        message={
+          confirmRemove && addedByClient(confirmRemove)
+            ? "You added this workout, so removing it deletes it. This can't be undone."
+            : 'It comes off your calendar and your coach sees it was removed. You can undo it.'
+        }
         confirmLabel="Remove"
         destructive
         onConfirm={() => confirmRemove && remove(confirmRemove)}
@@ -214,15 +255,21 @@ export default function TrainWeek({ range, weekStart, today, onWeekChange, onOpe
   );
 }
 
-function MenuItem({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+function WeekSkeleton() {
   return (
-    <button
-      onClick={onPress}
-      className={`w-full text-left min-h-[48px] px-3 rounded-ctrl text-sm font-medium hover:bg-paper-inset active:bg-paper-deep transition duration-150 ${
-        danger ? 'text-danger' : 'text-ink'
-      }`}
-    >
-      {label}
-    </button>
+    <div className="mt-3 bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden" aria-label="Loading your week">
+      {Array.from({ length: 7 }, (_, i) => (
+        <div key={i} className="flex gap-3 px-3 py-3">
+          <div className="w-9 shrink-0 flex flex-col items-center gap-1.5">
+            <Skeleton className="h-2.5 w-6" />
+            <Skeleton className="h-6 w-6 rounded-full" />
+          </div>
+          <div className="flex-1 pt-1.5 space-y-1.5">
+            <Skeleton className="h-3.5 w-32" />
+            <Skeleton className="h-3 w-24" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -1,15 +1,20 @@
 /**
- * CoachTable - the weekly grid: one row per client with the week's food,
- * training words and weight, and an open row with the weight chart and each
- * day's food (Table or Log) and training.
- * Stateless: expansion, view-mode, and data caches live in the parent and
- * arrive as props; all mutations are delegated through the on* callbacks.
+ * CoachTable - the weekly grid: one row per client with their targets, the
+ * week's averages, how far they ran from maintenance, their weight and each
+ * day's food pills with its training words (trained, missed, planned,
+ * cardio). Opening a row shows, on top, Cookbook and Training page, the
+ * weight with a small trend line and Table | Log; then seven day columns,
+ * each with the day's food, a thin line, its training and its habits.
+ * Exercise names open that exercise's progress in a pop-up.
+ * Expansion, view mode and the loaded data live in the parent and arrive as
+ * props; actions go back through the on* callbacks.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { format, addDays } from 'date-fns';
 import type { CoachAnalyticsRow, FoodEntry, MacroVisibility, MealPhoto } from '@/types';
-import { SkeletonRow } from '@/components/ui/Skeleton';
+import Button from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import DayTimeline from '@/components/admin/DayTimeline';
 import WeightCell from '@/components/admin/WeightCell';
@@ -17,9 +22,11 @@ import WeightStrip from '@/components/admin/WeightStrip';
 import type { WeightTrend } from '@/lib/db-weight';
 import { weighInOn } from '@/utils/weight';
 import { getCaloriesColor, getProteinColor, getDeficitDisplay } from '@/components/admin/helpers';
-import TrainingDayBlock from '@/components/training/admin/TrainingDayBlock';
+import TrainingDayBlock, { hasTrainingDay } from '@/components/training/admin/TrainingDayBlock';
+import ExerciseProgressDialog from '@/components/training/admin/ExerciseProgressDialog';
 import type { TrainingRange } from '@/types/training';
-import { cardioTargetOn } from '@/utils/training';
+import { cardioTargetOn, programOn } from '@/utils/training';
+import { habitsDueOn } from '@/utils/training-habits';
 import { appToday } from '@/utils/date';
 
 /** Training words under a day: trained, missed or planned, and cardio when ticked */
@@ -45,7 +52,7 @@ interface CoachTableProps {
   expandedRowViewMode: Map<string, 'table' | 'log'>;
   onToggleExpand: (userId: string) => void;
   onUpdateViewMode: (userId: string, mode: 'table' | 'log') => void;
-  /** Client timezone lookup — timelines render log times in the client's clock */
+  /** Client timezone lookup: timelines show log times in the client's clock */
   getTimezone?: (userId: string) => string | null | undefined;
   /** Client number-switch lookup: the day view shows carbs and fat only for
    *  a client who is shown them. The weekly grid stays calories and protein. */
@@ -67,8 +74,71 @@ interface CoachTableProps {
   onRetryTraining?: (userId: string) => void;
 }
 
-const headerCellClass =
-  'px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-ink-muted';
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** Client, Target, Wk avg, Daily ±, Week ±, Weight and the seven days */
+const COLUMNS = 13;
+
+const th = 'h-[38px] px-2 text-xs font-normal text-ink-muted whitespace-nowrap';
+
+const number = (n: number) => Math.round(Number(n) || 0).toLocaleString('en-US');
+
+/** "−72", "+80", "0": how far from maintenance (the colour says which way is good) */
+const signed = (n: number) => {
+  const v = Math.round(Number(n) || 0);
+  return v === 0 ? '0' : `${v < 0 ? '−' : '+'}${Math.abs(v).toLocaleString('en-US')}`;
+};
+
+const firstName = (fullName: string | null) => fullName?.trim().split(/\s+/)[0] || null;
+
+const wordColor: Record<NonNullable<TrainingDayMarker['word']>, string> = {
+  trained: 'text-ink',
+  missed: 'text-warn-text',
+  planned: 'text-ink-muted',
+};
+
+function BookIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+      <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5" />
+    </svg>
+  );
+}
+
+function DumbbellIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11" />
+    </svg>
+  );
+}
+
+function OpenRowSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading the week">
+      <div className="flex items-center gap-5 h-11">
+        <Skeleton className="h-3 w-20" />
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-3 w-64" />
+      </div>
+      <div className="grid grid-cols-7 gap-3.5 mt-1">
+        {DAY_NAMES.map((d) => (
+          <div key={d} className="pt-2.5 border-t border-line">
+            <Skeleton className="h-3.5 w-12" />
+            <div className="flex gap-1 mt-2">
+              <Skeleton className="h-[22px] w-12 rounded-full" />
+              <Skeleton className="h-[22px] w-10 rounded-full" />
+            </div>
+            <Skeleton className="h-3 w-full mt-3" />
+            <Skeleton className="h-2.5 w-14 mt-1.5" />
+            <Skeleton className="h-3 w-4/5 mt-3" />
+            <Skeleton className="h-2.5 w-14 mt-1.5" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function CoachTable({
   users,
@@ -94,174 +164,179 @@ export default function CoachTable({
 }: CoachTableProps) {
   const today = appToday();
   const weekKey = format(weekStart, 'yyyy-MM-dd');
+  const days = DAY_NAMES.map((name, idx) => {
+    const date = addDays(weekStart, idx);
+    return { name, date, key: format(date, 'yyyy-MM-dd') };
+  });
+  const [exercise, setExercise] = useState<{ userId: string; exerciseId: string; name: string } | null>(null);
+
   /** An open row's training for the week on screen (an older week's load never shows) */
   const rowTraining = (userId: string): RowTraining | null => {
     const entry = trainingData?.get(userId);
     return entry && entry.week === weekKey ? entry : null;
   };
+
   return (
     <div className="overflow-x-auto">
-      <table className="w-full">
+      <table className="w-full border-collapse">
         <thead>
-          <tr className="bg-paper-inset border-b border-line">
-            <th className={`${headerCellClass} text-left sticky left-0 bg-paper-inset z-10 scroll-edge-r`}>Client</th>
-            <th className={`${headerCellClass} text-left`}>Target</th>
-            <th className={`${headerCellClass} text-left`}>Weekly Avg</th>
-            <th className={`${headerCellClass} text-left`}>Daily Avg +-</th>
-            <th className={`${headerCellClass} text-left`}>Weekly Total</th>
-            <th className={`${headerCellClass} text-left`}>Weight</th>
-            <th className={`${headerCellClass} text-center`}>Mon</th>
-            <th className={`${headerCellClass} text-center`}>Tue</th>
-            <th className={`${headerCellClass} text-center`}>Wed</th>
-            <th className={`${headerCellClass} text-center`}>Thu</th>
-            <th className={`${headerCellClass} text-center`}>Fri</th>
-            <th className={`${headerCellClass} text-center`}>Sat</th>
-            <th className={`${headerCellClass} text-center`}>Sun</th>
+          <tr className="border-b border-line text-left">
+            <th className={`${th} pl-4 sticky left-0 bg-paper-raised z-10 scroll-edge-r`}>Client</th>
+            <th className={th}>Target</th>
+            <th className={th}>Wk avg</th>
+            <th className={th} title="The average day against maintenance">
+              Daily ±
+            </th>
+            <th className={th} title="The week against maintenance, over the days logged">
+              Week ±
+            </th>
+            <th className={th}>Weight</th>
+            {days.map((d) => (
+              <th key={d.key} className={`${th} text-center ${d.key === today ? 'text-ink font-medium' : ''}`}>
+                {d.name} {format(d.date, 'd')}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {users.map((user) => {
-            const deficitDisplay = getDeficitDisplay(user.daily_deficit, user.target_calories, user.maintenance_calories);
-            const weeklyDeficitDisplay = getDeficitDisplay(user.weekly_deficit, user.target_calories, user.maintenance_calories);
+          {users.map((user, rowIdx) => {
+            const daily = getDeficitDisplay(user.daily_deficit, user.target_calories, user.maintenance_calories);
+            const weekly = getDeficitDisplay(user.weekly_deficit, user.target_calories, user.maintenance_calories);
             const isExpanded = expandedRows.has(user.user_id);
             const isLoading = loadingExpanded.has(user.user_id);
             const weight = weightTrends?.get(user.user_id);
+            const name = user.full_name ?? user.email;
+            const training = rowTraining(user.user_id);
+            const range = training?.range ?? null;
+            const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
+            const anyLogged = !!range?.sessions.some((s) => s.sets.length > 0 && s.status !== 'removed');
 
             return (
               <React.Fragment key={user.user_id}>
-                {/* Main Row */}
-                <tr className="border-b border-line hover:bg-paper-inset transition-colors">
-                  <td className="px-4 py-4 text-sm text-ink font-medium sticky left-0 bg-paper-raised z-10 scroll-edge-r">
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => onToggleExpand(user.user_id)}
-                        className="p-1 hover:bg-paper-inset active:bg-paper-deep rounded transition-all"
-                        title={isExpanded ? 'Collapse' : 'Expand'}
+                <tr className={`group tabular-nums ${rowIdx > 0 ? 'border-t border-line-divider' : ''}`}>
+                  <td className="p-0 sticky left-0 bg-paper-raised z-10 scroll-edge-r">
+                    <button
+                      onClick={() => onToggleExpand(user.user_id)}
+                      aria-expanded={isExpanded}
+                      title={isExpanded ? `Close ${name}'s week` : `Open ${name}'s week`}
+                      className="w-full min-h-[56px] flex items-center gap-2 pl-4 pr-3 py-2.5 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
+                    >
+                      <svg
+                        className={`w-3 h-3 shrink-0 text-ink-muted transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                        aria-hidden
                       >
-                        <svg className={`w-4 h-4 text-ink-muted transition-transform ${isExpanded ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                        </svg>
-                      </button>
-                      <div className="min-w-0">
-                        <div className="truncate">{user.full_name ?? user.email}</div>
-                        {user.full_name && (
-                          <div className="text-xs text-ink-muted font-normal truncate">{user.email}</div>
-                        )}
-                      </div>
-                    </div>
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                      </svg>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-ink truncate max-w-[200px]">{name}</span>
+                        {user.full_name && <span className="block text-xs text-ink-muted truncate max-w-[200px]">{user.email}</span>}
+                      </span>
+                    </button>
                   </td>
-                  <td className="px-4 py-4 text-xs text-ink-soft">
-                    <div className="text-ink-muted mb-1">Maint: {user.maintenance_calories} cal</div>
-                    <div>{user.target_calories} cal</div>
-                    <div>{user.target_protein}g pro</div>
+                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] text-ink-soft whitespace-nowrap">
+                    {number(user.target_calories)}
+                    <br />
+                    <span className="text-ink-muted">{number(user.target_protein)}g</span>
                   </td>
-                  <td className="px-4 py-4 text-xs text-ink-soft">
-                    <div>{user.avg_calories} cal</div>
-                    <div>{user.avg_protein}g pro</div>
+                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] text-ink-soft whitespace-nowrap">
+                    {number(user.avg_calories)}
+                    <br />
+                    <span className="text-ink-muted">{number(user.avg_protein)}g</span>
                   </td>
-                  <td className="px-4 py-4 text-xs">
-                    <div className={`font-semibold ${deficitDisplay.color}`}>{deficitDisplay.label}</div>
+                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] whitespace-nowrap">
+                    <span className={`font-medium ${daily.color}`} title={`${daily.label} a day`}>
+                      {signed(user.daily_deficit)}
+                    </span>
+                    <br />
+                    {/* What the number is measured against */}
+                    <span className="text-[11px] text-ink-muted">maint {number(user.maintenance_calories)}</span>
                   </td>
-                  <td className="px-4 py-4 text-xs">
-                    <div className={`font-semibold ${weeklyDeficitDisplay.color}`}>{Math.abs(user.weekly_deficit)} cal</div>
-                    <div className="text-ink-faint text-xs mt-1">({user.days_logged} days)</div>
+                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] whitespace-nowrap">
+                    <span className={`font-medium ${weekly.color}`}>{signed(user.weekly_deficit)}</span>
+                    <br />
+                    <span className="text-[11px] text-ink-muted">
+                      {user.days_logged} {user.days_logged === 1 ? 'day' : 'days'}
+                    </span>
                   </td>
-                  <td className="px-4 py-4 text-xs">
+                  <td className="px-2 py-2.5 text-xs">
                     <WeightCell trend={weight} loading={weightLoading && !weightTrends} failed={weightFailed} today={today} />
                   </td>
-                  {/* Day 1-7 */}
-                  {[
-                    [user.d1_calories, user.d1_protein],
-                    [user.d2_calories, user.d2_protein],
-                    [user.d3_calories, user.d3_protein],
-                    [user.d4_calories, user.d4_protein],
-                    [user.d5_calories, user.d5_protein],
-                    [user.d6_calories, user.d6_protein],
-                    [user.d7_calories, user.d7_protein],
-                  ].map(([cal, pro], idx) => {
-                    const calColor = getCaloriesColor(cal, user.target_calories, user.maintenance_calories);
-                    const proColor = getProteinColor(Number(pro), user.target_protein);
-                    const dateStr = format(addDays(weekStart, idx), 'yyyy-MM-dd');
-                    const training = getTrainingMarker?.(user.user_id, dateStr) ?? null;
-
+                  {days.map((d, idx) => {
+                    const cal = Number(user[`d${idx + 1}_calories` as keyof CoachAnalyticsRow]) || 0;
+                    const pro = Number(user[`d${idx + 1}_protein` as keyof CoachAnalyticsRow]) || 0;
+                    const marker = getTrainingMarker?.(user.user_id, d.key) ?? null;
                     return (
-                      <td key={idx} className="px-2 py-4">
-                        {cal === 0 ? (
-                          <div className="text-center text-xs text-ink-faint">-</div>
-                        ) : (
-                          <div className="space-y-1">
-                            <div className={`px-2 py-1 rounded-full text-xs font-medium text-center tabular-nums ${calColor}`}>
-                              {cal}
-                            </div>
-                            <div className={`px-2 py-1 rounded-full text-xs font-medium text-center tabular-nums ${proColor}`}>
-                              {Number(pro).toFixed(0)}g
-                            </div>
-                          </div>
-                        )}
-                        {/* Training words: shown even on a day with no food */}
-                        {training && (
-                          <div className="mt-1 text-center text-[10px] leading-tight space-y-0.5">
-                            {training.word && (
-                              <div
-                                className={
-                                  training.word === 'trained'
-                                    ? 'font-semibold text-accent-700'
-                                    : training.word === 'missed'
-                                      ? 'font-medium text-warn'
-                                      : 'text-ink-faint'
-                                }
+                      <td key={d.key} className="px-1 py-2.5">
+                        <div className="flex flex-col items-center gap-[3px] min-w-[64px]">
+                          {cal === 0 ? (
+                            <span className="h-[47px] flex items-center text-xs text-ink-faint" aria-label="No food logged">
+                              –
+                            </span>
+                          ) : (
+                            <>
+                              <span
+                                className={`w-full max-w-[72px] h-[22px] rounded-full text-xs font-medium flex items-center justify-center ${getCaloriesColor(
+                                  cal,
+                                  user.target_calories,
+                                  user.maintenance_calories
+                                )}`}
                               >
-                                {training.word}
-                              </div>
-                            )}
-                            {training.cardio && <div className="font-medium text-accent-700">cardio</div>}
-                          </div>
-                        )}
+                                {cal.toLocaleString('en-US')}
+                              </span>
+                              <span
+                                className={`w-full max-w-[72px] h-[22px] rounded-full text-xs font-medium flex items-center justify-center ${getProteinColor(
+                                  pro,
+                                  user.target_protein
+                                )}`}
+                              >
+                                {pro.toFixed(0)}g
+                              </span>
+                            </>
+                          )}
+                          {/* Training words: shown even on a day with no food */}
+                          {marker?.word && <span className={`text-[11px] leading-tight ${wordColor[marker.word]}`}>{marker.word}</span>}
+                          {marker?.cardio && <span className="text-[11px] leading-tight text-ink">cardio</span>}
+                        </div>
                       </td>
                     );
                   })}
                 </tr>
 
-                {/* Expanded Row */}
                 {isExpanded && (
                   <tr>
-                    <td colSpan={13} className="px-4 py-6 bg-paper-raised border-t border-line/60">
+                    <td colSpan={COLUMNS} className="px-4 pt-1 pb-5 border-t border-line-divider">
                       {isLoading ? (
-                        <div>
-                          <SkeletonRow />
-                          <SkeletonRow />
-                          <SkeletonRow />
-                        </div>
+                        <OpenRowSkeleton />
                       ) : (
-                        <div>
-                          {/* Cookbook and Training, and the Table | Log switch */}
-                          <div className="flex items-center justify-between gap-2 mb-4">
-                            <div className="flex items-center gap-2">
+                        <div className="animate-fade-in">
+                          {/* Cookbook, Training page, the weight, and Table | Log */}
+                          <div className="flex items-center justify-between gap-x-4 gap-y-1 flex-wrap">
+                            <div className="flex items-center gap-x-[18px] gap-y-1 flex-wrap min-w-0">
                               {onOpenCookbook && (
-                                <button
-                                  onClick={() => onOpenCookbook(user.user_id, user.email)}
-                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-medium rounded-ctrl border border-line bg-paper-inset text-ink hover:bg-paper-deep active:scale-[0.97] transition duration-150 ease-spring"
-                                >
-                                  <svg className="w-3.5 h-3.5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                                  </svg>
+                                <Button variant="text" size="sm" onClick={() => onOpenCookbook(user.user_id, user.email)}>
+                                  <BookIcon />
                                   Cookbook
-                                </button>
+                                </Button>
                               )}
                               {onOpenTraining && (
-                                <button
-                                  onClick={() => onOpenTraining(user.user_id, user.email)}
-                                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 text-xs font-medium rounded-ctrl border border-line bg-paper-inset text-ink hover:bg-paper-deep active:scale-[0.97] transition duration-150 ease-spring"
-                                >
-                                  <svg className="w-3.5 h-3.5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11" />
-                                  </svg>
-                                  Training
-                                </button>
+                                <Button variant="text" size="sm" onClick={() => onOpenTraining(user.user_id, user.email)}>
+                                  <DumbbellIcon />
+                                  Training page
+                                </Button>
                               )}
-                              {rowTraining(user.user_id)?.range === null && (
-                                <span className="inline-flex items-center gap-2 text-xs text-danger" role="alert">
-                                  Training didn't load.
+                              <WeightStrip
+                                trend={weight}
+                                loading={weightLoading && !weightTrends}
+                                failed={weightFailed}
+                                onRetry={() => onRetryWeight?.()}
+                                today={today}
+                              />
+                              {training?.range === null && (
+                                <span className="text-xs text-danger" role="alert">
+                                  Training didn't load.{' '}
                                   {onRetryTraining && (
                                     <button
                                       onClick={() => onRetryTraining(user.user_id)}
@@ -278,60 +353,62 @@ export default function CoachTable({
                                 { value: 'table', label: 'Table' },
                                 { value: 'log', label: 'Log' },
                               ]}
-                              value={expandedRowViewMode.get(user.user_id) || 'table'}
+                              value={viewMode}
                               onChange={(v) => onUpdateViewMode(user.user_id, v as 'table' | 'log')}
                             />
                           </div>
 
-                          <WeightStrip
-                            trend={weight}
-                            loading={weightLoading && !weightTrends}
-                            failed={weightFailed}
-                            onRetry={() => onRetryWeight?.()}
-                            today={today}
-                          />
-
-                          <div className="overflow-x-auto">
-                            <div className="flex gap-6 min-w-max">
-                              {/* Render each day */}
-                              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((dayName, idx) => {
-                                const date = addDays(weekStart, idx);
-                                const dateStr = format(date, 'yyyy-MM-dd');
-                                const entries = expandedRowsData.get(user.user_id)?.[dateStr] || [];
-                                const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
-
-                                return (
-                                  <DayTimeline
-                                    key={dateStr}
-                                    dayName={dayName}
-                                    date={date}
-                                    entries={entries}
-                                    viewMode={viewMode === 'log' ? 'log' : 'table'}
-                                    targetCalories={user.target_calories}
-                                    targetProtein={user.target_protein}
-                                    maintenanceCalories={user.maintenance_calories}
-                                    timezone={getTimezone?.(user.user_id)}
-                                    photos={mealPhotosData?.get(user.user_id)}
-                                    clientVisibility={getMacroVisibility?.(user.user_id)}
-                                    weightKg={weight ? (weighInOn(weight.points, dateStr)?.kg ?? null) : undefined}
-                                    footer={(() => {
-                                      const range = rowTraining(user.user_id)?.range;
-                                      if (!range) return null;
-                                      return (
-                                        <TrainingDayBlock
-                                          date={dateStr}
-                                          sessions={range.sessions.filter((s) => s.session_date === dateStr)}
-                                          cardioLogged={range.cardio.find((c) => c.log_date === dateStr)?.minutes ?? null}
-                                          cardioTarget={cardioTargetOn(range.programs, dateStr)}
-                                          today={today}
-                                        />
-                                      );
-                                    })()}
-                                  />
-                                );
-                              })}
-                            </div>
+                          <div className="grid grid-cols-7 gap-3.5 min-w-[1036px] mt-1.5">
+                            {days.map((d) => {
+                              const entries = expandedRowsData.get(user.user_id)?.[d.key] || [];
+                              const sessions = range ? range.sessions.filter((s) => s.session_date === d.key) : [];
+                              const block = range
+                                ? {
+                                    sessions,
+                                    cardioLogged: range.cardio.find((c) => c.log_date === d.key)?.minutes ?? null,
+                                    cardioTarget: cardioTargetOn(range.programs, d.key),
+                                    habits: habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], d.key),
+                                    inProgram: programOn(range.programs, d.key) !== null,
+                                  }
+                                : null;
+                              return (
+                                <DayTimeline
+                                  key={d.key}
+                                  dayName={d.name}
+                                  date={d.date}
+                                  entries={entries}
+                                  viewMode={viewMode === 'log' ? 'log' : 'table'}
+                                  targetCalories={user.target_calories}
+                                  targetProtein={user.target_protein}
+                                  maintenanceCalories={user.maintenance_calories}
+                                  timezone={getTimezone?.(user.user_id)}
+                                  photos={mealPhotosData?.get(user.user_id)}
+                                  clientVisibility={getMacroVisibility?.(user.user_id)}
+                                  weightKg={weight ? (weighInOn(weight.points, d.key)?.kg ?? null) : null}
+                                  isToday={d.key === today}
+                                  isFuture={d.key > today}
+                                  footer={
+                                    block && hasTrainingDay(block) ? (
+                                      <TrainingDayBlock
+                                        date={d.key}
+                                        today={today}
+                                        {...block}
+                                        clientName={firstName(user.full_name)}
+                                        onOpenExercise={(exerciseId, exerciseName) =>
+                                          setExercise({ userId: user.user_id, exerciseId, name: exerciseName })
+                                        }
+                                      />
+                                    ) : null
+                                  }
+                                />
+                              );
+                            })}
                           </div>
+                          {anyLogged && (
+                            <p className="text-xs text-ink-muted mt-3.5">
+                              Click an exercise to see its progress. ↑ marks a top set that beat last time.
+                            </p>
+                          )}
                         </div>
                       )}
                     </td>
@@ -342,6 +419,15 @@ export default function CoachTable({
           })}
         </tbody>
       </table>
+
+      {exercise && (
+        <ExerciseProgressDialog
+          userId={exercise.userId}
+          exerciseId={exercise.exerciseId}
+          exerciseName={exercise.name}
+          onClose={() => setExercise(null)}
+        />
+      )}
     </div>
   );
 }

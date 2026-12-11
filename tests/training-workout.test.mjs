@@ -1,0 +1,315 @@
+/**
+ * Tests for the workout-screen helpers: the plan line and tempo in words,
+ * which exercise opens and which are finished, set progress, the best-set and
+ * top-set lines, how-to steps, who may remove what, the add-a-workout window,
+ * a workout row's sub line, the week label and the picker's "last time".
+ *
+ *   node --test tests/*.test.mjs
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ADD_WINDOW,
+  addedByClient,
+  alreadyOnDay,
+  bestLine,
+  blockProgress,
+  canAddWorkoutOn,
+  canMoveOrRemove,
+  canRemoveBlock,
+  dayMonthOf,
+  dayTitle,
+  finishedLine,
+  firstUnfinished,
+  foldedLine,
+  howToSteps,
+  lastTimeLabels,
+  MAX_SET_ROWS,
+  namesList,
+  nextUnfinished,
+  orderProgramWorkouts,
+  PICKER_PARTS,
+  planLine,
+  repsRange,
+  rowCount,
+  sessionLineParts,
+  sessionWeekLabel,
+  setProgress,
+  setText,
+  shortSetText,
+  tempoCode,
+  tempoSentence,
+} from '../utils/training-workout.ts';
+
+const TODAY = '2026-12-10'; // a Thursday
+
+const set = (block_key, set_index, reps = 8, weight_kg = 60, seconds = null) => ({
+  block_key,
+  set_index,
+  exercise_id: `ex-${block_key}`,
+  reps,
+  weight_kg,
+  seconds,
+});
+
+const block = (key, n = 3, extra = {}) => ({
+  key,
+  exercise_id: `ex-${key}`,
+  name: key,
+  kind: 'weight_reps',
+  sets: Array.from({ length: n }, () => ({ reps_min: 8, reps_max: 10 })),
+  ...extra,
+});
+
+// ============================================
+// WORDS
+// ============================================
+
+test('dayTitle and dayMonthOf', () => {
+  assert.equal(dayTitle(TODAY), 'Thursday 10 Dec');
+  assert.equal(dayTitle('2027-01-03'), 'Sunday 3 Jan');
+  assert.equal(dayMonthOf('2026-11-12', TODAY), '12 Nov');
+  assert.equal(dayMonthOf('2025-11-12', TODAY), '12 Nov 2025');
+});
+
+test('setText and shortSetText', () => {
+  assert.equal(setText('weight_reps', { reps: 5, weight_kg: 100, seconds: null }), '100 kg × 5');
+  assert.equal(setText('weight_reps', { reps: 8, weight_kg: 62.5, seconds: null }), '62.5 kg × 8');
+  assert.equal(setText('weight_reps', { reps: 8, weight_kg: 0, seconds: null }), '8 reps');
+  assert.equal(setText('weight_reps', { reps: 8, weight_kg: null, seconds: null }), '8 reps');
+  assert.equal(setText('reps', { reps: 1, weight_kg: null, seconds: null }), '1 rep');
+  assert.equal(setText('time', { reps: null, weight_kg: null, seconds: 45 }), '45s');
+  assert.equal(setText('time', { reps: null, weight_kg: null, seconds: 90 }), '1:30');
+  assert.equal(shortSetText('weight_reps', { reps: 5, weight_kg: 100, seconds: null }), '100 × 5');
+  assert.equal(shortSetText('reps', { reps: 12, weight_kg: null, seconds: null }), '12 reps');
+});
+
+test('repsRange uses an en dash for ranges', () => {
+  assert.equal(repsRange({ reps_min: 8, reps_max: 10 }), '8–10');
+  assert.equal(repsRange({ reps_min: 8, reps_max: 8 }), '8');
+  assert.equal(repsRange({ reps_min: 8 }), '8');
+  assert.equal(repsRange({ reps_max: 12 }), '12');
+  assert.equal(repsRange({}), null);
+});
+
+test('planLine: sets, reps, kilograms and the tempo as text', () => {
+  const tempo = { up: 1, top: 0, down: 3, bottom: 1 };
+  assert.equal(planLine({ kind: 'weight_reps', sets: [{ reps_min: 8, reps_max: 10 }, { reps_min: 8, reps_max: 10 }, { reps_min: 8, reps_max: 10 }], tempo }), '3 sets · 8–10 reps · tempo 1·0·3·1');
+  assert.equal(planLine({ kind: 'weight_reps', sets: [{ reps_min: 8, weight_kg: 60 }, { reps_min: 8, weight_kg: 60 }] }), '2 sets · 8 reps · 60 kg');
+  assert.equal(
+    planLine({ kind: 'weight_reps', sets: [{ reps_min: 12, weight_kg: 50 }, { reps_min: 10, weight_kg: 55 }, { reps_min: 8, weight_kg: 60 }] }),
+    '3 sets · 12, 10, 8 reps · 50, 55, 60 kg'
+  );
+  assert.equal(planLine({ kind: 'reps', sets: [{ reps_min: 1 }] }), '1 set · 1 rep');
+  assert.equal(planLine({ kind: 'time', sets: [{ seconds: 45 }, { seconds: 45 }] }), '2 sets · 45s');
+  // A client's added exercise: three empty sets
+  assert.equal(planLine({ kind: 'weight_reps', sets: [{}, {}, {}], tempo: null }), '3 sets');
+  assert.equal(planLine({ kind: 'weight_reps', sets: [{ reps_min: 8, reps_max: 10 }], tempo: { up: 'X', top: 0, down: 2, bottom: 0 } }), '1 set · 8–10 reps · tempo X·0·2·0');
+});
+
+test('tempo in the owner order: up, the top, down, the bottom', () => {
+  const t = { up: 1, top: 0, down: 3, bottom: 1 };
+  assert.equal(tempoCode(t), '1·0·3·1');
+  assert.equal(tempoSentence(t), '1s up, no pause at the top, 3s down, 1s pause at the bottom');
+  assert.equal(tempoSentence({ up: 'X', top: 2, down: 4, bottom: 0 }), 'explosive up, 2s pause at the top, 4s down, no pause at the bottom');
+});
+
+test('bestLine: the best before this workout, or a first time', () => {
+  assert.equal(bestLine('weight_reps', { reps: 8, weight_kg: 100, seconds: null, date: '2026-11-12' }, TODAY), 'Best set 100 kg × 8 on 12 Nov');
+  assert.equal(bestLine('reps', { reps: 15, weight_kg: null, seconds: null, date: '2025-03-02' }, TODAY), 'Best set 15 reps on 2 Mar 2025');
+  assert.equal(bestLine('weight_reps', null, TODAY), 'First time doing this one');
+  assert.equal(bestLine('time', undefined, TODAY), 'First time doing this one');
+});
+
+// ============================================
+// THE EXERCISE LIST
+// ============================================
+
+test('rowCount: the plan, extra rows, and never fewer than logged', () => {
+  const b = block('a', 3);
+  assert.equal(rowCount(b, []), 3);
+  assert.equal(rowCount(b, [], 2), 5);
+  assert.equal(rowCount(b, [set('a', 4)]), 5);
+  assert.equal(rowCount(b, [set('b', 7)]), 3);
+  assert.equal(rowCount(b, [], 500), MAX_SET_ROWS);
+});
+
+test('blockProgress: finished when every row is ticked', () => {
+  const b = block('a', 3);
+  assert.deepEqual(blockProgress(b, []), { logged: 0, rows: 3, finished: false });
+  assert.deepEqual(blockProgress(b, [set('a', 0), set('a', 1)]), { logged: 2, rows: 3, finished: false });
+  assert.deepEqual(blockProgress(b, [set('a', 0), set('a', 1), set('a', 2)]), { logged: 3, rows: 3, finished: true });
+  // An added row opens it up again until that row is ticked
+  assert.equal(blockProgress(b, [set('a', 0), set('a', 1), set('a', 2)], 1).finished, false);
+  assert.equal(blockProgress(b, [set('a', 0), set('a', 1), set('a', 2), set('a', 3)], 1).finished, true);
+  assert.equal(blockProgress({ key: 'z', sets: [] }, []).finished, false);
+});
+
+test('setProgress counts ticked rows out of rows shown', () => {
+  const blocks = [block('a', 4), block('b', 3), block('c', 3)];
+  assert.deepEqual(setProgress(blocks, []), { done: 0, total: 10 });
+  assert.deepEqual(setProgress(blocks, [set('a', 0), set('a', 1), set('b', 0)]), { done: 3, total: 10 });
+  assert.deepEqual(setProgress(blocks, [set('a', 0)], { b: 1 }), { done: 1, total: 11 });
+  assert.deepEqual(setProgress([], []), { done: 0, total: 0 });
+});
+
+test('firstUnfinished and nextUnfinished pick the exercise to open', () => {
+  const blocks = [block('a', 2), block('b', 2), block('c', 2)];
+  const aDone = [set('a', 0), set('a', 1)];
+  assert.equal(firstUnfinished(blocks, []), 'a');
+  assert.equal(firstUnfinished(blocks, aDone), 'b');
+  assert.equal(firstUnfinished(blocks, [...aDone, set('b', 0), set('b', 1), set('c', 0), set('c', 1)]), null);
+  assert.equal(firstUnfinished([], []), null);
+  // Finishing b opens c; finishing c (with a still open) goes back up to a
+  const bDone = [set('b', 0), set('b', 1)];
+  assert.equal(nextUnfinished(blocks, bDone, {}, 'b'), 'c');
+  assert.equal(nextUnfinished(blocks, [set('c', 0), set('c', 1)], {}, 'c'), 'a');
+  assert.equal(nextUnfinished(blocks, [...aDone, ...bDone, set('c', 0), set('c', 1)], {}, 'c'), null);
+});
+
+test('finishedLine and foldedLine', () => {
+  const b = block('a', 4);
+  const sets = [set('a', 0, 5, 95), set('a', 1, 5, 100), set('a', 2, 6, 97.5), set('a', 3, 4, 100)];
+  assert.equal(finishedLine(b, sets), 'Top set 100 kg × 5 · 4 of 4 sets');
+  assert.equal(finishedLine({ key: 'r', kind: 'reps', sets: [{}] }, [{ ...set('r', 0, 12, null) }]), 'Top set 12 reps · 1 of 1 set');
+  const c = block('c', 3, { tempo: { up: 1, top: 0, down: 3, bottom: 1 } });
+  assert.equal(foldedLine(c, []), '3 sets · 8–10 reps · tempo 1·0·3·1');
+  assert.equal(foldedLine(c, [set('c', 0)]), '3 sets · 8–10 reps · tempo 1·0·3·1 · 1 of 3 done');
+});
+
+test('howToSteps splits lines and drops typed numbering', () => {
+  const text = '1. Stand tall with the bar at your hips.\n\n2) Push your hips back.\n- Stop at a stretch.\n  Drive your hips forward.  ';
+  assert.deepEqual(howToSteps(text), [
+    'Stand tall with the bar at your hips.',
+    'Push your hips back.',
+    'Stop at a stretch.',
+    'Drive your hips forward.',
+  ]);
+  assert.deepEqual(howToSteps('10 reps a side, slow.'), ['10 reps a side, slow.']);
+  // One paragraph: a step per sentence, decimals kept whole
+  assert.deepEqual(
+    howToSteps('Lie with your eyes under the bar. Lower it to mid-chest, then press up. Add 2.5 kg when it moves fast.'),
+    ['Lie with your eyes under the bar.', 'Lower it to mid-chest, then press up.', 'Add 2.5 kg when it moves fast.']
+  );
+  assert.deepEqual(howToSteps('Brace. keep going'), ['Brace. keep going']);
+  assert.deepEqual(howToSteps(null), []);
+  assert.deepEqual(howToSteps('   \n  '), []);
+});
+
+// ============================================
+// WHAT THE CLIENT MAY CHANGE
+// ============================================
+
+test('canRemoveBlock: nothing ticked, and theirs to remove', () => {
+  const coach = { origin: 'schedule', status: 'planned', sets: [] };
+  const mine = { origin: 'client', status: 'planned', sets: [] };
+  assert.equal(canRemoveBlock(coach, { key: 'a' }), false);
+  assert.equal(canRemoveBlock(coach, { key: 'a', added_by_client: true }), true);
+  assert.equal(canRemoveBlock({ ...coach, origin: 'coach' }, { key: 'a', added_by_client: true }), true);
+  assert.equal(canRemoveBlock(mine, { key: 'a' }), true);
+  assert.equal(canRemoveBlock({ ...mine, sets: [set('a', 0)] }, { key: 'a' }), false);
+  assert.equal(canRemoveBlock({ ...mine, sets: [set('b', 0)] }, { key: 'a' }), true);
+  assert.equal(canRemoveBlock({ ...mine, status: 'removed' }, { key: 'a' }), false);
+});
+
+test('addedByClient and canMoveOrRemove', () => {
+  assert.equal(addedByClient({ origin: 'client' }), true);
+  assert.equal(addedByClient({ origin: 'coach' }), false);
+  assert.equal(canMoveOrRemove({ status: 'planned', sets: [] }), true);
+  assert.equal(canMoveOrRemove({ status: 'planned', sets: [set('a', 0)] }), false);
+  assert.equal(canMoveOrRemove({ status: 'done', sets: [] }), false);
+  assert.equal(canMoveOrRemove({ status: 'removed', sets: [] }), false);
+});
+
+test('canAddWorkoutOn: 6 days ago to 62 days ahead', () => {
+  assert.deepEqual(ADD_WINDOW, { back: 6, ahead: 62 });
+  assert.equal(canAddWorkoutOn(TODAY, TODAY), true);
+  assert.equal(canAddWorkoutOn('2026-12-04', TODAY), true);
+  assert.equal(canAddWorkoutOn('2026-12-03', TODAY), false);
+  assert.equal(canAddWorkoutOn('2027-02-10', TODAY), true);
+  assert.equal(canAddWorkoutOn('2027-02-11', TODAY), false);
+});
+
+// ============================================
+// ADD A WORKOUT
+// ============================================
+
+test('orderProgramWorkouts follows the schedule, then the rest', () => {
+  const workouts = [{ id: 'arms' }, { id: 'lowB' }, { id: 'upA' }, { id: 'lowA' }, { id: 'upB' }, { id: 'spare' }];
+  const content = {
+    phases: [
+      { weeks: 4, days: ['upA', 'lowA', null, 'upB', 'lowB', null, null] },
+      { weeks: 4, days: ['upA', 'lowA', 'arms', 'upB', 'lowB', null, null] },
+    ],
+  };
+  assert.deepEqual(orderProgramWorkouts(workouts, content).map((w) => w.id), ['upA', 'lowA', 'upB', 'lowB', 'arms', 'spare']);
+  assert.deepEqual(orderProgramWorkouts(workouts, null).map((w) => w.id), workouts.map((w) => w.id));
+});
+
+test('alreadyOnDay ignores removed workouts and other days', () => {
+  const sessions = [
+    { session_date: TODAY, status: 'planned', client_workout_id: 'lowA' },
+    { session_date: TODAY, status: 'removed', client_workout_id: 'upA' },
+    { session_date: '2026-12-11', status: 'planned', client_workout_id: 'upB' },
+  ];
+  assert.equal(alreadyOnDay('lowA', sessions, TODAY), true);
+  assert.equal(alreadyOnDay('upA', sessions, TODAY), false);
+  assert.equal(alreadyOnDay('upB', sessions, TODAY), false);
+});
+
+// ============================================
+// ROWS AND HEADERS
+// ============================================
+
+const text = (parts) => parts.map((p) => p.text).join(' · ');
+
+test('sessionLineParts: added by you, the state and the counts', () => {
+  const blocks = [block('a', 4), block('b', 5)];
+  const base = { origin: 'schedule', status: 'planned', session_date: TODAY, blocks, sets: [] };
+  assert.equal(text(sessionLineParts(base, TODAY)), '2 exercises · 9 sets');
+  assert.equal(text(sessionLineParts({ ...base, origin: 'client', status: 'done', sets: Array.from({ length: 9 }, (_, i) => set('a', i)) }, TODAY)), 'Added by you · done · 9 sets');
+  assert.equal(text(sessionLineParts({ ...base, sets: [set('a', 0), set('a', 1)] }, TODAY)), 'In progress · 2 of 9 sets');
+  const missed = sessionLineParts({ ...base, session_date: '2026-12-08' }, TODAY);
+  assert.equal(text(missed), 'Missed · 2 exercises · 9 sets');
+  assert.equal(missed[0].tone, 'warn');
+  assert.equal(text(sessionLineParts({ ...base, origin: 'client', blocks: [] }, TODAY)), 'Added by you · no exercises yet');
+  assert.equal(text(sessionLineParts({ ...base, blocks: [] }, TODAY)), 'No exercises yet');
+  assert.equal(text(sessionLineParts({ ...base, status: 'removed' }, TODAY)), 'Removed · 2 exercises · 9 sets');
+});
+
+test('sessionWeekLabel: the week of the program it belongs to', () => {
+  const programs = [{ id: 'p', start_date: '2026-10-12', content: { phases: [{ weeks: 8, days: [] }, { weeks: 4, days: [] }] } }];
+  assert.equal(sessionWeekLabel({ client_program_id: 'p', week_number: 9, session_date: TODAY }, programs), 'Week 9 of 12');
+  assert.equal(sessionWeekLabel({ client_program_id: 'p', week_number: null, session_date: TODAY }, programs), 'Week 9 of 12');
+  assert.equal(sessionWeekLabel({ client_program_id: null, week_number: null, session_date: TODAY }, programs), null);
+  assert.equal(sessionWeekLabel({ client_program_id: 'gone', week_number: 2, session_date: TODAY }, programs), null);
+});
+
+// ============================================
+// THE PICKER
+// ============================================
+
+test('lastTimeLabels: the top set of the latest workout', () => {
+  const labels = lastTimeLabels([
+    {
+      exercise_id: 'squat',
+      kind: 'weight_reps',
+      sessions: [
+        { session_id: 's1', date: '2026-11-30', workout: 'Lower A', sets: [{ set_index: 0, reps: 5, weight_kg: 105, seconds: null }] },
+        { session_id: 's2', date: '2026-12-07', workout: 'Lower A', sets: [{ set_index: 0, reps: 5, weight_kg: 95, seconds: null }, { set_index: 1, reps: 5, weight_kg: 100, seconds: null }] },
+      ],
+    },
+    { exercise_id: 'plank', kind: 'time', sessions: [{ session_id: 's3', date: '2026-12-01', workout: 'Core', sets: [{ set_index: 0, reps: null, weight_kg: null, seconds: 60 }] }] },
+    { exercise_id: 'never', kind: 'reps', sessions: [] },
+  ]);
+  assert.deepEqual(labels, { squat: 'last time 100 × 5', plank: 'last time 1:00' });
+});
+
+test('PICKER_PARTS and namesList', () => {
+  assert.deepEqual([...PICKER_PARTS], ['Legs', 'Glutes', 'Back', 'Chest', 'Shoulders', 'Arms', 'Core', 'Full body']);
+  assert.equal(namesList([]), '');
+  assert.equal(namesList(['Leg curl']), 'Leg curl');
+  assert.equal(namesList(['Leg curl', 'Hip thrust']), 'Leg curl and Hip thrust');
+  assert.equal(namesList(['A', 'B', 'C']), 'A, B and C');
+});

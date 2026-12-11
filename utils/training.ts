@@ -554,6 +554,11 @@ export function workoutProblem(name: string, blocks: WorkoutBlock[]): string | n
   return null;
 }
 
+/**
+ * The first problem with a program, in the server's words, or null. A
+ * program needs a training day, cardio or a running habit (one with no
+ * until date; ended habits don't count).
+ */
 export function programProblem(name: string, content: ProgramContent): string | null {
   if (!name.trim()) return 'Give the program a name.';
   if (name.trim().length > LIMITS.nameMax) return 'Program names can be up to 80 characters.';
@@ -567,7 +572,8 @@ export function programProblem(name: string, content: ProgramContent): string | 
     if (!Number.isInteger(cardio.minutes) || cardio.minutes < 1 || cardio.minutes > LIMITS.cardioMinutesMax) return 'Cardio needs a number of minutes from 1 to 600.';
     if (cardio.days.length === 0) return 'Pick at least one cardio day.';
   }
-  if (programWorkoutCount(content) === 0 && !cardio) return 'Pick at least one training day, or add cardio.';
+  const habits = (content.habits ?? []).filter((h) => !h.until).length;
+  if (programWorkoutCount(content) === 0 && !cardio && habits === 0) return 'Pick at least one training day, or add cardio or a habit.';
   return null;
 }
 

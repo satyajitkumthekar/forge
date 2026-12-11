@@ -1,26 +1,25 @@
 /**
- * DayTimeline - one day column of a user's food log, rendered as a
- * vertical timeline split into the same meal segments the client sees
- * ("Meal 1, 2, 3"), with per-entry timestamps and gaps between meals.
- * Display-only: totals/colors are pure derivations.
+ * DayTimeline - one day column of an open client row on the Admin page:
+ * the day and its weigh-in, the calorie and protein pills in their faint
+ * adherence colours, then each meal ("Meal 1 · 8:05 AM", in the same meal
+ * segments the client sees) with each food and its calories and protein.
+ * (The meal's own total isn't repeated: the narrow column reads cleaner.)
+ * The day's training goes underneath (footer), after a thin line.
+ * Display-only: totals and colours are pure derivations.
  *
+ * Table shows each food's name, Log what the client typed (and the time).
  * Staff always see calories and protein. Carbs and fat appear only for a
- * client who is shown them, as one faint line under the day, each meal and
- * each food; for everyone else this view is unchanged.
+ * client who is shown them, as one quiet line under the day and each food.
+ * A future day shows only its plan: no food part, no "No food logged".
  */
 
 import React, { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import type { FoodEntry, MacroVisibility, MealPhoto } from '@/types';
 import MealPhotoViewer from '@/components/MealPhotoViewer';
-import {
-  formatLogTime,
-  formatLogGap,
-  getCaloriesColor,
-  getProteinColor,
-} from '@/components/admin/helpers';
+import { formatLogTime, getCaloriesColor, getProteinColor } from '@/components/admin/helpers';
 import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
-import { carbsFatLine, carbsFatTotalLine, groupCarbsFatLine, summarizeCarbsFat } from '@/utils/macros';
+import { carbsFatLine, carbsFatTotalLine, summarizeCarbsFat } from '@/utils/macros';
 
 interface DayTimelineProps {
   dayName: string;
@@ -30,7 +29,7 @@ interface DayTimelineProps {
   targetCalories: number;
   targetProtein: number;
   maintenanceCalories: number;
-  /** Client's IANA timezone — log times render in THEIR clock */
+  /** Client's IANA timezone: log times read in THEIR clock */
   timezone?: string | null;
   /** Client's meal photos by meal id (kept 7 days) */
   photos?: Record<string, MealPhoto>;
@@ -38,10 +37,15 @@ interface DayTimelineProps {
   clientVisibility?: MacroVisibility;
   /** Shown under the food (the day's training) */
   footer?: React.ReactNode;
-  /** The day's weigh-in in kg; null = none that day; leave out for a
-   *  client who has never weighed in (nothing is shown) */
+  /** The day's weigh-in in kg; null or left out: none that day */
   weightKg?: number | null;
+  /** Today: a darker line on top and "· today" */
+  isToday?: boolean;
+  /** After today: only the plan shows */
+  isFuture?: boolean;
 }
+
+const pill = 'h-[22px] px-2 rounded-full text-xs font-medium inline-flex items-center tabular-nums';
 
 export default function DayTimeline({
   dayName,
@@ -56,9 +60,10 @@ export default function DayTimeline({
   clientVisibility,
   footer,
   weightKg,
+  isToday = false,
+  isFuture = false,
 }: DayTimelineProps) {
   const [viewing, setViewing] = useState<{ photo: MealPhoto; number: number } | null>(null);
-  // Calculate totals for this day
   const totalCal = entries.reduce((sum, e) => sum + e.calories, 0);
   const totalPro = entries.reduce((sum, e) => sum + e.protein, 0);
 
@@ -76,121 +81,84 @@ export default function DayTimeline({
 
   const calColor = getCaloriesColor(totalCal, targetCalories, maintenanceCalories);
   const proColor = getProteinColor(totalPro, targetProtein);
+  const hasFood = entries.length > 0;
+  const dayLabel = `${dayName} ${format(date, 'd')}`;
 
   return (
-    <div className="w-52 flex-shrink-0">
-      {/* Day Header with totals */}
-      <div className="mb-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <div className="text-xs font-semibold tracking-tight text-ink">{dayName} {format(date, 'M/d')}</div>
-          {weightKg !== undefined && (
-            <div className={`text-[11px] tabular-nums ${weightKg === null ? 'text-ink-faint' : 'font-medium text-ink-soft'}`}>
-              {weightKg === null ? 'no weigh-in' : `${weightKg.toFixed(1)} kg`}
-            </div>
-          )}
-        </div>
-        {totalCal === 0 ? (
-          <div className="text-xs text-ink-faint mt-1">-</div>
-        ) : (
-          <div className="flex gap-2 mt-1">
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${calColor}`}>
-              {totalCal}
-            </span>
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${proColor}`}>
-              {totalPro.toFixed(0)}g
-            </span>
-          </div>
-        )}
-        {dayCarbsFat && (
-          <div className="mt-1 text-[11px] text-ink-muted tabular-nums animate-fade-in">
-            {carbsFatTotalLine(dayCarbsFat, carbsFat)}
-            {/* A total that only covers some of the day's food says so */}
-            {dayCarbsFat.note && <div className="text-[10px] text-ink-faint">{dayCarbsFat.note}</div>}
-          </div>
-        )}
+    <div className={`min-w-0 pt-2.5 ${isToday ? 'border-t-2 border-ink' : 'border-t border-line'}`}>
+      <div className="flex items-baseline justify-between gap-1.5">
+        <span className="text-[13px] font-semibold text-ink whitespace-nowrap">
+          {dayLabel}
+          {isToday && <span className="font-normal text-ink-muted"> · today</span>}
+        </span>
+        {weightKg != null && <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap">{weightKg.toFixed(1)} kg</span>}
       </div>
 
-      {/* Vertical timeline, one block per meal */}
-      <div className="relative pl-5 max-h-48 overflow-y-auto">
-        {entries.length > 0 && (
-          <span className="absolute left-[3px] top-1 bottom-1 w-px bg-line" />
-        )}
-        {meals.map((meal, mealIdx) => {
-          // Gap is measured from the end of the previous sitting to this one
-          const gap = mealIdx > 0 ? formatLogGap(meals[mealIdx - 1].endedAt, meal.startedAt) : null;
-          const mealCarbsFat = groupCarbsFatLine(meal.entries, carbsFat);
-          return (
-            <React.Fragment key={meal.id}>
-              {gap && (
-                <div className="relative py-0.5">
-                  <span className="relative z-10 -ml-5 bg-paper-raised px-1 text-[10px] text-ink-faint tabular-nums">
-                    ↓ {gap}
-                  </span>
+      {hasFood ? (
+        <>
+          <div className="flex flex-wrap gap-1 mt-2">
+            <span className={`${pill} ${calColor}`}>{totalCal.toLocaleString('en-US')}</span>
+            <span className={`${pill} ${proColor}`}>{totalPro.toFixed(0)}g</span>
+          </div>
+          {dayCarbsFat && (
+            <div className="mt-1 text-[11px] text-ink-muted tabular-nums animate-fade-in">
+              {carbsFatTotalLine(dayCarbsFat, carbsFat)}
+              {/* A total that only covers some of the day's food says so */}
+              {dayCarbsFat.note && <div>{dayCarbsFat.note}</div>}
+            </div>
+          )}
+
+          {meals.map((meal, mealIdx) => {
+            const photo = photos?.[meal.id];
+            return (
+              <div key={meal.id} className={mealIdx === 0 ? 'mt-2' : 'mt-2.5'}>
+                {/* The meal and its time; each food below carries its own numbers */}
+                <div className="text-[11px] leading-[1.35] text-ink-muted tabular-nums">
+                  Meal {meal.number} · {formatMealTime(meal, timezone)}
                 </div>
-              )}
-              <div className={`relative ${mealIdx > 0 ? 'pt-1.5' : ''} pb-0.5`}>
-                <span className="absolute -left-[18px] top-[5px] h-[9px] w-[9px] rounded-full bg-ink" />
-                <div className="flex items-baseline justify-between gap-2">
-                  <div className="text-[11px] font-semibold text-ink-soft min-w-0">
-                    Meal {meal.number}
-                    <span className="font-normal text-ink-muted tabular-nums">
-                      {' · '}{formatMealTime(meal, timezone)}
-                    </span>
-                  </div>
-                  <div className="text-[10px] font-semibold text-ink-soft tabular-nums shrink-0">
-                    {meal.calories}c · {meal.protein.toFixed(0)}p
-                  </div>
-                </div>
-                {mealCarbsFat && (
-                  <div className="text-right text-[10px] text-ink-faint tabular-nums">{mealCarbsFat}</div>
-                )}
-                {photos?.[meal.id] && (
+                {photo && (
                   <button
-                    onClick={() => setViewing({ photo: photos[meal.id], number: meal.number })}
+                    onClick={() => setViewing({ photo, number: meal.number })}
                     className="mt-1 block rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted animate-fade-in"
                     aria-label={`View photo of Meal ${meal.number}`}
                   >
                     <img
-                      src={photos[meal.id].url}
+                      src={photo.url}
                       alt=""
-                      className="w-12 h-12 rounded-ctrl object-cover border border-line hover:opacity-90 transition-opacity duration-150"
+                      className="w-10 h-10 rounded-ctrl object-cover border border-line hover:opacity-90 transition-opacity duration-150"
                     />
                   </button>
                 )}
+                {meal.entries.map((entry, i) => {
+                  const entryCarbsFat = carbsFatLine(entry, carbsFat);
+                  return (
+                    <div key={entry.id} className={`py-[5px] animate-entry-in ${i > 0 ? 'border-t border-line-divider' : ''}`}>
+                      {/* break-words, never truncate: the coach must see full item names */}
+                      <div className="text-xs leading-[1.3] text-ink break-words">
+                        {viewMode === 'log' ? entry.description || entry.name : entry.name}
+                      </div>
+                      <div className="text-[11px] text-ink-muted tabular-nums">
+                        {entry.calories.toLocaleString('en-US')} · {Number(entry.protein).toFixed(0)}g
+                        {viewMode === 'log' && ` · ${formatLogTime(entry.created_at, timezone)}`}
+                      </div>
+                      {entryCarbsFat && <div className="text-[11px] text-ink-muted tabular-nums">{entryCarbsFat}</div>}
+                    </div>
+                  );
+                })}
               </div>
-              {meal.entries.map((entry) => {
-                const entryCarbsFat = carbsFatLine(entry, carbsFat);
-                return (
-                <div key={entry.id} className="relative py-1 animate-entry-in">
-                  <span className="absolute -left-[17px] top-[7px] h-[7px] w-[7px] rounded-full border border-line-strong bg-paper-raised" />
-                  <div className="flex items-baseline justify-between gap-2">
-                    {/* break-words, never truncate: the coach must see full item names */}
-                    <div className="text-xs font-medium text-ink min-w-0 flex-1 break-words">
-                      {viewMode === 'log' ? (entry.description || entry.name) : entry.name}
-                    </div>
-                    <div className="text-[10px] text-ink-faint tabular-nums shrink-0">
-                      {formatLogTime(entry.created_at, timezone)}
-                    </div>
-                  </div>
-                  <div className="text-[11px] text-ink-muted tabular-nums">
-                    {entry.calories}c · {Number(entry.protein).toFixed(0)}p
-                  </div>
-                  {entryCarbsFat && (
-                    <div className="text-[11px] text-ink-faint tabular-nums">{entryCarbsFat}</div>
-                  )}
-                </div>
-                );
-              })}
-            </React.Fragment>
-          );
-        })}
-      </div>
+            );
+          })}
+        </>
+      ) : (
+        !isFuture && <div className="text-xs text-ink-muted mt-2">No food logged</div>
+      )}
 
+      {footer && (hasFood || !isFuture ? <div className="h-px bg-line mt-2.5 mb-2" aria-hidden /> : <div className="h-[9px]" aria-hidden />)}
       {footer}
 
       <MealPhotoViewer
         photo={viewing?.photo ?? null}
-        title={viewing ? `Meal ${viewing.number}, ${dayName} ${format(date, 'M/d')}` : ''}
+        title={viewing ? `Meal ${viewing.number}, ${dayLabel}` : ''}
         onClose={() => setViewing(null)}
       />
     </div>

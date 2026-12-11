@@ -1,56 +1,96 @@
 /**
- * WorkoutLogger - the client's full-screen workout: the coach's instruction,
- * then one card per exercise (note, tempo, targets, last time's numbers) with
- * a row per set. Each tick saves that set on the spot; a failed save says so
- * on the row and nothing is held back to retry later.
+ * WorkoutLogger - the client's full-screen workout (mockup screens 3 and 4).
  *
- * A future workout opens as a preview ("Do it today" moves it). A past one
- * that was never started offers the same, or logging it on its own day.
+ * Top: the name, the day and "Week 9 of 12" (or "your own workout"), and a ⋯
+ * menu with Move, Rename (workouts they added), Save to my workouts and
+ * Remove. Under it a thin progress line, "5 of 17 sets done", and the
+ * coach's note in two lines with More.
+ *
+ * The exercises are one list with one open at a time: the first unfinished
+ * one opens; when its last set is ticked it folds about 600 ms later and the
+ * next unfinished one opens. Finished ones fold to a tick and their top set;
+ * the rest show their plan. An open exercise has its plan in one line and
+ * two tabs: Sets (best set before today, the coach's note, the set table,
+ * Add set) and How to do it (space for a future video, numbered steps, the
+ * tempo in words, the coach's note, body part and equipment).
+ *
+ * Each tick saves that set on the spot; a failed save says so on the row and
+ * nothing is held back to retry later. A future workout opens as a preview
+ * ("Do it today" moves it); a past one that was never started offers the
+ * same, or logging it on its own day. Finish workout is the one black button.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import ConfirmDialog from '@/components/training/ConfirmDialog';
+import Input from '@/components/ui/Input';
+import OverflowMenu, { type OverflowMenuItem } from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
-import StatePill from '@/components/training/StatePill';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
+import Sheet from '@/components/training/Sheet';
+import ExercisePickerSheet, { type PickOutcome } from '@/components/training/admin/ExercisePickerSheet';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
-import type { LoggedSet, SetTarget, TrainingSession, WorkoutBlock } from '@/types/training';
+import type { ClientProgram, Exercise, ExerciseHistory, LoggedSet, SetTarget, TrainingSession, WorkoutBlock } from '@/types/training';
 import Portal from './Portal';
 import {
-  blockSummary,
   dayShort,
   formatKg,
-  formatSet,
   lastTimeFor,
   newBests,
   parseDecimal,
   parseWhole,
   plural,
-  relativeDay,
-  repsText,
   resolveSetEntry,
-  sessionState,
-  tempoCode,
-  tempoWords,
   trainingErrorMessage,
   unloggedSetCount,
   type NewBest,
 } from '@/utils/training';
+import {
+  addedByClient,
+  bestLine,
+  blockProgress,
+  canMoveOrRemove,
+  canRemoveBlock,
+  finishedLine,
+  firstUnfinished,
+  foldedLine,
+  howToSteps,
+  lastTimeLabels,
+  MAX_SET_ROWS,
+  namesList,
+  nextUnfinished,
+  planLine,
+  rowCount,
+  sessionWeekLabel,
+  setProgress,
+  setText,
+  shortSetText,
+  tempoCode,
+  tempoSentence,
+} from '@/utils/training-workout';
 
 interface WorkoutLoggerProps {
   sessionId: string;
   /** Shown straight away while the latest copy loads */
   initial?: TrainingSession | null;
   today: string;
+  /** The client's programs (from the Train screen), for "Week 9 of 12" */
+  programs?: ClientProgram[];
   /** changed: something was saved, so the calendar should refresh */
   onClose: (changed: boolean) => void;
+  /** Opens the Train screen's day picker to move this workout */
+  onMove?: (session: TrainingSession) => void;
 }
 
 type Typed = { reps: string; kg: string; seconds: string };
+type Tab = 'sets' | 'how';
+type NameMode = 'rename' | 'save';
+
 const EMPTY: Typed = { reps: '', kg: '', seconds: '' };
-const MAX_SET_ROWS = 50;
+/** How long a finished exercise stays open before the next one opens */
+const FOLD_DELAY_MS = 600;
+const LIBRARY_TTL_MS = 10 * 60 * 1000;
 
 const rowKey = (blockKey: string, index: number) => `${blockKey}:${index}`;
 
@@ -71,6 +111,25 @@ function matchesLogged(kind: WorkoutBlock['kind'], typed: Typed, set: LoggedSet)
 
 const hasTyped = (t: Typed | undefined) => !!t && (t.reps.trim() !== '' || t.kg.trim() !== '' || t.seconds.trim() !== '');
 
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * The exercise library, read once every few minutes and shared by every
+ * workout opened meanwhile: the how-to text, body part and equipment, and
+ * the Add exercise list. A failed read is forgotten, so the next open reads again.
+ */
+let libraryCache: { at: number; load: Promise<Exercise[]> } | null = null;
+function loadLibrary(): Promise<Exercise[]> {
+  if (!libraryCache || Date.now() - libraryCache.at > LIBRARY_TTL_MS) {
+    const load = db.training.listExercises();
+    libraryCache = { at: Date.now(), load };
+    load.catch(() => {
+      if (libraryCache?.load === load) libraryCache = null;
+    });
+  }
+  return libraryCache.load;
+}
+
 interface Summary {
   sets: number;
   exercises: number;
@@ -78,20 +137,40 @@ interface Summary {
   bests: NewBest[];
 }
 
-export default function WorkoutLogger({ sessionId, initial, today, onClose }: WorkoutLoggerProps) {
+interface ExerciseInfo {
+  instructions: string | null;
+  bodyPart: string | null;
+  equipment: string | null;
+}
+
+export default function WorkoutLogger({ sessionId, initial, today, programs = [], onClose, onMove }: WorkoutLoggerProps) {
   const [session, setSession] = useState<TrainingSession | null>(initial ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, Typed>>({});
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState<Record<string, number>>({});
-  const [howTo, setHowTo] = useState<Record<string, string>>({});
-  const [openHowTo, setOpenHowTo] = useState<Set<string>>(new Set());
+  /** The open exercise; undefined until the workout is known, null when all are folded */
+  const [openKey, setOpenKey] = useState<string | null | undefined>(undefined);
+  const [tabs, setTabs] = useState<Record<string, Tab>>({});
+  const [library, setLibrary] = useState<Exercise[] | null>(null);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<Record<string, ExerciseInfo>>({});
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [lastTimes, setLastTimes] = useState<Record<string, string> | undefined>(undefined);
+  const [removingBlock, setRemovingBlock] = useState<string | null>(null);
   const [pastChoice, setPastChoice] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<'finish' | 'close' | null>(null);
+  const [confirm, setConfirm] = useState<'finish' | 'close' | 'remove' | null>(null);
+  const [nameSheet, setNameSheet] = useState<NameMode | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const changed = useRef(false);
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ session, extra });
+  latest.current = { session, extra };
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const blockEls = useRef(new Map<string, HTMLDivElement>());
+  const askedNotes = useRef(new Set<string>());
 
   const seedTyped = (s: TrainingSession) => {
     const next: Record<string, Typed> = {};
@@ -110,7 +189,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
       setSession(fresh);
       seedTyped(fresh);
     } catch (err) {
-      setLoadError(trainingErrorMessage(err, "Couldn't open this workout."));
+      setLoadError(trainingErrorMessage(err, "Couldn't open this workout. Check your connection and try again."));
     }
   }, [sessionId]);
 
@@ -120,20 +199,91 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  // The library's how-to text for each exercise (nice to have: no message if it fails)
+  const loadLib = useCallback(() => {
+    setLibraryError(null);
+    loadLibrary()
+      .then(setLibrary)
+      .catch((err) => setLibraryError(trainingErrorMessage(err, "Couldn't load the exercises. Check your connection and try again.")));
+  }, []);
+
   useEffect(() => {
-    if (!session) return;
-    const ids = Array.from(new Set(session.blocks.map((b) => b.exercise_id)));
+    loadLib();
+  }, [loadLib]);
+
+  // "last time 100 × 5" in Add exercise is a nice extra: if it can't load,
+  // the list works without it (and the next time the list opens asks again)
+  const lastTimesAsked = useRef(false);
+  const loadLastTimes = useCallback(
+    (userId: string) => {
+      if (lastTimesAsked.current) return;
+      lastTimesAsked.current = true;
+      db.training
+        .progress(userId, today)
+        .then((p) => setLastTimes(lastTimeLabels(p.exercises)))
+        .catch(() => {
+          lastTimesAsked.current = false;
+        });
+    },
+    [today]
+  );
+
+  // A workout with nothing in it yet (one just started from scratch) opens
+  // straight onto Add exercises
+  const autoPicked = useRef(false);
+  useEffect(() => {
+    if (!session || autoPicked.current) return;
+    autoPicked.current = true;
+    if (session.blocks.length === 0 && session.status === 'planned') {
+      setPickerOpen(true);
+      loadLastTimes(session.user_id);
+    }
+  }, [session, loadLastTimes]);
+
+  // The first unfinished exercise opens, once the workout is known
+  useEffect(() => {
+    if (!session || openKey !== undefined) return;
+    setOpenKey(firstUnfinished(session.blocks, session.sets) ?? null);
+  }, [session, openKey]);
+
+  // Exercises since retired from the library still get their how-to
+  const blockIds = session ? Array.from(new Set(session.blocks.map((b) => b.exercise_id))).sort().join(',') : '';
+  useEffect(() => {
+    if (!library || !blockIds) return;
+    const known = new Set(library.map((e) => e.id));
+    const missing = blockIds.split(',').filter((id) => !known.has(id) && !askedNotes.current.has(id));
+    if (missing.length === 0) return;
+    missing.forEach((id) => askedNotes.current.add(id));
     db.training
-      .exerciseNotes(ids)
-      .then((rows) => {
-        const map: Record<string, string> = {};
-        for (const row of rows) if (row.instructions) map[row.id] = row.instructions;
-        setHowTo(map);
-      })
+      .exerciseNotes(missing)
+      .then((rows) =>
+        setFallback((prev) => {
+          const next = { ...prev };
+          for (const row of rows) next[row.id] = { instructions: row.instructions, bodyPart: null, equipment: row.equipment };
+          return next;
+        })
+      )
       .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id]);
+  }, [library, blockIds]);
+
+  // An exercise that opens comes into view (its name at the top) if it isn't
+  useEffect(() => {
+    if (!openKey) return;
+    const el = blockEls.current.get(openKey);
+    const scroller = scrollRef.current;
+    if (!el || !scroller) return;
+    const r = el.getBoundingClientRect();
+    const s = scroller.getBoundingClientRect();
+    if (r.top < s.top + 4 || r.top > s.bottom - 220) {
+      scroller.scrollBy({ top: r.top - s.top - 8, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    }
+  }, [openKey]);
+
+  useEffect(
+    () => () => {
+      if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    },
+    []
+  );
 
   const logged = useMemo(() => {
     const map = new Map<string, LoggedSet>();
@@ -141,48 +291,65 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
     return map;
   }, [session]);
 
+  const libraryById = useMemo(() => new Map((library ?? []).map((e) => [e.id, e])), [library]);
+
+  // ============================================
+  // LOADING AND ERROR
+  // ============================================
+
   if (!session) {
     return (
       <Shell title="Workout" onBack={() => onClose(false)}>
         {loadError ? (
           <div className="text-center py-16">
-            <p className="text-sm text-ink">{loadError}</p>
-            <Button variant="secondary" size="sm" className="mt-3" onClick={load}>
+            <p className="text-sm text-ink" role="alert">
+              {loadError}
+            </p>
+            <Button variant="text" size="sm" onClick={load}>
               Try again
             </Button>
           </div>
         ) : (
-          <div className="space-y-3">
-            <Skeleton className="h-16 w-full rounded-card" />
-            <Skeleton className="h-48 w-full rounded-card" />
-            <Skeleton className="h-48 w-full rounded-card" />
+          <div aria-label="Loading the workout">
+            <Skeleton className="h-[3px] w-full rounded-full" />
+            <Skeleton className="h-3 w-28 mt-2" />
+            <Skeleton className="h-3 w-full mt-4" />
+            <Skeleton className="h-3 w-2/3 mt-1.5" />
+            <div className="mt-4 rounded-card border border-line bg-paper-raised divide-y divide-line-divider">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="px-4 py-3.5">
+                  <Skeleton className="h-3.5 w-36" />
+                  <Skeleton className="h-3 w-44 mt-1.5" />
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </Shell>
     );
   }
 
-  const state = sessionState(session, today);
+  // ============================================
+  // WHAT THIS WORKOUT ALLOWS
+  // ============================================
+
   const isFuture = session.session_date > today;
   const isRemoved = session.status === 'removed';
   const readOnly = isFuture || isRemoved;
   const neverStarted = session.status === 'planned' && session.sets.length === 0;
   const showPastChoice = !readOnly && neverStarted && session.session_date < today && !pastChoice;
+  const mine = addedByClient(session);
+  const subtitle = [dayShort(session.session_date), mine ? 'your own workout' : sessionWeekLabel(session, programs)].filter(Boolean).join(' · ');
+  const progress = setProgress(session.blocks, session.sets, extra);
+  const loggedCount = session.sets.length;
+  const notTicked = unloggedSetCount(session);
 
-  const rowCount = (block: WorkoutBlock) => {
-    const loggedMax = session.sets
-      .filter((s) => s.block_key === block.key)
-      .reduce((m, s) => Math.max(m, s.set_index + 1), 0);
-    return Math.min(MAX_SET_ROWS, Math.max(block.sets.length + (extra[block.key] ?? 0), loggedMax));
-  };
-
-  const targetFor = (block: WorkoutBlock, index: number): SetTarget | undefined =>
-    block.sets[index] ?? block.sets[block.sets.length - 1];
+  const targetFor = (block: WorkoutBlock, index: number): SetTarget | undefined => block.sets[index] ?? block.sets[block.sets.length - 1];
 
   const unsavedCount = (() => {
     let n = 0;
     for (const block of session.blocks) {
-      for (let i = 0; i < rowCount(block); i++) {
+      for (let i = 0; i < rowCount(block, session.sets, extra[block.key] ?? 0); i++) {
         const key = rowKey(block.key, i);
         const set = logged.get(key);
         const t = typed[key];
@@ -191,6 +358,44 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
     }
     return n;
   })();
+
+  const exerciseInfo = (id: string): ExerciseInfo | null => {
+    const e = libraryById.get(id);
+    if (e) return { instructions: e.instructions, bodyPart: e.body_part, equipment: e.equipment };
+    return fallback[id] ?? null;
+  };
+
+  // ============================================
+  // OPENING AND FOLDING
+  // ============================================
+
+  const cancelAdvance = () => {
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    advanceTimer.current = null;
+  };
+
+  const toggleBlock = (key: string) => {
+    cancelAdvance();
+    setOpenKey((current) => (current === key ? null : key));
+  };
+
+  // After the last set of an exercise is ticked: a moment to see it, then
+  // it folds and the next unfinished one opens (unless they moved on)
+  const scheduleAdvance = (blockKey: string) => {
+    cancelAdvance();
+    advanceTimer.current = setTimeout(() => {
+      advanceTimer.current = null;
+      const { session: s, extra: x } = latest.current;
+      if (!s) return;
+      const block = s.blocks.find((b) => b.key === blockKey);
+      if (!block || !blockProgress(block, s.sets, x[blockKey] ?? 0).finished) return;
+      setOpenKey((current) => (current === blockKey ? nextUnfinished(s.blocks, s.sets, x, blockKey) : current));
+    }, FOLD_DELAY_MS);
+  };
+
+  // ============================================
+  // TICKING SETS
+  // ============================================
 
   const setRowError = (key: string, message: string | null) =>
     setRowErrors((prev) => {
@@ -230,7 +435,12 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
         setSession((s) => {
           if (!s) return s;
           const sets = s.sets.filter((x) => !(x.block_key === block.key && x.set_index === index));
-          return { ...s, sets, status: sets.length === 0 && s.status === 'done' ? 'planned' : s.status, started_at: sets.length === 0 ? null : s.started_at };
+          return {
+            ...s,
+            sets,
+            status: sets.length === 0 && s.status === 'done' ? 'planned' : s.status,
+            started_at: sets.length === 0 ? null : s.started_at,
+          };
         });
       } catch (err) {
         setRowError(key, failMessage(err, index + 1));
@@ -245,6 +455,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
       setRowError(key, resolved.error);
       return;
     }
+    const wasFinished = blockProgress(block, session.sets, extra[block.key] ?? 0).finished;
     markSaving(key, true);
     setRowError(key, null);
     try {
@@ -258,12 +469,17 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
         return { ...s, sets, started_at: s.started_at ?? new Date().toISOString() };
       });
       setPastChoice(true);
+      if (!wasFinished) scheduleAdvance(block.key);
     } catch (err) {
       setRowError(key, failMessage(err, index + 1));
     } finally {
       markSaving(key, false);
     }
   };
+
+  // ============================================
+  // THE WHOLE WORKOUT
+  // ============================================
 
   const moveToToday = async () => {
     setBusy(true);
@@ -274,7 +490,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
       setPastChoice(true);
       toast.success(`${session.name} moved to today`);
     } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't move it. Try again."));
+      toast.error(trainingErrorMessage(err, "Couldn't move it. Check your connection and try again."));
     } finally {
       setBusy(false);
     }
@@ -287,8 +503,23 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
       changed.current = true;
       setSession({ ...session, status: 'planned', removed_by_client: false });
     } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't restore it. Try again."));
+      toast.error(trainingErrorMessage(err, "Couldn't restore it. Check your connection and try again."));
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeWorkout = async () => {
+    setConfirm(null);
+    setBusy(true);
+    try {
+      // One they added goes for good; their coach's is marked removed (and can come back)
+      if (mine) await db.training.deleteSession(session.id);
+      else await db.training.removeSession(session.id);
+      toast.success(mine ? `${session.name} removed` : `${session.name} removed. You can restore it from Week.`);
+      onClose(true);
+    } catch (err) {
+      toast.error(trainingErrorMessage(err, "Couldn't remove it. Check your connection and try again."));
       setBusy(false);
     }
   };
@@ -299,6 +530,7 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
     try {
       await db.training.finishSession(session.id);
       changed.current = true;
+      cancelAdvance();
       const now = new Date();
       const started = session.started_at ? new Date(session.started_at) : null;
       const minutes = started ? Math.round((now.getTime() - started.getTime()) / 60000) : null;
@@ -310,233 +542,471 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
       });
       setSession({ ...session, status: 'done', completed_at: session.completed_at ?? now.toISOString() });
     } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't finish the workout. Try again."));
+      toast.error(trainingErrorMessage(err, "Couldn't finish the workout. Check your connection and try again."));
     } finally {
       setBusy(false);
     }
   };
 
   const requestClose = () => {
-    if (unsavedCount > 0 && !readOnly) setConfirm('close');
+    if (unsavedCount > 0 && !readOnly && !summary) setConfirm('close');
     else onClose(changed.current);
   };
 
-  if (summary) {
-    return (
-      <Shell title={session.name} subtitle={relativeDay(session.session_date, today)} onBack={() => onClose(true)}>
-        <div className="text-center pt-10 pb-6 animate-entry-in">
-          <div className="mx-auto h-16 w-16 rounded-full bg-accent-500 text-white flex items-center justify-center shadow-card">
-            <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-          <h2 className="mt-4 text-lg font-semibold tracking-tight text-ink">Workout done</h2>
-          <p className="mt-1 text-sm text-ink-muted tabular-nums">
-            {plural(summary.sets, 'set')} · {plural(summary.exercises, 'exercise')}
-            {summary.minutes ? ` · ${summary.minutes} min` : ''}
-          </p>
-        </div>
-        {summary.bests.length > 0 && (
-          <Card className="p-4 animate-entry-in">
-            <div className="text-[13px] font-semibold text-ink mb-2">
-              {summary.bests.length === 1 ? 'New best' : 'New bests'}
-            </div>
-            <div className="space-y-1.5">
-              {summary.bests.map((best) => (
-                <div key={best.name} className="flex items-baseline justify-between gap-3">
-                  <span className="text-sm text-ink">{best.name}</span>
-                  <span className="text-sm font-semibold text-ink tabular-nums">{formatSet(best.kind, best.set)}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-        <div className="pt-6">
-          <Button fullWidth onClick={() => onClose(true)}>
-            Done
-          </Button>
-        </div>
-      </Shell>
-    );
+  // ============================================
+  // ADDING AND REMOVING EXERCISES
+  // ============================================
+
+  const openPicker = () => {
+    setPickerOpen(true);
+    if (!library) loadLib();
+    loadLastTimes(session.user_id);
+  };
+
+  // One at a time, in the order ticked; one that fails is named and stays ticked
+  const addPicked = async (picked: Exercise[]): Promise<PickOutcome | void> => {
+    const before = new Set(session.blocks.map((b) => b.key));
+    let fresh: TrainingSession | null = null;
+    const failed: { exercise: Exercise; message: string }[] = [];
+    for (const exercise of picked) {
+      try {
+        fresh = await db.training.addExercise(session.id, exercise.id, today);
+      } catch (err) {
+        failed.push({ exercise, message: trainingErrorMessage(err, '') });
+      }
+    }
+    if (fresh) {
+      const next = fresh;
+      changed.current = true;
+      setSession(next);
+      const firstNew = next.blocks.find((b) => !before.has(b.key));
+      if (firstNew) setOpenKey((current) => current ?? firstNew.key);
+    }
+    if (failed.length === 0) {
+      setPickerOpen(false);
+      return;
+    }
+    const first = failed[0].message;
+    const reason = !first || first.startsWith("Couldn't reach") ? 'Check your connection and try again.' : first;
+    return {
+      failedIds: failed.map((f) => f.exercise.id),
+      error: `Couldn't add ${namesList(failed.map((f) => f.exercise.name))}. ${reason}`,
+    };
+  };
+
+  const removeBlock = async (block: WorkoutBlock) => {
+    setRemovingBlock(block.key);
+    try {
+      const fresh = await db.training.removeExercise(session.id, block.key);
+      changed.current = true;
+      setSession(fresh);
+      setOpenKey((current) => (current === block.key ? firstUnfinished(fresh.blocks, fresh.sets, extra) : current));
+    } catch (err) {
+      toast.error(trainingErrorMessage(err, `Couldn't remove ${block.name}. Check your connection and try again.`));
+    } finally {
+      setRemovingBlock(null);
+    }
+  };
+
+  // ============================================
+  // NAMES: RENAME AND SAVE TO MY WORKOUTS
+  // ============================================
+
+  const submitName = async (name: string): Promise<string | null> => {
+    try {
+      if (nameSheet === 'rename') {
+        await db.training.renameSession(session.id, name);
+        changed.current = true;
+        setSession((s) => (s ? { ...s, name } : s));
+        setNameSheet(null);
+        toast.success('Renamed');
+      } else {
+        await db.training.saveMyWorkout(session.id, name);
+        setNameSheet(null);
+        toast.success(`Saved. ${name} is under Saved by you in Add a workout.`);
+      }
+      return null;
+    } catch (err) {
+      return trainingErrorMessage(err, "Couldn't save. Check your connection and try again.");
+    }
+  };
+
+  // ============================================
+  // THE SCREEN
+  // ============================================
+
+  const menuItems: OverflowMenuItem[] = [];
+  if (!summary) {
+    if (onMove && canMoveOrRemove(session)) menuItems.push({ label: 'Move', onPress: () => onMove(session) });
+    if (mine && !isRemoved) menuItems.push({ label: 'Rename', onPress: () => setNameSheet('rename') });
+    if (session.blocks.length > 0) menuItems.push({ label: 'Save to my workouts', onPress: () => setNameSheet('save') });
+    if (canMoveOrRemove(session)) menuItems.push({ label: 'Remove', destructive: true, onPress: () => setConfirm('remove') });
   }
 
-  const loggedCount = session.sets.length;
-  const notTicked = unloggedSetCount(session);
+  const footer = summary ? (
+    <Button fullWidth className="min-h-[48px]" onClick={() => onClose(true)}>
+      Done
+    </Button>
+  ) : isRemoved ? (
+    <Button fullWidth className="min-h-[48px]" onClick={restore} disabled={busy}>
+      {busy ? 'Restoring…' : 'Restore workout'}
+    </Button>
+  ) : isFuture ? (
+    neverStarted ? (
+      <Button fullWidth className="min-h-[48px]" onClick={moveToToday} disabled={busy}>
+        {busy ? 'Moving…' : 'Do it today'}
+      </Button>
+    ) : null
+  ) : session.status === 'done' ? null : (
+    <div className="w-full">
+      <Button
+        fullWidth
+        className="min-h-[48px]"
+        onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
+        disabled={busy || loggedCount === 0}
+      >
+        {busy ? 'Finishing…' : 'Finish workout'}
+      </Button>
+      {loggedCount === 0 && (
+        <p className="text-[11px] text-ink-muted text-center mt-1.5">
+          {session.blocks.length === 0 ? 'Add an exercise to start.' : 'Tick a set to start. Each tick saves straight away.'}
+        </p>
+      )}
+    </div>
+  );
+
+  const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
+    const count = rowCount(block, session.sets, extra[block.key] ?? 0);
+    return (
+      <>
+        <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today)}</div>
+        {block.notes && (
+          <div className="text-xs text-ink-soft mt-0.5 truncate" title={block.notes}>
+            Coach: {block.notes}
+          </div>
+        )}
+
+        <div className={`grid ${gridCols(block.kind)} gap-2 items-center mt-3 text-[11px] text-ink-muted`}>
+          <span>Set</span>
+          <span>Last time</span>
+          {block.kind === 'weight_reps' && <span className="text-center">kg</span>}
+          <span className="text-center">{block.kind === 'time' ? 'Seconds' : 'Reps'}</span>
+          <span className="sr-only">Tick</span>
+        </div>
+        {Array.from({ length: count }, (_, i) => {
+          const key = rowKey(block.key, i);
+          const set = logged.get(key);
+          const t = typed[key] ?? EMPTY;
+          const last = lastTimeFor(history?.last, i);
+          return (
+            <SetRow
+              key={key}
+              kind={block.kind}
+              index={i}
+              target={targetFor(block, i)}
+              last={last ? shortSetText(block.kind, last) : null}
+              typed={t}
+              logged={!!set}
+              dirty={!!set && !matchesLogged(block.kind, t, set)}
+              saving={saving.has(key)}
+              error={rowErrors[key] ?? null}
+              disabled={readOnly}
+              onChange={(patch) => {
+                setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
+                if (rowErrors[key]) setRowError(key, null);
+              }}
+              onTick={() => tick(block, i)}
+            />
+          );
+        })}
+        {!readOnly && count < MAX_SET_ROWS && (
+          <button
+            type="button"
+            onClick={() => setExtra((prev) => ({ ...prev, [block.key]: count + 1 - block.sets.length }))}
+            className="h-9 text-[13px] font-medium text-ink-soft hover:text-ink transition-colors duration-150"
+          >
+            Add set
+          </button>
+        )}
+      </>
+    );
+  };
+
+  const renderHow = (block: WorkoutBlock) => {
+    const info = exerciseInfo(block.exercise_id);
+    const steps = howToSteps(info?.instructions);
+    const where = [info?.bodyPart, info?.equipment].filter(Boolean).join(' · ');
+    return (
+      <div className="pb-2">
+        <ExerciseVideo exerciseId={block.exercise_id} />
+        {!info && !libraryError && library === null ? (
+          <div className="mt-3.5 space-y-2" aria-label="Loading how to do it">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-5/6" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+        ) : !info && libraryError ? (
+          <div className="mt-3.5">
+            <p className="text-[13px] text-ink" role="alert">
+              {libraryError}
+            </p>
+            <Button variant="text" size="sm" onClick={loadLib}>
+              Try again
+            </Button>
+          </div>
+        ) : steps.length === 1 ? (
+          <p className="mt-3.5 text-sm leading-[1.45] text-ink break-words">{steps[0]}</p>
+        ) : steps.length > 1 ? (
+          <ol className="mt-3.5">
+            {steps.map((step, i) => (
+              <li key={i} className="flex gap-2.5 py-[5px] text-sm leading-[1.45] text-ink">
+                <span className="w-4 shrink-0 text-ink-muted tabular-nums">{i + 1}</span>
+                <span className="min-w-0 break-words">{step}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-3.5 text-[13px] text-ink-muted">No steps written for this one yet.</p>
+        )}
+        {block.tempo && (
+          <p className="mt-3.5 text-[13px] leading-[1.45] text-ink tabular-nums">
+            <span className="text-ink-muted">Tempo {tempoCode(block.tempo)}: </span>
+            {tempoSentence(block.tempo)}.
+          </p>
+        )}
+        {block.notes && (
+          <p className="mt-2 text-[13px] leading-[1.45] text-ink whitespace-pre-line break-words">
+            <span className="text-ink-muted">Coach: </span>
+            {block.notes}
+          </p>
+        )}
+        {where && <p className="mt-2.5 text-xs text-ink-muted">{where}</p>}
+      </div>
+    );
+  };
+
+  const renderOpen = (block: WorkoutBlock) => {
+    const tab = tabs[block.key] ?? 'sets';
+    const ids = { sets: `${block.key}-sets`, how: `${block.key}-how` };
+    return (
+      <div className={`px-4 pt-3.5 pb-2.5 animate-entry-in ${removingBlock === block.key ? 'opacity-60' : ''}`}>
+        <div className="flex items-start gap-2">
+          <button type="button" onClick={() => toggleBlock(block.key)} aria-expanded className="min-w-0 flex-1 text-left">
+            <span className="block text-[15px] font-semibold text-ink break-words">{block.name}</span>
+            <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(block)}</span>
+          </button>
+          {canRemoveBlock(session, block) && (
+            <OverflowMenu
+              accessibilityLabel={`More for ${block.name}`}
+              className="-mr-2.5 -mt-2.5"
+              disabled={removingBlock !== null}
+              items={[{ label: 'Remove exercise', destructive: true, onPress: () => removeBlock(block) }]}
+            />
+          )}
+        </div>
+        <div role="tablist" aria-label={block.name} className="flex gap-5 mt-3 border-b border-line-divider">
+          {(['sets', 'how'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              id={`${ids[t]}-tab`}
+              aria-selected={tab === t}
+              aria-controls={`${ids[t]}-panel`}
+              onClick={() => setTabs((prev) => ({ ...prev, [block.key]: t }))}
+              className={`h-8 text-[13px] font-medium transition-colors duration-150 ${
+                tab === t ? 'text-ink shadow-[inset_0_-2px_0_#141414]' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              {t === 'sets' ? 'Sets' : 'How to do it'}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id={`${ids[tab]}-panel`} aria-labelledby={`${ids[tab]}-tab`}>
+          {tab === 'sets' ? renderSets(block, session.history?.[block.exercise_id]) : renderHow(block)}
+        </div>
+      </div>
+    );
+  };
+
+  const renderFolded = (block: WorkoutBlock) => {
+    const x = extra[block.key] ?? 0;
+    const finished = blockProgress(block, session.sets, x).finished;
+    return (
+      <button
+        type="button"
+        onClick={() => toggleBlock(block.key)}
+        aria-expanded={false}
+        className="w-full min-h-[58px] px-4 py-2.5 flex items-center gap-3 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
+      >
+        <span className="w-[18px] shrink-0 flex justify-center">
+          {finished && (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className="text-ink" aria-label="Done">
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-medium text-ink break-words">{block.name}</span>
+          <span className="block text-xs text-ink-muted tabular-nums mt-px">
+            {finished ? finishedLine(block, session.sets, x) : foldedLine(block, session.sets, x)}
+          </span>
+        </span>
+      </button>
+    );
+  };
+
+  const workoutBody = (
+    <>
+      {session.blocks.length > 0 && (
+        <div>
+          <div className="h-[3px] rounded-full bg-paper-deep overflow-hidden">
+            <div
+              className="h-full bg-ink transition-[width] duration-200 ease-out"
+              style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
+            />
+          </div>
+          <div className="text-xs text-ink-muted tabular-nums mt-1.5">
+            {progress.done} of {plural(progress.total, 'set')} done
+          </div>
+        </div>
+      )}
+
+      {isFuture && (
+        <Notice>
+          Planned for {dayShort(session.session_date)}. Look through it now, or tap Do it today to move it to today.
+        </Notice>
+      )}
+      {isRemoved && (
+        <Notice>{session.removed_by_client ? 'You removed this workout.' : 'Your coach removed this workout.'} Restore it to log it.</Notice>
+      )}
+      {showPastChoice && (
+        <Notice>
+          This was planned for {dayShort(session.session_date)}.
+          <span className="flex flex-wrap gap-x-5 -mb-2">
+            <Button variant="text" size="sm" onClick={moveToToday} disabled={busy}>
+              {busy ? 'Moving…' : 'Do it today'}
+            </Button>
+            <Button variant="text" size="sm" onClick={() => setPastChoice(true)} disabled={busy}>
+              Log it on {dayShort(session.session_date)}
+            </Button>
+          </span>
+        </Notice>
+      )}
+      {session.status === 'done' && <Notice>Finished. You can still fix a number: change it and tap its tick.</Notice>}
+
+      {session.instructions && <CoachNote text={session.instructions} />}
+
+      {session.blocks.length === 0 ? (
+        <div className="text-center pt-14 pb-2">
+          <p className="text-[13px] text-ink-muted">No exercises yet</p>
+        </div>
+      ) : (
+        <Card className="mt-3.5 overflow-hidden">
+          {session.blocks.map((block, i) => (
+            <div
+              key={block.key}
+              ref={(el) => {
+                if (el) blockEls.current.set(block.key, el);
+                else blockEls.current.delete(block.key);
+              }}
+              className={i > 0 ? 'border-t border-line-divider' : ''}
+            >
+              {openKey === block.key ? renderOpen(block) : renderFolded(block)}
+            </div>
+          ))}
+        </Card>
+      )}
+
+      {!isRemoved && (
+        <div className={session.blocks.length === 0 ? 'flex justify-center' : ''}>
+          <Button variant="text" onClick={openPicker} className="mt-1.5 px-0.5">
+            <PlusIcon />
+            Add exercise
+          </Button>
+        </div>
+      )}
+    </>
+  );
+
+  const summaryBody = summary && (
+    <>
+      <div className="text-center pt-10 pb-6 animate-entry-in">
+        <div className="mx-auto h-14 w-14 rounded-full bg-ink text-white flex items-center justify-center">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </div>
+        <h2 className="mt-4 text-[17px] font-semibold tracking-[-0.01em] text-ink">Workout done</h2>
+        <p className="mt-1 text-[13px] text-ink-muted tabular-nums">
+          {plural(summary.sets, 'set')} · {plural(summary.exercises, 'exercise')}
+          {summary.minutes ? ` · ${summary.minutes} min` : ''}
+        </p>
+      </div>
+      {summary.bests.length > 0 && (
+        <Card className="p-4 animate-entry-in">
+          <div className="text-[13px] font-semibold text-ink mb-2">{summary.bests.length === 1 ? 'New best' : 'New bests'}</div>
+          <div className="space-y-1.5">
+            {summary.bests.map((best) => (
+              <div key={best.name} className="flex items-baseline justify-between gap-3">
+                <span className="text-sm text-ink">{best.name}</span>
+                <span className="text-sm font-medium text-ink tabular-nums">{setText(best.kind, best.set)}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+      {mine && session.blocks.length > 0 && (
+        <div className="flex justify-center pt-2">
+          <Button variant="text" onClick={() => setNameSheet('save')}>
+            Save to my workouts
+          </Button>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <Shell
       title={session.name}
-      subtitle={relativeDay(session.session_date, today) === 'Today' ? 'Today' : dayShort(session.session_date)}
-      right={<StatePill state={state} label={isRemoved && !session.removed_by_client ? 'Removed by coach' : undefined} />}
-      onBack={requestClose}
-      footer={
-        isRemoved ? (
-          <Button fullWidth onClick={restore} disabled={busy}>
-            {busy ? 'Restoring…' : 'Restore workout'}
-          </Button>
-        ) : isFuture ? (
-          neverStarted ? (
-            <Button fullWidth onClick={moveToToday} disabled={busy}>
-              {busy ? 'Moving…' : 'Do it today'}
-            </Button>
-          ) : null
-        ) : session.status === 'done' ? (
-          <Button fullWidth variant="secondary" onClick={requestClose}>
-            Close
-          </Button>
-        ) : (
-          <div className="w-full">
-            <Button fullWidth onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())} disabled={busy || loggedCount === 0}>
-              {busy ? 'Finishing…' : 'Finish workout'}
-            </Button>
-            {loggedCount === 0 && <p className="text-[11px] text-ink-muted text-center mt-1.5">Tick a set to start. Each tick saves straight away.</p>}
-          </div>
-        )
+      subtitle={subtitle}
+      titleAction={
+        mine && !isRemoved && !summary ? (
+          <button
+            type="button"
+            onClick={() => setNameSheet('rename')}
+            aria-label="Rename workout"
+            className="h-8 w-8 -my-1 shrink-0 flex items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-paper-inset transition-colors duration-150"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+            </svg>
+          </button>
+        ) : null
       }
+      menu={menuItems.length > 0 ? <OverflowMenu items={menuItems} accessibilityLabel={`More for ${session.name}`} disabled={busy} /> : null}
+      onBack={summary ? () => onClose(true) : requestClose}
+      footer={footer}
+      scrollRef={scrollRef}
     >
-      <div className="space-y-3">
-        {isFuture && (
-          <Banner>
-            This workout is planned for {dayShort(session.session_date)}. You can look through it now; to log it today, tap Do it today.
-          </Banner>
-        )}
-        {isRemoved && (
-          <Banner>{session.removed_by_client ? 'You removed this workout.' : 'Your coach removed this workout.'} Restore it to log it.</Banner>
-        )}
-        {showPastChoice && (
-          <Banner>
-            <div>This was planned for {dayShort(session.session_date)}.</div>
-            <div className="flex flex-wrap gap-2 mt-2.5">
-              <Button size="sm" onClick={moveToToday} disabled={busy}>
-                Do it today
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => setPastChoice(true)} disabled={busy}>
-                Log it on {dayShort(session.session_date)}
-              </Button>
-            </div>
-          </Banner>
-        )}
-        {session.status === 'done' && session.completed_at && (
-          <div className="text-xs text-ink-muted text-center">Finished. You can still fix a number: change it and tap its tick.</div>
-        )}
+      {summaryBody || workoutBody}
 
-        {session.instructions && (
-          <Card className="p-4">
-            <div className="text-[13px] font-semibold text-ink mb-1">From your coach</div>
-            <p className="text-sm text-ink-soft whitespace-pre-line break-words">{session.instructions}</p>
-          </Card>
-        )}
+      <ExercisePickerSheet
+        open={pickerOpen}
+        exercises={library}
+        onClose={() => setPickerOpen(false)}
+        onPick={addPicked}
+        notes={lastTimes}
+        loadError={library ? null : libraryError}
+        onRetry={loadLib}
+      />
 
-        {session.blocks.map((block, blockIndex) => {
-          const history = session.history[block.exercise_id];
-          const count = rowCount(block);
-          const how = howTo[block.exercise_id];
-          const howOpen = openHowTo.has(block.key);
-          return (
-            <Card key={block.key} className="p-4 animate-entry-in">
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 h-6 w-6 shrink-0 rounded-full bg-paper-inset border border-line text-[11px] font-semibold text-ink-soft flex items-center justify-center tabular-nums">
-                  {blockIndex + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-semibold tracking-tight text-ink break-words">{block.name}</h3>
-                  <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{blockSummary(block)}</div>
-                  {!history?.last && <div className="text-[11px] text-ink-faint mt-0.5">First time</div>}
-                </div>
-              </div>
-
-              {(block.tempo || block.notes || how) && (
-                <div className="mt-3 space-y-2 pl-9">
-                  {block.tempo && (
-                    <div className="text-xs text-ink-soft">
-                      <span className="inline-block rounded-full bg-paper-inset border border-line px-2 py-0.5 text-[11px] font-semibold text-ink tabular-nums mr-1.5">
-                        Tempo {tempoCode(block.tempo)}
-                      </span>
-                      <span>{tempoWords(block.tempo)}</span>
-                    </div>
-                  )}
-                  {block.notes && (
-                    <p className="text-xs text-ink-soft whitespace-pre-line break-words">
-                      <span className="font-semibold text-ink">Note: </span>
-                      {block.notes}
-                    </p>
-                  )}
-                  {how && (
-                    <div>
-                      <button
-                        onClick={() =>
-                          setOpenHowTo((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(block.key)) next.delete(block.key);
-                            else next.add(block.key);
-                            return next;
-                          })
-                        }
-                        className="text-xs font-medium text-ink-soft underline underline-offset-2 decoration-line-strong hover:text-ink"
-                        aria-expanded={howOpen}
-                      >
-                        {howOpen ? 'Hide how to do it' : 'How to do it'}
-                      </button>
-                      {howOpen && <p className="mt-1 text-xs text-ink-soft whitespace-pre-line break-words animate-fade-in">{how}</p>}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Set table */}
-              <div className="mt-3">
-                <div className={`grid ${gridCols(block.kind)} gap-2 px-1 pb-1 text-[11px] font-medium text-ink-muted`}>
-                  <span>Set</span>
-                  <span>Last</span>
-                  {block.kind === 'weight_reps' && <span className="text-center">kg</span>}
-                  {block.kind !== 'time' && <span className="text-center">Reps</span>}
-                  {block.kind === 'time' && <span className="text-center">Seconds</span>}
-                  <span className="sr-only">Done</span>
-                </div>
-                <div className="space-y-1">
-                  {Array.from({ length: count }, (_, i) => {
-                    const key = rowKey(block.key, i);
-                    const set = logged.get(key);
-                    const t = typed[key] ?? EMPTY;
-                    const dirty = !!set && !matchesLogged(block.kind, t, set);
-                    const last = lastTimeFor(history?.last, i);
-                    const target = targetFor(block, i);
-                    return (
-                      <SetRow
-                        key={key}
-                        kind={block.kind}
-                        index={i}
-                        isExtra={i >= block.sets.length}
-                        target={target}
-                        last={last ? formatSet(block.kind, last) : null}
-                        typed={t}
-                        logged={!!set}
-                        dirty={dirty}
-                        saving={saving.has(key)}
-                        error={rowErrors[key] ?? null}
-                        disabled={readOnly}
-                        onChange={(patch) => {
-                          setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
-                          if (rowErrors[key]) setRowError(key, null);
-                        }}
-                        onTick={() => tick(block, i)}
-                      />
-                    );
-                  })}
-                </div>
-                {!readOnly && count < MAX_SET_ROWS && (
-                  <button
-                    onClick={() => setExtra((prev) => ({ ...prev, [block.key]: count + 1 - block.sets.length }))}
-                    className="mt-2 min-h-[36px] px-2 -ml-1 text-xs font-medium text-ink-soft hover:text-ink rounded-ctrl hover:bg-paper-inset transition duration-150"
-                  >
-                    + Add set
-                  </button>
-                )}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
+      <NameSheet
+        mode={nameSheet}
+        initialName={session.name}
+        onClose={() => setNameSheet(null)}
+        onSubmit={submitName}
+      />
 
       <ConfirmDialog
         open={confirm === 'finish'}
@@ -557,6 +1027,19 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
         onConfirm={() => onClose(changed.current)}
         onCancel={() => setConfirm(null)}
       />
+      <ConfirmDialog
+        open={confirm === 'remove'}
+        title={`Remove ${session.name}?`}
+        message={
+          mine
+            ? "You added this workout, so removing it deletes it. This can't be undone."
+            : 'It comes off your calendar and your coach sees it was removed. You can restore it from Week.'
+        }
+        confirmLabel="Remove"
+        destructive
+        onConfirm={removeWorkout}
+        onCancel={() => setConfirm(null)}
+      />
     </Shell>
   );
 }
@@ -566,52 +1049,188 @@ export default function WorkoutLogger({ sessionId, initial, today, onClose }: Wo
 // ============================================
 
 const gridCols = (kind: WorkoutBlock['kind']) =>
-  kind === 'weight_reps'
-    ? 'grid-cols-[28px_minmax(0,1fr)_72px_64px_44px]'
-    : 'grid-cols-[28px_minmax(0,1fr)_96px_44px]';
+  kind === 'weight_reps' ? 'grid-cols-[24px_minmax(0,1fr)_64px_56px_36px]' : 'grid-cols-[24px_minmax(0,1fr)_88px_36px]';
+
+function PlusIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+/**
+ * Exercise videos come later. When they exist, each one plays here, at the
+ * top of How to do it. Until then nothing is shown and no space is taken.
+ */
+function ExerciseVideo(_props: { exerciseId: string }) {
+  return null;
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return <div className="mt-3.5 text-[13px] leading-[1.45] text-ink-soft">{children}</div>;
+}
+
+/** The coach's note for the whole workout: two lines, with More for the rest */
+function CoachNote({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const ref = useRef<HTMLParagraphElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setClamped(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [text, open]);
+
+  return (
+    <div className="mt-3.5 text-[13px] leading-[1.45] text-ink-soft">
+      <p ref={ref} className={`whitespace-pre-line break-words ${open ? '' : 'line-clamp-2'}`}>
+        <span className="text-ink-muted">From your coach: </span>
+        {text}
+      </p>
+      {(clamped || open) && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="min-h-[32px] text-[13px] font-medium text-ink hover:text-ink-soft transition-colors duration-150"
+        >
+          {open ? 'Less' : 'More'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A name for the workout: renaming one they added, or saving it to their workouts */
+function NameSheet({
+  mode,
+  initialName,
+  onClose,
+  onSubmit,
+}: {
+  mode: NameMode | null;
+  initialName: string;
+  onClose: () => void;
+  /** Resolves with the problem in words, or null when it saved */
+  onSubmit: (name: string) => Promise<string | null>;
+}) {
+  const [value, setValue] = useState(initialName);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (mode) {
+      setValue(initialName);
+      setError(null);
+      setBusy(false);
+    }
+  }, [mode, initialName]);
+
+  const submit = async () => {
+    const name = value.trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 80) {
+      setError('Give the workout a name of up to 80 characters.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const problem = await onSubmit(name);
+    if (problem) {
+      setError(problem);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={!!mode}
+      title={mode === 'rename' ? 'Rename workout' : 'Save to my workouts'}
+      subtitle={mode === 'save' ? 'Saves the exercises and sets, not the numbers you lifted.' : undefined}
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <Button fullWidth className="min-h-[48px]" onClick={submit} disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <Input
+          id="workout-name"
+          label="Name"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={80}
+          autoFocus
+          enterKeyHint="done"
+          error={error ?? undefined}
+        />
+      </form>
+    </Sheet>
+  );
+}
 
 function Shell({
   title,
   subtitle,
-  right,
+  titleAction,
+  menu,
   onBack,
   footer,
+  scrollRef,
   children,
 }: {
   title: string;
   subtitle?: string;
-  right?: React.ReactNode;
+  titleAction?: React.ReactNode;
+  menu?: React.ReactNode;
   onBack: () => void;
   footer?: React.ReactNode;
+  scrollRef?: React.Ref<HTMLDivElement>;
   children: React.ReactNode;
 }) {
   return (
     <Portal>
       <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="bg-paper-raised/85 backdrop-blur-md border-b border-line/70 px-4 py-2" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}>
-          <div className="max-w-2xl mx-auto flex items-center gap-2">
+        <header className="shrink-0 px-1 md:px-6" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}>
+          <div className="max-w-2xl mx-auto flex items-center gap-0.5 min-h-[48px]">
             <button
+              type="button"
               onClick={onBack}
-              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+              className="w-11 h-11 shrink-0 flex items-center justify-center rounded-full text-ink hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150 md:-ml-3"
               aria-label="Close workout"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
               </svg>
             </button>
             <div className="min-w-0 flex-1">
-              <h1 className="text-sm font-semibold tracking-tight text-ink truncate">{title}</h1>
-              {subtitle && <div className="text-[11px] text-ink-muted">{subtitle}</div>}
+              <div className="flex items-center gap-1 min-w-0">
+                <h1 className="text-[17px] md:text-xl font-semibold tracking-[-0.01em] leading-snug text-ink truncate">{title}</h1>
+                {titleAction}
+              </div>
+              {subtitle && <div className="text-xs text-ink-muted truncate">{subtitle}</div>}
             </div>
-            {right}
+            {menu}
           </div>
-        </div>
-        <div className="flex-1 overflow-y-auto px-4 py-4">
-          <div className="max-w-2xl mx-auto pb-8">{children}</div>
+        </header>
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 md:px-6">
+          <div className="max-w-2xl mx-auto pt-2 pb-8">{children}</div>
         </div>
         {footer && (
-          <div className="bg-paper-raised/85 backdrop-blur-md border-t border-line" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-            <div className="max-w-2xl mx-auto px-4 py-3">{footer}</div>
+          <div className="shrink-0 border-t border-line bg-paper" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+            <div className="max-w-2xl mx-auto px-4 pt-3 pb-4">{footer}</div>
           </div>
         )}
       </div>
@@ -619,14 +1238,9 @@ function Shell({
   );
 }
 
-function Banner({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-card border border-line bg-paper-inset px-4 py-3 text-sm text-ink-soft">{children}</div>;
-}
-
 interface SetRowProps {
   kind: WorkoutBlock['kind'];
   index: number;
-  isExtra: boolean;
   target: SetTarget | undefined;
   last: string | null;
   typed: Typed;
@@ -639,12 +1253,14 @@ interface SetRowProps {
   onTick: () => void;
 }
 
-function SetRow({ kind, index, isExtra, target, last, typed, logged, dirty, saving, error, disabled, onChange, onTick }: SetRowProps) {
-  const repsHint = target ? repsText(target) ?? 'reps' : 'reps';
+function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error, disabled, onChange, onTick }: SetRowProps) {
+  // A blank box means "as targeted", so the target is the hint
+  const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
+  const repsHint = range != null ? String(range) : 'reps';
   const kgHint = target?.weight_kg != null ? formatKg(target.weight_kg) : 'kg';
   const secondsHint = target?.seconds != null ? String(target.seconds) : 'sec';
-  const box = `w-full h-10 px-1 text-base text-center tabular-nums rounded-ctrl border bg-paper-raised text-ink font-medium placeholder:text-ink-faint placeholder:font-normal focus:outline-none focus:ring-1 focus:ring-ink-muted transition duration-150 disabled:bg-paper-inset disabled:text-ink-muted ${
-    error ? 'border-danger' : 'border-line-strong'
+  const box = `h-10 w-full px-1 rounded-[10px] border bg-paper text-center text-[15px] font-medium text-ink tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted transition-colors duration-150 disabled:bg-paper-inset disabled:text-ink-muted ${
+    error ? 'border-danger' : 'border-line'
   }`;
   const onEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -653,16 +1269,23 @@ function SetRow({ kind, index, isExtra, target, last, typed, logged, dirty, savi
       onTick();
     }
   };
+  const look = saving
+    ? 'border-[1.5px] border-line-strong'
+    : logged && !dirty
+      ? 'bg-ink text-white'
+      : error
+        ? 'border-[1.5px] border-danger text-danger'
+        : dirty || hasTyped(typed)
+          ? 'border-[1.5px] border-ink text-ink'
+          : disabled
+            ? 'border-[1.5px] border-line text-transparent'
+            : 'border-[1.5px] border-line-strong text-line-strong group-hover:border-ink-muted';
 
   return (
     <div>
-      <div
-        className={`grid ${gridCols(kind)} gap-2 items-center rounded-ctrl px-1 py-1 transition-colors duration-150 ${
-          logged && !dirty ? 'bg-accent-50' : ''
-        }`}
-      >
-        <span className={`text-xs font-semibold tabular-nums ${isExtra ? 'text-ink-muted' : 'text-ink-soft'}`}>{index + 1}</span>
-        <span className="text-xs text-ink-muted tabular-nums truncate" title={last ?? undefined}>
+      <div className={`grid ${gridCols(kind)} gap-2 items-center h-12`}>
+        <span className="text-[13px] text-ink-muted tabular-nums">{index + 1}</span>
+        <span className="text-[13px] text-ink-muted tabular-nums truncate" title={last ?? undefined}>
           {last ?? '–'}
         </span>
         {kind === 'weight_reps' && (
@@ -674,7 +1297,7 @@ function SetRow({ kind, index, isExtra, target, last, typed, logged, dirty, savi
             value={typed.kg}
             disabled={disabled}
             onChange={(e) => onChange({ kg: e.target.value })}
-            aria-label={`Set ${index + 1} weight in kg`}
+            aria-label={`Set ${index + 1} kg`}
           />
         )}
         {kind !== 'time' ? (
@@ -703,46 +1326,33 @@ function SetRow({ kind, index, isExtra, target, last, typed, logged, dirty, savi
           />
         )}
         <button
+          type="button"
           onClick={onTick}
           disabled={disabled || saving}
           aria-label={logged ? (dirty ? `Save the change to set ${index + 1}` : `Untick set ${index + 1}`) : `Tick set ${index + 1}`}
           aria-pressed={logged && !dirty}
-          className="h-11 w-11 flex items-center justify-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-ink-muted disabled:cursor-not-allowed"
+          className="group h-11 w-11 -mx-1 justify-self-center flex items-center justify-center rounded-full disabled:cursor-not-allowed"
         >
-          <span
-            className={`h-8 w-8 rounded-full flex items-center justify-center transition duration-150 ease-spring active:scale-[0.92] ${
-              saving
-                ? 'border-2 border-line-strong'
-                : logged && !dirty
-                  ? 'bg-accent-500 text-white'
-                  : dirty
-                    ? 'border-2 border-accent-500 text-accent-600'
-                    : error
-                      ? 'border-2 border-danger text-danger'
-                      : disabled
-                        ? 'border-2 border-line'
-                        : 'border-2 border-line-strong text-ink-faint hover:border-ink-muted'
-            }`}
-          >
+          <span className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors duration-150 ${look}`}>
             {saving ? (
-              <svg className="animate-spin h-4 w-4 text-ink-muted" viewBox="0 0 24 24">
+              <svg className="animate-spin h-4 w-4 text-ink-muted" viewBox="0 0 24 24" aria-hidden="true">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
               </svg>
-            ) : (logged || dirty) ? (
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
               </svg>
-            ) : null}
+            )}
           </span>
         </button>
       </div>
       {error && (
-        <p className="px-1 pt-0.5 pb-1 text-[11px] text-danger" role="alert">
+        <p className="pb-1.5 text-[11px] text-danger" role="alert">
           {error}
         </p>
       )}
-      {dirty && !error && <p className="px-1 pt-0.5 pb-1 text-[11px] text-accent-700">Changed. Tap the tick to save.</p>}
+      {dirty && !error && <p className="pb-1.5 text-[11px] text-ink-soft">Changed. Tap the tick to save.</p>}
     </div>
   );
 }

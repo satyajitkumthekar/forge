@@ -9,7 +9,8 @@ import Sheet from '@/components/training/Sheet';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { db } from '@/lib/database';
-import { dayLong, parseWhole, trainingErrorMessage } from '@/utils/training';
+import { parseWhole, trainingErrorMessage } from '@/utils/training';
+import { dayTitle } from '@/utils/training-workout';
 
 interface CardioSheetProps {
   open: boolean;
@@ -47,7 +48,7 @@ export default function CardioSheet({ open, date, target, logged, onClose, onSav
       await db.training.setCardio(date, minutes);
       onSaved(minutes);
     } catch (err) {
-      setError(trainingErrorMessage(err, "Couldn't save your cardio. Try again."));
+      setError(trainingErrorMessage(err, "Couldn't save. Check your connection and try again."));
       setBusy(false);
     }
   };
@@ -59,7 +60,7 @@ export default function CardioSheet({ open, date, target, logged, onClose, onSav
       await db.training.clearCardio(date);
       onSaved(null);
     } catch (err) {
-      setError(trainingErrorMessage(err, "Couldn't clear it. Try again."));
+      setError(trainingErrorMessage(err, "Couldn't clear it. Check your connection and try again."));
       setBusy(false);
     }
   };
@@ -68,21 +69,17 @@ export default function CardioSheet({ open, date, target, logged, onClose, onSav
     <Sheet
       open={open}
       title="Cardio"
-      subtitle={`${dayLong(date)}${target ? ` · target ${target} min` : ''}`}
+      subtitle={`${dayTitle(date)}${target ? ` · target ${target} min` : ''}`}
       onClose={onClose}
       busy={busy}
       footer={
         <>
-          {logged != null ? (
-            <Button variant="secondary" className="flex-1" onClick={clear} disabled={busy}>
+          {logged != null && (
+            <Button variant="text" className="px-3" onClick={clear} disabled={busy}>
               Clear
             </Button>
-          ) : (
-            <Button variant="secondary" className="flex-1" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
           )}
-          <Button className="flex-1" onClick={save} disabled={busy}>
+          <Button className="flex-1 min-h-[48px]" onClick={save} disabled={busy}>
             {busy ? 'Saving…' : 'Save'}
           </Button>
         </>

@@ -14,7 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
-import { getWeekStart, formatWeekRange, getWeeklyStats } from '@/utils/weekly-stats';
+import { getWeekStart, getWeeklyStats } from '@/utils/weekly-stats';
 import { appToday, addDaysYMD } from '@/utils/date';
 import { format, addDays } from 'date-fns';
 import Button from '@/components/ui/Button';
@@ -25,15 +25,15 @@ import PendingAccess from '@/components/admin/PendingAccess';
 import AccessPasses from '@/components/admin/AccessPasses';
 import WebSearchSwitch from '@/components/admin/WebSearchSwitch';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
-import WeekSelector from '@/components/admin/WeekSelector';
 import UserActivityTable from '@/components/admin/UserActivityTable';
-import UserChips from '@/components/admin/UserChips';
+import UserChips, { ClientsButton } from '@/components/admin/UserChips';
 import CoachTable from '@/components/admin/CoachTable';
 import CookbookPanel from '@/components/admin/CookbookPanel';
 import ClientTrainingPanel from '@/components/training/admin/ClientTrainingPanel';
 import TrainingLibraryPanel from '@/components/training/admin/TrainingLibraryPanel';
 import type { RowTraining, TrainingDayMarker } from '@/components/admin/CoachTable';
 import type { WeekTrainingMarker } from '@/types/training';
+import { weekRangeLabel } from '@/utils/training';
 import type { WeightTrend } from '@/lib/db-weight';
 import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
 import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, MealPhoto, AccessPass } from '@/types';
@@ -60,7 +60,7 @@ export default function AnalyticsScreen() {
   const [updatingMealPhotos, setUpdatingMealPhotos] = useState<string | null>(null);
   const [updatingMacros, setUpdatingMacros] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [userSelectorOpen, setUserSelectorOpen] = useState(true);
+  const [userSelectorOpen, setUserSelectorOpen] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(1);
   const USERS_PER_PAGE = 15;
@@ -687,16 +687,18 @@ export default function AnalyticsScreen() {
     return (
       <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper p-3 md:p-4">
         <div className="max-w-7xl mx-auto">
-          {/* Header and tabs */}
-          <div className="py-3">
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-3 w-56 mt-2" />
-            <Skeleton className="h-9 w-64 mt-3 rounded-full" />
+          {/* Title and tabs */}
+          <div className="py-3 flex items-center justify-between gap-3 flex-wrap">
+            <Skeleton className="h-5 w-20" />
+            <Skeleton className="h-9 w-64 rounded-full" />
           </div>
 
-          {/* Week picker and grid */}
-          <div className="mt-4 bg-paper-raised rounded-card border border-line shadow-card p-4">
-            <Skeleton className="h-9 w-56 mx-auto rounded-full mb-4" />
+          {/* Week row and grid */}
+          <div className="mt-4 flex items-center justify-between gap-3 h-8">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-4 w-28" />
+          </div>
+          <div className="mt-2.5 bg-paper-raised rounded-card border border-line p-4">
             <SkeletonRow />
             <SkeletonRow />
             <SkeletonRow />
@@ -826,19 +828,16 @@ export default function AnalyticsScreen() {
       <div className="max-w-7xl mx-auto animate-fade-in">
         {/* Sticky frosted header with the tabs */}
         <div className="sticky top-0 z-30 -mx-3 md:-mx-4 px-4 md:px-6 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-ink">
-                {role === 'coach' ? 'Clients' : 'Admin'}
-              </h1>
-              <p className="text-[11px] text-ink-muted">
-                {role === 'coach'
-                  ? "Your clients' weeks and the training library"
-                  : 'Clients, the training library and accounts'}
-              </p>
+          <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
+            <h1 className="flex-1 text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">
+              {role === 'coach' ? 'Clients' : 'Admin'}
+            </h1>
+            {/* Phone: the tabs get their own line under the title */}
+            <div className="order-last w-full md:order-none md:w-auto">
+              <PageTabs tabs={tabs} value={tab} onChange={setTab} />
             </div>
             <div className="flex items-center gap-1">
-              <Button variant="secondary" size="sm" onClick={() => loadAnalytics(true)}>
+              <Button variant="text" size="sm" className="px-2" onClick={() => loadAnalytics(true)}>
                 Refresh
               </Button>
               <Link
@@ -852,9 +851,6 @@ export default function AnalyticsScreen() {
                 </svg>
               </Link>
             </div>
-          </div>
-          <div className="mt-2.5">
-            <PageTabs tabs={tabs} value={tab} onChange={setTab} />
           </div>
         </div>
 
@@ -881,34 +877,73 @@ export default function AnalyticsScreen() {
               </button>
             )}
 
-            <div className="mt-4 bg-paper-raised rounded-card border border-line shadow-card overflow-hidden">
-              <div className="p-4 md:p-6 border-b border-line space-y-4">
-                <WeekSelector
-                  label={formatWeekRange(weekStart)}
-                  isCurrentWeek={isCurrentWeek()}
-                  onPrev={() => navigateWeek(-1)}
-                  onNext={() => navigateWeek(1)}
-                  onGoToCurrent={goToCurrentWeek}
+            <div className="mt-4 flex items-center justify-between gap-x-3 gap-y-1 flex-wrap">
+              <div className="flex items-center gap-0.5 text-sm font-medium text-ink tabular-nums">
+                <button
+                  onClick={() => navigateWeek(-1)}
+                  aria-label="Previous week"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <span className="px-0.5">
+                  {weekRangeLabel(format(weekStart, 'yyyy-MM-dd'))} {format(addDays(weekStart, 6), 'yyyy')}
+                </span>
+                <button
+                  onClick={() => navigateWeek(1)}
+                  disabled={isCurrentWeek()}
+                  aria-label="Next week"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150 disabled:opacity-30 disabled:pointer-events-none"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                </button>
+                {!isCurrentWeek() && (
+                  <Button variant="text" size="sm" className="ml-2 px-1 animate-fade-in" onClick={goToCurrentWeek}>
+                    This week
+                  </Button>
+                )}
+              </div>
+              {coachAnalytics.length > 0 && (
+                <ClientsButton
+                  selected={filteredCoachAnalytics.length}
+                  total={coachAnalytics.length}
+                  open={userSelectorOpen}
+                  onToggleOpen={() => setUserSelectorOpen(!userSelectorOpen)}
                 />
+              )}
+            </div>
+
+            {userSelectorOpen && coachAnalytics.length > 0 && (
+              <div className="mt-2">
                 <UserChips
                   users={coachAnalytics}
                   flaggedUsers={flaggedUsers}
                   selectedUsers={selectedUsers}
-                  open={userSelectorOpen}
-                  onToggleOpen={() => setUserSelectorOpen(!userSelectorOpen)}
                   onToggleUser={toggleUserSelection}
                   onSelectAll={selectAllUsers}
                   onClear={deselectAllUsers}
                 />
               </div>
+            )}
 
+            <div className="mt-2.5 bg-paper-raised rounded-card border border-line overflow-hidden">
               {coachAnalytics.length === 0 ? (
-                <div className="p-12 text-center">
+                <div className="px-6 py-12 text-center">
                   <p className="text-sm text-ink-muted">No clients yet</p>
                 </div>
               ) : filteredCoachAnalytics.length === 0 ? (
-                <div className="p-12 text-center">
-                  <p className="text-sm text-ink-muted">Pick clients above to see their week</p>
+                <div className="px-6 py-12 text-center">
+                  <p className="text-sm font-medium text-ink">No clients chosen</p>
+                  <p className="text-xs text-ink-muted mt-1">Choose whose week to see.</p>
+                  {!userSelectorOpen && (
+                    <Button variant="secondary" size="sm" className="mt-4" onClick={() => setUserSelectorOpen(true)}>
+                      Choose clients
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <CoachTable

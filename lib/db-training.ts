@@ -2,32 +2,46 @@
  * Training data layer, exposed as `db.training` (lib/database.ts).
  * ABSTRACTION: screens never call Supabase directly.
  *
- * Clients only ever change their calendar and logs through the training_*
- * server functions, which check the caller and keep the rules (see
- * supabase/migrations/20261209_training.sql). The library tables (exercises,
- * workouts, programs) are written directly by staff under row-level rules.
- * Cardio is the one thing a client writes to a table: their own day's minutes.
+ * Clients' programs, workouts, calendars, logs and habit ticks only ever change
+ * through the training_* server functions, which check the caller and keep the
+ * rules (supabase/migrations/20261209_training.sql, 20261211_client_programs.sql).
+ * They are read through those functions or directly under row-level rules (a
+ * client reads their own rows, staff their clients'). The library tables
+ * (exercises, workouts, programs) are written directly by staff under
+ * row-level rules. Cardio is the one thing a client writes to a table: their
+ * own day's minutes.
  *
  * Every call throws on failure; callers show the error (no hidden retries).
  */
 
 import { supabase } from './supabase';
 import type {
+  AddWorkoutSource,
   AssignPreview,
   AssignResult,
   BodyPart,
+  ClientProgram,
+  ClientProgramChangePreview,
+  ClientProgramChangeResult,
+  ClientWorkout,
   Equipment,
   Exercise,
   ExerciseKind,
+  HabitTick,
   LoggedSet,
+  NewClientProgramPreview,
+  NewClientProgramResult,
   Program,
+  ProgramAsTemplateResult,
   ProgramContent,
+  SessionSummary,
   TrainingProgress,
   TrainingRange,
   TrainingSession,
   WeekTrainingMarker,
   Workout,
   WorkoutBlock,
+  WorkoutDraft,
 } from '../types/training';
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -56,7 +70,56 @@ export interface ProgramInput {
   content: ProgramContent;
 }
 
+/** A client's own program as the program editor sends it */
+export interface ClientProgramInput {
+  name: string;
+  notes: string | null;
+  /** First day. It can change only before the program starts. */
+  start: string;
+  /** Days point at the ids in `workouts`; habits as { key, name, days }
+   *  (running ones only: editableHabits() in utils/training-habits.ts) */
+  content: ProgramContent;
+  /** Every workout the program keeps, unchanged ones too. New ones get a
+   *  fresh uuid (newUuid()). */
+  workouts: WorkoutDraft[];
+}
+
 const nowIso = () => new Date().toISOString();
+
+/** training_save_client_program: create (programId null) or change a client's program */
+const saveClientProgram = <T>(
+  programId: string | null,
+  userId: string | null,
+  input: ClientProgramInput,
+  expectedUpdatedAt: string | null,
+  today: string,
+  dryRun: boolean
+): Promise<T> =>
+  rpc<T>('training_save_client_program', {
+    p_program_id: programId,
+    p_user_id: userId,
+    p_name: input.name,
+    p_notes: input.notes,
+    p_start: input.start,
+    p_content: input.content,
+    p_workouts: input.workouts,
+    p_expected_updated_at: expectedUpdatedAt,
+    p_today: today,
+    p_dry_run: dryRun,
+  });
+
+const CLIENT_PROGRAM_COLUMNS = 'id, program_id, name, notes, content, start_date, end_date, updated_at';
+const CLIENT_WORKOUT_COLUMNS =
+  'id, user_id, client_program_id, name, instructions, blocks, source_workout_id, created_by, created_at, updated_at';
+const SESSION_SUMMARY_COLUMNS =
+  'id, user_id, client_program_id, client_workout_id, workout_id, origin, name, planned_date, session_date, ' +
+  'week_number, phase_index, status, removed_by, training_sets(count)';
+
+type SessionSummaryRow = Omit<SessionSummary, 'removed_by_client' | 'set_count'> & {
+  user_id: string;
+  removed_by: string | null;
+  training_sets: { count: number }[] | null;
+};
 
 export const trainingDb = {
   // ============================================
@@ -66,19 +129,98 @@ export const trainingDb = {
   /** Whether the signed-in user has ever had a program or a workout (shows the Train tab) */
   hasTraining: (): Promise<boolean> => rpc<boolean>('training_has_training'),
 
-  /** Programs, workouts (with logged sets and last-time numbers) and cardio, up to 62 days */
+  /** Programs, workouts (with logged sets and last-time numbers), cardio and
+   *  habits with their ticks, up to 62 days */
   getRange: (userId: string, from: string, to: string): Promise<TrainingRange> =>
     rpc<TrainingRange>('training_get_range', { p_user_id: userId, p_from: from, p_to: to }),
 
   getSession: (sessionId: string): Promise<TrainingSession | null> =>
     rpc<TrainingSession | null>('training_get_session', { p_session_id: sessionId }),
 
+  /** Every exercise logged, with the numbers at the top of Progress (stats) */
   progress: (userId: string, today: string): Promise<TrainingProgress> =>
     rpc<TrainingProgress>('training_progress', { p_user_id: userId, p_today: today }),
 
   /** Staff: one row per client-day with training or cardio in the week */
   weekMarkers: async (weekStart: string): Promise<WeekTrainingMarker[]> =>
     (await rpc<WeekTrainingMarker[] | null>('training_week_markers', { p_week_start: weekStart })) ?? [],
+
+  /** All of a client's programs, latest start first. Cancelled ones too (end
+   *  before start): filter with isLiveProgram. */
+  listClientPrograms: async (userId: string): Promise<ClientProgram[]> => {
+    const { data, error } = await supabase
+      .from('client_programs')
+      .select(CLIENT_PROGRAM_COLUMNS)
+      .eq('user_id', userId)
+      .order('start_date', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as ClientProgram[];
+  },
+
+  /** One program as it is now (fresh updated_at), or null when it's gone */
+  getClientProgram: async (id: string): Promise<ClientProgram | null> => {
+    const { data, error } = await supabase.from('client_programs').select(CLIENT_PROGRAM_COLUMNS).eq('id', id).maybeSingle();
+    if (error) throw error;
+    return (data ?? null) as ClientProgram | null;
+  },
+
+  /** A client program's own workouts (what its days point at, and any extra
+   *  ones it holds) */
+  listProgramWorkouts: async (clientProgramId: string): Promise<ClientWorkout[]> => {
+    const { data, error } = await supabase
+      .from('client_workouts')
+      .select(CLIENT_WORKOUT_COLUMNS)
+      .eq('client_program_id', clientProgramId)
+      .order('created_at')
+      .order('id');
+    if (error) throw error;
+    return (data ?? []) as ClientWorkout[];
+  },
+
+  /** The workouts a client saved ("Saved by you"), A to Z */
+  listSavedWorkouts: async (userId: string): Promise<ClientWorkout[]> => {
+    const { data, error } = await supabase
+      .from('client_workouts')
+      .select(CLIENT_WORKOUT_COLUMNS)
+      .eq('user_id', userId)
+      .is('client_program_id', null)
+      .order('name');
+    if (error) throw error;
+    return (data ?? []) as ClientWorkout[];
+  },
+
+  /** Habit ticks between two days (any length; getRange carries its own) */
+  habitTicks: async (userId: string, from: string, to: string): Promise<HabitTick[]> => {
+    const { data, error } = await supabase
+      .from('habit_logs')
+      .select('client_program_id, habit_key, log_date')
+      .eq('user_id', userId)
+      .gte('log_date', from)
+      .lte('log_date', to)
+      .order('log_date');
+    if (error) throw error;
+    return (data ?? []) as HabitTick[];
+  },
+
+  /** Light rows for a month (or any range) by the day they're on: no blocks
+   *  or history, just how many sets were logged */
+  monthSessions: async (userId: string, from: string, to: string): Promise<SessionSummary[]> => {
+    const { data, error } = await supabase
+      .from('training_sessions')
+      .select(SESSION_SUMMARY_COLUMNS)
+      .eq('user_id', userId)
+      .gte('session_date', from)
+      .lte('session_date', to)
+      .order('session_date')
+      .order('created_at');
+    if (error) throw error;
+    return ((data ?? []) as unknown as SessionSummaryRow[]).map(({ user_id, removed_by, training_sets, ...row }) => ({
+      ...row,
+      removed_by_client: row.status === 'removed' && removed_by === user_id,
+      set_count: training_sets?.[0]?.count ?? 0,
+    }));
+  },
 
   // ============================================
   // CLIENT ACTIONS (staff may move, remove and restore too)
@@ -117,6 +259,42 @@ export const trainingDb = {
 
   finishSession: (sessionId: string): Promise<void> =>
     rpc<void>('training_finish_session', { p_session_id: sessionId }),
+
+  /** Put a workout on a day. The client, on their own days from 6 days ago to
+   *  62 days ahead: one of their own workouts, or blank. Staff, from today to
+   *  62 days ahead: also library workouts and drafts. It joins the program
+   *  running that day, if any. */
+  addWorkoutToDay: (userId: string, date: string, source: AddWorkoutSource, today: string): Promise<TrainingSession> =>
+    rpc<TrainingSession>('training_add_workout_to_day', { p_user_id: userId, p_date: date, p_source: source, p_today: today }),
+
+  /** The client adds a library exercise to one of their workouts: 3 empty
+   *  sets at the end, marked added_by_client. Returns the workout. */
+  addExercise: (sessionId: string, exerciseId: string, today: string): Promise<TrainingSession> =>
+    rpc<TrainingSession>('training_add_exercise', { p_session_id: sessionId, p_exercise_id: exerciseId, p_today: today }),
+
+  /** The client removes an exercise with no ticked sets: any in a workout they
+   *  added, only their own additions in the coach's. Returns the workout. */
+  removeExercise: (sessionId: string, blockKey: string): Promise<TrainingSession> =>
+    rpc<TrainingSession>('training_remove_exercise', { p_session_id: sessionId, p_block_key: blockKey }),
+
+  /** Rename a workout the client added */
+  renameSession: (sessionId: string, name: string): Promise<void> =>
+    rpc<void>('training_rename_session', { p_session_id: sessionId, p_name: name }),
+
+  /** Save a workout's exercises and targets to "Saved by you" (up to 30) */
+  saveMyWorkout: (sessionId: string, name: string): Promise<ClientWorkout> =>
+    rpc<ClientWorkout>('training_save_my_workout', { p_session_id: sessionId, p_name: name }),
+
+  /** Delete one of the client's saved workouts (never a program's) */
+  deleteMyWorkout: (id: string): Promise<void> =>
+    rpc<void>('training_delete_my_workout', { p_id: id }),
+
+  /** Tick (done true) or untick a habit: the client, on their own program,
+   *  today or the 6 days before, on a day it's due */
+  tickHabit: (clientProgramId: string, habitKey: string, date: string, done: boolean, today: string): Promise<void> =>
+    rpc<void>('training_tick_habit', {
+      p_program_id: clientProgramId, p_habit_key: habitKey, p_date: date, p_done: done, p_today: today,
+    }),
 
   /** The cardio habit: one number per day, the client's own */
   setCardio: async (date: string, minutes: number): Promise<void> => {
@@ -248,7 +426,8 @@ export const trainingDb = {
   // STAFF: A CLIENT'S PROGRAM AND CALENDAR
   // ============================================
 
-  /** What assigning would do, without changing anything */
+  /** What assigning would do, without changing anything. The client gets their
+   *  own copy of the program, its workouts and its habits. */
   assignPreview: (userId: string, programId: string, start: string, today: string): Promise<AssignPreview> =>
     rpc<AssignPreview>('training_assign_program', {
       p_user_id: userId, p_program_id: programId, p_start: start, p_today: today, p_dry_run: true,
@@ -265,7 +444,9 @@ export const trainingDb = {
   endProgram: (clientProgramId: string, today: string): Promise<{ removed: number; deleted: boolean }> =>
     rpc<{ removed: number; deleted: boolean }>('training_end_program', { p_client_program_id: clientProgramId, p_today: today, p_dry_run: false }),
 
-  /** Change one planned workout, or every upcoming copy of it in the program. Returns how many changed. */
+  /** Change one planned workout ('one'), or the program's workout it came from
+   *  and every upcoming day that still matches it ('upcoming'). Exercises the
+   *  client added stay. Returns how many days changed. */
   updateSession: (
     sessionId: string,
     input: WorkoutInput,
@@ -281,10 +462,53 @@ export const trainingDb = {
       p_today: today,
     }),
 
+  /** Older form of addWorkoutToDay with a library workout (today to 62 days ahead) */
   addSession: (userId: string, date: string, workoutId: string, today: string): Promise<string> =>
     rpc<string>('training_add_session', { p_user_id: userId, p_date: date, p_workout_id: workoutId, p_today: today }),
 
-  /** Staff only; a workout with logged sets stays */
+  /** Staff for any workout, the client for one they added; a workout with
+   *  logged sets stays */
   deleteSession: (sessionId: string): Promise<void> =>
     rpc<void>('training_delete_session', { p_session_id: sessionId }),
+
+  // ============================================
+  // STAFF: A CLIENT'S OWN PROGRAM (build, copy, change, save to the library)
+  // ============================================
+
+  /** What creating this program for the client would do; nothing is saved */
+  createClientProgramPreview: (userId: string, input: ClientProgramInput, today: string): Promise<NewClientProgramPreview> =>
+    saveClientProgram<NewClientProgramPreview>(null, userId, input, null, today, true),
+
+  /** A program built on the client, or copied from another client or a past
+   *  program (workouts as drafts with new ids). Starts today to a year ahead;
+   *  whatever overlaps ends the day before. */
+  createClientProgram: (userId: string, input: ClientProgramInput, today: string): Promise<NewClientProgramResult> =>
+    saveClientProgram<NewClientProgramResult>(null, userId, input, null, today, false),
+
+  /** What saving these changes would do; nothing is saved */
+  updateClientProgramPreview: (
+    programId: string,
+    input: ClientProgramInput,
+    expectedUpdatedAt: string,
+    today: string
+  ): Promise<ClientProgramChangePreview> =>
+    saveClientProgram<ClientProgramChangePreview>(programId, null, input, expectedUpdatedAt, today, true),
+
+  /** Save changes to a client's program. expectedUpdatedAt is the program's
+   *  updated_at as loaded, untouched; the save is refused if someone saved in
+   *  between or the program has ended. Reload the program before saving it
+   *  again. */
+  updateClientProgram: (
+    programId: string,
+    input: ClientProgramInput,
+    expectedUpdatedAt: string,
+    today: string
+  ): Promise<ClientProgramChangeResult> =>
+    saveClientProgram<ClientProgramChangeResult>(programId, null, input, expectedUpdatedAt, today, false),
+
+  /** A client's program as a new library program: its scheduled workouts are
+   *  copied into the library, running habits come without dates, notes stay
+   *  with the client */
+  saveProgramAsTemplate: (clientProgramId: string, name: string): Promise<ProgramAsTemplateResult> =>
+    rpc<ProgramAsTemplateResult>('training_save_program_as_template', { p_program_id: clientProgramId, p_name: name }),
 };

@@ -233,9 +233,16 @@ test('builder checks word the same rules the server enforces', () => {
   assert.equal(workoutProblem('Upper A', [{ ...benchBlock, tempo: { up: 'X', top: 0, down: 3, bottom: 21 } }]),
     'Bench press: tempo takes whole seconds from 0 to 20, or X for Up.');
   assert.equal(workoutProblem('Upper A', [benchBlock, plankBlock]), null);
-  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: [null, null, null, null, null, null, null] }] }),
-    'Pick at least one training day, or add cardio.');
-  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: [null, null, null, null, null, null, null] }], cardio: { minutes: 30, days: [1] } }), null);
+  const rest = [null, null, null, null, null, null, null];
+  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: rest }] }),
+    'Pick at least one training day, or add cardio or a habit.');
+  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: rest }], cardio: { minutes: 30, days: [1] } }), null);
+  // A running habit is enough on its own; an ended one (until set) isn't
+  assert.equal(programProblem('Plan', { phases: [{ weeks: 4, days: rest }], habits: [{ key: A, name: 'Creatine', days: [1, 2, 3, 4, 5, 6, 7] }] }), null);
+  assert.equal(programProblem('Plan', {
+    phases: [{ weeks: 4, days: rest }],
+    habits: [{ key: A, name: 'Creatine', days: [1], from: '2026-12-01', until: '2026-12-08' }],
+  }), 'Pick at least one training day, or add cardio or a habit.');
   assert.equal(programProblem('Plan', { phases: [{ weeks: 40, days: [A, null, null, null, null, null, null] }, { weeks: 13, days: [A, null, null, null, null, null, null] }] }),
     'A program can run for up to 52 weeks in total.');
 });

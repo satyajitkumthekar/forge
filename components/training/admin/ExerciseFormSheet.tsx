@@ -112,13 +112,9 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
         }
         onClose={onClose}
         footer={
-          readOnly ? (
-            <Button variant="secondary" className="flex-1" onClick={onClose}>
-              Close
-            </Button>
-          ) : (
+          readOnly ? undefined : (
             <>
-              <Button variant="secondary" className="flex-1" onClick={onClose} disabled={busy}>
+              <Button variant="text" className="px-3" onClick={onClose} disabled={busy}>
                 Cancel
               </Button>
               <Button className="flex-1" onClick={save} disabled={busy}>
@@ -204,7 +200,7 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
               type="button"
               onClick={() => setConfirmArchive(true)}
               disabled={busy}
-              className="text-xs font-medium text-danger hover:underline"
+              className="min-h-[44px] text-[13px] font-medium text-danger hover:opacity-80"
             >
               Retire this exercise
             </button>

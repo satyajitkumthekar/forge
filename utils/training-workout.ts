@@ -1,0 +1,437 @@
+/**
+ * Workout-screen helpers for the client's Train tab: the plan line under an
+ * exercise, which exercise is open and which are finished, set progress, the
+ * best-set and top-set lines, how-to steps, the tempo in words, who may remove
+ * what, the add-a-workout window, a workout row's quiet sub line and the
+ * exercise picker's "last time" labels.
+ *
+ * Pure functions with type imports only, so `node --test
+ * tests/training-workout.test.mjs` can load this file directly. The few small
+ * helpers it shares with utils/training.ts (dates, kilograms, best set) are
+ * repeated here for that reason; they follow the same rules.
+ */
+
+import type {
+  ClientProgram,
+  ClientWorkout,
+  ExerciseKind,
+  LoggedSet,
+  ProgramContent,
+  ProgressExercise,
+  SetTarget,
+  Tempo,
+  TrainingSession,
+  WorkoutBlock,
+} from '@/types/training';
+
+/** Most set rows one exercise shows (the logger's cap on "Add set") */
+export const MAX_SET_ROWS = 50;
+
+/** Clients add workouts from 6 days ago to 62 days ahead (training_add_workout_to_day) */
+export const ADD_WINDOW = { back: 6, ahead: 62 } as const;
+
+// ============================================
+// SMALL SHARED BITS (as in utils/training.ts)
+// ============================================
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+const toUTC = (ymd: string): number => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+
+const fromUTC = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+};
+
+const addDays = (ymd: string, n: number): string => fromUTC(toUTC(ymd) + n * DAY_MS);
+
+const isoWeekday = (ymd: string): number => {
+  const day = new Date(toUTC(ymd)).getUTCDay();
+  return day === 0 ? 7 : day;
+};
+
+const WEEKDAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const formatKg = (n: number): string => String(Math.round(n * 100) / 100);
+
+const formatSeconds = (s: number): string => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${pad(s % 60)}`);
+
+type SetNumbers = { reps: number | null; weight_kg: number | null; seconds: number | null };
+
+/** Heaviest weight then most reps; most reps; longest hold */
+const score = (kind: ExerciseKind, set: SetNumbers): [number, number] =>
+  kind === 'weight_reps' ? [Number(set.weight_kg ?? 0), set.reps ?? 0] : kind === 'reps' ? [set.reps ?? 0, 0] : [set.seconds ?? 0, 0];
+
+function topSet<T extends SetNumbers>(kind: ExerciseKind, sets: T[]): T | null {
+  let best: T | null = null;
+  for (const set of sets) {
+    if (!best) {
+      best = set;
+      continue;
+    }
+    const a = score(kind, set);
+    const b = score(kind, best);
+    if (a[0] - b[0] > 0 || (a[0] === b[0] && a[1] - b[1] > 0)) best = set;
+  }
+  return best;
+}
+
+// ============================================
+// DATES IN WORDS
+// ============================================
+
+/** "Thursday 10 Dec" */
+export const dayTitle = (ymd: string): string => {
+  const [, m, d] = ymd.split('-').map(Number);
+  return `${WEEKDAY_LONG[isoWeekday(ymd) - 1]} ${d} ${MONTH_SHORT[m - 1]}`;
+};
+
+/** "12 Nov", with the year when it isn't this year's: "12 Nov 2025" */
+export const dayMonthOf = (ymd: string, today: string): string => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return `${d} ${MONTH_SHORT[m - 1]}${ymd.slice(0, 4) === today.slice(0, 4) ? '' : ` ${y}`}`;
+};
+
+// ============================================
+// SETS IN WORDS
+// ============================================
+
+/** "100 kg × 5", "12 reps", "45s" */
+export function setText(kind: ExerciseKind, set: SetNumbers): string {
+  if (kind === 'time') return set.seconds != null ? formatSeconds(set.seconds) : '';
+  const reps = set.reps ?? 0;
+  const weight = set.weight_kg == null ? 0 : Number(set.weight_kg);
+  if (kind === 'weight_reps' && weight > 0) return `${formatKg(weight)} kg × ${reps}`;
+  return plural(reps, 'rep');
+}
+
+/** "100 × 5", "12 reps", "45s": the short form for "Last time" and the picker */
+export function shortSetText(kind: ExerciseKind, set: SetNumbers): string {
+  if (kind === 'time') return set.seconds != null ? formatSeconds(set.seconds) : '';
+  const reps = set.reps ?? 0;
+  const weight = set.weight_kg == null ? 0 : Number(set.weight_kg);
+  if (kind === 'weight_reps' && weight > 0) return `${formatKg(weight)} × ${reps}`;
+  return plural(reps, 'rep');
+}
+
+/** "8–10", "8", or null for no rep target */
+export function repsRange(t: SetTarget): string | null {
+  const min = t.reps_min ?? null;
+  const max = t.reps_max ?? null;
+  if (min == null && max == null) return null;
+  if (min == null) return `${max}`;
+  if (max == null || max === min) return `${min}`;
+  return `${min}–${max}`;
+}
+
+/** One value per set, in words; null when no set has one */
+function targetPart(values: (string | null)[], unit: (joined: string, last: string) => string): string | null {
+  const given = values.filter((v): v is string => v != null);
+  if (given.length === 0) return null;
+  const same = values.every((v) => v === values[0]);
+  const joined = same ? given[0] : given.join(', ');
+  return unit(joined, given[given.length - 1]);
+}
+
+/** "1·0·3·1", with X for an explosive lift */
+export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${t.bottom}`;
+
+/**
+ * The plan in one quiet line, in the owner's words:
+ * "3 sets · 8–10 reps · tempo 1·0·3·1", "3 sets · 8 reps · 60 kg",
+ * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
+ */
+export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo'>): string {
+  const bits = [plural(block.sets.length, 'set')];
+  if (block.kind === 'time') {
+    const time = targetPart(
+      block.sets.map((s) => (s.seconds != null ? formatSeconds(s.seconds) : null)),
+      (joined) => joined
+    );
+    if (time) bits.push(time);
+  } else {
+    const reps = targetPart(block.sets.map(repsRange), (joined, last) => `${joined} ${last === '1' ? 'rep' : 'reps'}`);
+    if (reps) bits.push(reps);
+    if (block.kind === 'weight_reps') {
+      const kg = targetPart(
+        block.sets.map((s) => (s.weight_kg != null ? formatKg(Number(s.weight_kg)) : null)),
+        (joined) => `${joined} kg`
+      );
+      if (kg) bits.push(kg);
+    }
+  }
+  if (block.tempo) bits.push(`tempo ${tempoCode(block.tempo)}`);
+  return bits.join(' · ');
+}
+
+/** "1s up, no pause at the top, 3s down, 1s pause at the bottom": up, the top, down, the bottom */
+export function tempoSentence(t: Tempo): string {
+  const up = t.up === 'X' ? 'explosive up' : `${t.up}s up`;
+  const top = t.top === 0 ? 'no pause at the top' : `${t.top}s pause at the top`;
+  const down = `${t.down}s down`;
+  const bottom = t.bottom === 0 ? 'no pause at the bottom' : `${t.bottom}s pause at the bottom`;
+  return [up, top, down, bottom].join(', ');
+}
+
+/** "Best set 100 kg × 8 on 12 Nov" (the best before this workout), or "First time doing this one" */
+export function bestLine(
+  kind: ExerciseKind,
+  best: (SetNumbers & { date: string }) | null | undefined,
+  today: string
+): string {
+  if (!best) return 'First time doing this one';
+  const text = setText(kind, best);
+  return text ? `Best set ${text} on ${dayMonthOf(best.date, today)}` : 'First time doing this one';
+}
+
+// ============================================
+// THE EXERCISE LIST
+// ============================================
+
+type Block = Pick<WorkoutBlock, 'key' | 'kind' | 'sets'>;
+
+/** Rows the set table shows: the plan plus any added, never fewer than the sets logged */
+export function rowCount(block: Pick<WorkoutBlock, 'key' | 'sets'>, sets: LoggedSet[], extra = 0): number {
+  const loggedMax = sets.filter((s) => s.block_key === block.key).reduce((m, s) => Math.max(m, s.set_index + 1), 0);
+  return Math.min(MAX_SET_ROWS, Math.max(block.sets.length + extra, loggedMax));
+}
+
+export interface BlockProgress {
+  /** Sets ticked */
+  logged: number;
+  /** Rows in its table */
+  rows: number;
+  /** Every row ticked */
+  finished: boolean;
+}
+
+export function blockProgress(block: Pick<WorkoutBlock, 'key' | 'sets'>, sets: LoggedSet[], extra = 0): BlockProgress {
+  const rows = rowCount(block, sets, extra);
+  const done = new Set(sets.filter((s) => s.block_key === block.key && s.set_index < rows).map((s) => s.set_index));
+  return { logged: done.size, rows, finished: rows > 0 && done.size >= rows };
+}
+
+/** "5 of 17 sets done" across the workout: rows ticked out of rows shown */
+export function setProgress(
+  blocks: Pick<WorkoutBlock, 'key' | 'sets'>[],
+  sets: LoggedSet[],
+  extra: Record<string, number> = {}
+): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const block of blocks) {
+    const p = blockProgress(block, sets, extra[block.key] ?? 0);
+    done += p.logged;
+    total += p.rows;
+  }
+  return { done, total };
+}
+
+/** The exercise to open first: the first one not finished, or null when all are */
+export function firstUnfinished(
+  blocks: Pick<WorkoutBlock, 'key' | 'sets'>[],
+  sets: LoggedSet[],
+  extra: Record<string, number> = {}
+): string | null {
+  return blocks.find((b) => !blockProgress(b, sets, extra[b.key] ?? 0).finished)?.key ?? null;
+}
+
+/** After one finishes: the next unfinished exercise below it, else the first one above it, else null */
+export function nextUnfinished(
+  blocks: Pick<WorkoutBlock, 'key' | 'sets'>[],
+  sets: LoggedSet[],
+  extra: Record<string, number>,
+  afterKey: string
+): string | null {
+  const at = blocks.findIndex((b) => b.key === afterKey);
+  const order = at < 0 ? blocks : [...blocks.slice(at + 1), ...blocks.slice(0, at)];
+  return order.find((b) => !blockProgress(b, sets, extra[b.key] ?? 0).finished)?.key ?? null;
+}
+
+/** A finished exercise, folded: "Top set 100 kg × 5 · 4 of 4 sets" */
+export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string {
+  const mine = sets.filter((s) => s.block_key === block.key);
+  const { logged, rows } = blockProgress(block, sets, extra);
+  const count = `${logged} of ${plural(rows, 'set')}`;
+  const top = topSet(block.kind, mine);
+  const text = top ? setText(block.kind, top) : '';
+  return text ? `Top set ${text} · ${count}` : count;
+}
+
+/** A folded exercise that isn't finished: its plan, and how far it got if started */
+export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo'>, sets: LoggedSet[], extra = 0): string {
+  const { logged, rows } = blockProgress(block, sets, extra);
+  const plan = planLine(block);
+  return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;
+}
+
+/**
+ * The library's how-to text as numbered steps: one step per line, with any
+ * numbering or bullets the writer typed taken off (the screen numbers them).
+ * Text written as one paragraph becomes a step per sentence (a full stop,
+ * then a space and a capital, so "1.5 kg" stays whole).
+ */
+export function howToSteps(text: string | null | undefined): string[] {
+  const lines = (text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^(?:\d{1,2}[.):]|[-•*–])\s+/, '').trim())
+    .filter((line) => line.length > 0);
+  if (lines.length !== 1) return lines;
+  return lines[0]
+    .split(/(?<=[.!?])\s+(?=[A-Z])/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.length > 0);
+}
+
+// ============================================
+// WHAT THE CLIENT MAY CHANGE
+// ============================================
+
+/** A workout the client put on their calendar themself */
+export const addedByClient = (session: Pick<TrainingSession, 'origin'>): boolean => session.origin === 'client';
+
+/**
+ * Whether the client may remove this exercise: none of its sets ticked, and
+ * either the whole workout is theirs or they added this exercise to their
+ * coach's (training_remove_exercise).
+ */
+export function canRemoveBlock(
+  session: Pick<TrainingSession, 'origin' | 'status' | 'sets'>,
+  block: Pick<WorkoutBlock, 'key' | 'added_by_client'>
+): boolean {
+  if (session.status === 'removed') return false;
+  if (session.sets.some((s) => s.block_key === block.key)) return false;
+  return session.origin === 'client' || block.added_by_client === true;
+}
+
+/** Planned and nothing ticked: it can still move to another day or come off the calendar */
+export const canMoveOrRemove = (session: Pick<TrainingSession, 'status' | 'sets'>): boolean =>
+  session.status === 'planned' && session.sets.length === 0;
+
+/** Whether the client may add a workout on this day: 6 days ago to 62 days ahead */
+export const canAddWorkoutOn = (date: string, today: string): boolean =>
+  date >= addDays(today, -ADD_WINDOW.back) && date <= addDays(today, ADD_WINDOW.ahead);
+
+// ============================================
+// ADD A WORKOUT
+// ============================================
+
+/**
+ * A program's own workouts in the order its schedule first uses them
+ * (phase by phase, Monday first), then any it holds that no day uses.
+ */
+export function orderProgramWorkouts<T extends Pick<ClientWorkout, 'id'>>(workouts: T[], content: ProgramContent | null | undefined): T[] {
+  const rank = new Map<string, number>();
+  for (const phase of content?.phases ?? []) {
+    for (const id of phase.days ?? []) {
+      if (id && !rank.has(id)) rank.set(id, rank.size);
+    }
+  }
+  return workouts
+    .map((w, i) => ({ w, i }))
+    .sort((a, b) => (rank.get(a.w.id) ?? rank.size + a.i) - (rank.get(b.w.id) ?? rank.size + b.i))
+    .map(({ w }) => w);
+}
+
+/** Whether a day already holds a workout made from this one (removed ones don't count) */
+export const alreadyOnDay = (
+  workoutId: string,
+  sessions: Pick<TrainingSession, 'session_date' | 'status' | 'client_workout_id'>[],
+  date: string
+): boolean => sessions.some((s) => s.session_date === date && s.status !== 'removed' && s.client_workout_id === workoutId);
+
+// ============================================
+// ROWS AND HEADERS
+// ============================================
+
+export interface LinePart {
+  text: string;
+  /** Drawn in the "needs a look" ochre */
+  tone?: 'warn';
+}
+
+/**
+ * A workout row's sub line, as parts joined by " · ":
+ * "Added by you · done · 9 sets", "In progress · 5 of 17 sets",
+ * "Missed · 5 exercises · 17 sets", "5 exercises · 17 sets", "No exercises yet".
+ * The first part starts with a capital.
+ */
+export function sessionLineParts(
+  session: Pick<TrainingSession, 'origin' | 'status' | 'session_date' | 'blocks' | 'sets'>,
+  today: string
+): LinePart[] {
+  const parts: LinePart[] = [];
+  if (session.origin === 'client') parts.push({ text: 'Added by you' });
+  const started = session.sets.length > 0;
+  if (session.status === 'removed') parts.push({ text: 'removed' });
+  else if (session.status === 'done') parts.push({ text: 'done' });
+  else if (started) parts.push({ text: 'in progress' });
+  else if (session.session_date < today) parts.push({ text: 'missed', tone: 'warn' });
+
+  if (session.status === 'done') {
+    parts.push({ text: plural(session.sets.length, 'set') });
+  } else if (session.blocks.length === 0) {
+    parts.push({ text: 'no exercises yet' });
+  } else if (started && session.status !== 'removed') {
+    const { done, total } = setProgress(session.blocks, session.sets);
+    parts.push({ text: `${done} of ${plural(total, 'set')}` });
+  } else {
+    const total = session.blocks.reduce((sum, b) => sum + b.sets.length, 0);
+    parts.push({ text: `${plural(session.blocks.length, 'exercise')} · ${plural(total, 'set')}` });
+  }
+
+  return parts.map((part, i) => (i === 0 ? { ...part, text: part.text.charAt(0).toUpperCase() + part.text.slice(1) } : part));
+}
+
+/** "Week 9 of 12" for a workout in a program, from its week number (or its day) */
+export function sessionWeekLabel(
+  session: Pick<TrainingSession, 'client_program_id' | 'week_number' | 'session_date'>,
+  programs: Pick<ClientProgram, 'id' | 'start_date' | 'content'>[]
+): string | null {
+  const program = programs.find((p) => p.id === session.client_program_id);
+  if (!program) return null;
+  const weeks = program.content.phases.reduce((sum, phase) => sum + (Number(phase.weeks) || 0), 0);
+  const week =
+    session.week_number ?? Math.floor((toUTC(session.session_date) - toUTC(program.start_date)) / DAY_MS / 7) + 1;
+  if (!weeks || week < 1) return null;
+  return `Week ${week} of ${weeks}`;
+}
+
+// ============================================
+// THE EXERCISE PICKER
+// ============================================
+
+/** The body-part chips, in the order clients look for them */
+export const PICKER_PARTS = ['Legs', 'Glutes', 'Back', 'Chest', 'Shoulders', 'Arms', 'Core', 'Full body'] as const;
+
+/**
+ * "last time 100 × 5" per exercise id: the top set of the latest workout
+ * that logged it (training_progress lists each exercise's workouts oldest first).
+ */
+export function lastTimeLabels(exercises: Pick<ProgressExercise, 'exercise_id' | 'kind' | 'sessions'>[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const exercise of exercises) {
+    for (let i = exercise.sessions.length - 1; i >= 0; i--) {
+      const top = topSet(exercise.kind, exercise.sessions[i].sets);
+      const text = top ? shortSetText(exercise.kind, top) : '';
+      if (text) {
+        out[exercise.exercise_id] = `last time ${text}`;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** "Leg curl", "Leg curl and Hip thrust", "Leg curl, Hip thrust and Plank" */
+export function namesList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}

@@ -1,8 +1,11 @@
 /**
  * Train - the client's training: Today, Week and Progress.
  * Shown as a tab only to clients who have (or had) a program; Track stays
- * the first screen. Workouts come from the coach: clients log them, move
- * or remove them, and tick cardio, but never build their own.
+ * the first screen. The coach plans the program; clients log it, move or
+ * remove its workouts, add their own (from scratch, from the program or one
+ * they saved), add exercises, and tick cardio and habits.
+ * Every save happens on the spot and a failure says so; nothing is queued
+ * to retry later.
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -16,28 +19,27 @@ import ProgressView from '@/components/training/ProgressView';
 import WorkoutLogger from '@/components/training/WorkoutLogger';
 import MoveSheet from '@/components/training/MoveSheet';
 import CardioSheet from '@/components/training/CardioSheet';
+import AddWorkoutSheet from '@/components/training/AddWorkoutSheet';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
 import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
-import {
-  addDays,
-  dayShort,
-  nextProgram,
-  programOn,
-  relativeDay,
-  trainingErrorMessage,
-  weekOfLabel,
-  weekStartOf,
-} from '@/utils/training';
+import { addDays, dayShort, relativeDay, trainingErrorMessage, weekStartOf } from '@/utils/training';
+import type { DueHabit } from '@/utils/training-habits';
+import { addedByClient } from '@/utils/training-workout';
 
 type View = 'today' | 'week' | 'progress';
 
 /** Three weeks from the Monday: the week on screen plus enough to find what's next */
 const WINDOW_DAYS = 20;
 const RANGE_TTL = 10 * 60 * 1000;
+
+const dayWord = (date: string, today: string) => {
+  const rel = relativeDay(date, today);
+  return rel === 'Today' ? 'today' : rel === 'Tomorrow' ? 'tomorrow' : dayShort(date);
+};
 
 export default function TrainScreen() {
   const { user } = useAuth();
@@ -52,6 +54,7 @@ export default function TrainScreen() {
   const [error, setError] = useState<string | null>(null);
   const [logger, setLogger] = useState<TrainingSession | null>(null);
   const [moving, setMoving] = useState<TrainingSession | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const [cardio, setCardio] = useState<{ date: string; target: number | null; logged: number | null } | null>(null);
   const [progressKey, setProgressKey] = useState(0);
   const latest = useRef(0);
@@ -70,7 +73,7 @@ export default function TrainScreen() {
         setCached(CACHE_KEYS.trainingWeek(start), data, RANGE_TTL);
       } catch (err) {
         if (request !== latest.current) return;
-        setError(trainingErrorMessage(err, "Couldn't load your training."));
+        setError(trainingErrorMessage(err, "Couldn't load your training. Check your connection and try again."));
       }
     },
     [userId]
@@ -103,46 +106,46 @@ export default function TrainScreen() {
     if (next === 'today' && weekStart !== current) changeWeek(current);
   };
 
-  const refresh = () => load(weekStart);
+  const refresh = () => load(weekRef.current);
 
-  // Every load returns all programs, whatever the week, so the header keeps
-  // the last ones while another week loads instead of flashing a placeholder
-  const lastPrograms = useRef<ClientProgram[] | null>(null);
+  // Every load returns all programs, whatever the week, so they stay known
+  // while another week loads
+  const lastPrograms = useRef<ClientProgram[]>([]);
   if (range) lastPrograms.current = range.programs;
   const programs = range?.programs ?? lastPrograms.current;
-  const program = programs ? programOn(programs, today) : null;
-  const upcoming = programs && !program ? nextProgram(programs, today) : null;
-  const programLine = program
-    ? `${program.name} · ${weekOfLabel(program, today)}`
-    : upcoming
-      ? `${upcoming.name} starts ${dayShort(upcoming.start_date)}`
-      : null;
 
   const marked = useMemo(
     () => new Set((range?.sessions ?? []).filter((s) => s.status !== 'removed').map((s) => s.session_date)),
     [range]
   );
 
-  const doToday = async (session: TrainingSession) => {
-    try {
-      await db.training.moveSession(session.id, today, today);
-      toast.success(`${session.name} moved to today`);
-      await load(weekStart);
-    } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't move it. Try again."));
-    }
-  };
+  // Changes the range on screen and its cached copy together
+  const updateRange = (fn: (r: TrainingRange) => TrainingRange) =>
+    setRange((r) => {
+      if (!r) return r;
+      const next = fn(r);
+      setCached(CACHE_KEYS.trainingWeek(weekRef.current), next, RANGE_TTL);
+      return next;
+    });
 
   const patchSession = (id: string, patch: Partial<TrainingSession>) =>
-    setRange((r) => (r ? { ...r, sessions: r.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) } : r));
+    updateRange((r) => ({ ...r, sessions: r.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
 
+  // The coach's workout is marked removed (and can come back); one the
+  // client added is deleted
   const remove = async (session: TrainingSession) => {
     try {
-      await db.training.removeSession(session.id);
-      patchSession(session.id, { status: 'removed', removed_by_client: true });
+      if (addedByClient(session)) {
+        await db.training.deleteSession(session.id);
+        updateRange((r) => ({ ...r, sessions: r.sessions.filter((s) => s.id !== session.id) }));
+        toast.success(`${session.name} removed`);
+      } else {
+        await db.training.removeSession(session.id);
+        patchSession(session.id, { status: 'removed', removed_by_client: true });
+      }
       return true;
     } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't remove it. Try again."));
+      toast.error(trainingErrorMessage(err, "Couldn't remove it. Check your connection and try again."));
       return false;
     }
   };
@@ -151,41 +154,77 @@ export default function TrainScreen() {
     try {
       await db.training.restoreSession(session.id);
       patchSession(session.id, { status: 'planned', removed_by_client: false });
-      load(weekStart);
+      refresh();
     } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't restore it. Try again."));
+      toast.error(trainingErrorMessage(err, "Couldn't restore it. Check your connection and try again."));
     }
   };
 
+  // A habit tick shows at once; if it doesn't save it goes back, and the
+  // card says why (nothing retries on its own)
+  const tickHabit = async (habit: DueHabit, date: string, done: boolean): Promise<string | null> => {
+    const setTick = (on: boolean) =>
+      updateRange((r) => {
+        const habits = r.habits ?? { items: [], ticks: [] };
+        const others = habits.ticks.filter(
+          (t) =>
+            !(t.client_program_id === habit.client_program_id && t.log_date === date && t.habit_key.toLowerCase() === habit.key.toLowerCase())
+        );
+        const ticks = on ? [...others, { client_program_id: habit.client_program_id, habit_key: habit.key, log_date: date }] : others;
+        return { ...r, habits: { ...habits, ticks } };
+      });
+    setTick(done);
+    try {
+      await db.training.tickHabit(habit.client_program_id, habit.key, date, done, today);
+      setProgressKey((k) => k + 1);
+      return null;
+    } catch (err) {
+      setTick(!done);
+      const message = trainingErrorMessage(err, '');
+      return !message || message.startsWith("Couldn't reach")
+        ? `Couldn't save the tick for ${habit.name}. Check your connection and try again.`
+        : message;
+    }
+  };
+
+  const added = (session: TrainingSession) => {
+    setAdding(null);
+    updateRange((r) => ({ ...r, sessions: [...r.sessions.filter((s) => s.id !== session.id), session] }));
+    // Today's opens straight away; another day's waits on that day
+    if (session.session_date === today) setLogger(session);
+    else toast.success(`${session.name} added to ${dayWord(session.session_date, today)}`);
+    refresh();
+  };
+
+  const openCardio = (date: string, target: number | null, logged: number | null) => setCardio({ date, target, logged });
+
   return (
     <div className="h-full flex flex-col bg-paper">
-      {/* Frosted in-page header */}
-      <div className="bg-paper-raised/80 backdrop-blur-md border-b border-line/70 px-4 md:px-6 lg:px-8 py-3">
+      {/* Header on the page: the title, Settings, then Today | Week | Progress */}
+      <header className="px-4 md:px-6 lg:px-8">
         <div className="max-w-2xl mx-auto">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h1 className="text-base md:text-lg font-semibold tracking-tight text-ink">Train</h1>
-              {programLine ? (
-                <p className="text-xs text-ink-muted truncate">{programLine}</p>
-              ) : !programs ? (
-                <Skeleton className="h-3 w-40 mt-1" />
-              ) : null}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <Link
-                href="/settings"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-                aria-label="Settings"
-              >
-                <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </Link>
-            </div>
+          <div className="flex items-center h-[52px] pt-2">
+            <h1 className="flex-1 min-w-0 truncate text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Train</h1>
+            <Link
+              href="/settings"
+              className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
+              aria-label="Settings"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" strokeWidth={1.6} />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={1.6}
+                  d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"
+                />
+              </svg>
+            </Link>
           </div>
-          <div className="mt-2">
+          <div className="pt-1.5">
             <SegmentedControl
+              size="md"
+              fullWidth
               options={[
                 { value: 'today', label: 'Today' },
                 { value: 'week', label: 'Week' },
@@ -196,14 +235,14 @@ export default function TrainScreen() {
             />
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="flex-1 overflow-y-auto p-3 md:p-4">
-        <div className="max-w-2xl mx-auto pb-8 space-y-3">
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8">
+        <div className="max-w-2xl mx-auto pt-[18px] pb-8">
           {error && view !== 'progress' && (
-            <div className="rounded-card border border-danger/20 bg-danger-soft px-4 py-3 flex items-center justify-between gap-3">
-              <span className="text-sm text-danger">{error}</span>
-              <Button size="sm" variant="secondary" onClick={refresh}>
+            <div className="mb-3 flex items-center justify-between gap-3" role="alert">
+              <span className="text-[13px] text-danger">{error}</span>
+              <Button variant="text" size="sm" onClick={refresh} className="shrink-0">
                 Try again
               </Button>
             </div>
@@ -215,38 +254,37 @@ export default function TrainScreen() {
                 range={range}
                 today={today}
                 onOpen={setLogger}
-                onDoToday={doToday}
-                onCardio={(date, target, logged) => setCardio({ date, target, logged })}
+                onAddWorkout={setAdding}
+                onCardio={openCardio}
+                onTickHabit={tickHabit}
               />
             ) : !error ? (
-              <div className="space-y-3">
-                <Skeleton className="h-4 w-44" />
-                <Skeleton className="h-44 w-full rounded-card" />
-                <Skeleton className="h-14 w-full rounded-card" />
+              <div aria-label="Loading today">
+                <Skeleton className="h-3 w-44 mb-2" />
+                <div className="rounded-card border border-line bg-paper-raised p-4">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-3 w-36 mt-2" />
+                  <Skeleton className="h-3 w-full mt-4" />
+                  <Skeleton className="h-11 w-full rounded-full mt-4" />
+                </div>
+                <Skeleton className="h-4 w-28 mt-4" />
               </div>
             ) : null)}
 
           {view === 'week' && (
-            <>
-              <TrainWeek
-                range={range}
-                weekStart={weekStart}
-                today={today}
-                onWeekChange={changeWeek}
-                onOpen={setLogger}
-                onMove={setMoving}
-                onRemove={remove}
-                onRestore={restore}
-                onCardio={(date, target, logged) => setCardio({ date, target, logged })}
-              />
-              {!range && !error && (
-                <div className="space-y-2">
-                  {Array.from({ length: 7 }, (_, i) => (
-                    <Skeleton key={i} className="h-12 w-full rounded-ctrl" />
-                  ))}
-                </div>
-              )}
-            </>
+            <TrainWeek
+              range={range}
+              weekStart={weekStart}
+              today={today}
+              onWeekChange={changeWeek}
+              onOpen={setLogger}
+              onMove={setMoving}
+              onRemove={remove}
+              onRestore={restore}
+              onCardio={openCardio}
+              onAddWorkout={setAdding}
+              onTickHabit={tickHabit}
+            />
           )}
 
           {view === 'progress' && userId && <ProgressView userId={userId} today={today} refreshKey={progressKey} />}
@@ -255,9 +293,12 @@ export default function TrainScreen() {
 
       {logger && (
         <WorkoutLogger
+          key={logger.id}
           sessionId={logger.id}
           initial={logger}
           today={today}
+          programs={programs}
+          onMove={setMoving}
           onClose={(changed) => {
             setLogger(null);
             if (changed) {
@@ -265,6 +306,18 @@ export default function TrainScreen() {
               setProgressKey((k) => k + 1);
             }
           }}
+        />
+      )}
+
+      {userId && (
+        <AddWorkoutSheet
+          date={adding}
+          userId={userId}
+          today={today}
+          programs={programs}
+          sessions={range?.sessions ?? []}
+          onClose={() => setAdding(null)}
+          onAdded={added}
         />
       )}
 
@@ -276,8 +329,10 @@ export default function TrainScreen() {
         onClose={() => setMoving(null)}
         onMoved={(date) => {
           const name = moving?.name ?? 'Workout';
+          // Moved from inside the workout: it closes, and the day it went to shows it
+          if (logger && moving && logger.id === moving.id) setLogger(null);
           setMoving(null);
-          toast.success(`${name} moved to ${relativeDay(date, today) === 'Today' ? 'today' : dayShort(date)}`);
+          toast.success(`${name} moved to ${dayWord(date, today)}`);
           refresh();
         }}
       />
@@ -292,12 +347,9 @@ export default function TrainScreen() {
           onSaved={(minutes) => {
             const date = cardio.date;
             setCardio(null);
-            setRange((r) => {
-              if (!r) return r;
+            updateRange((r) => {
               const others = r.cardio.filter((c) => c.log_date !== date);
-              const next = { ...r, cardio: minutes == null ? others : [...others, { log_date: date, minutes }] };
-              setCached(CACHE_KEYS.trainingWeek(weekStart), next, RANGE_TTL);
-              return next;
+              return { ...r, cardio: minutes == null ? others : [...others, { log_date: date, minutes }] };
             });
             toast.success(minutes == null ? 'Cardio cleared' : `Cardio saved: ${minutes} min`);
           }}
