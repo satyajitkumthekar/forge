@@ -1,7 +1,7 @@
 /**
  * TrainToday - the client's day (mockup screen 2): the date and "Week 9 of
  * 12", today's workout as the one card with the black button (Start workout
- * or Continue), any other workouts of the day as quiet rows, "Add a workout",
+ * or Continue), any other workouts of the day as quiet rows, "Add",
  * the cardio habit on cardio days, and the habits due today as tick boxes.
  * Below: workouts missed earlier this week (tap to open; the workout offers
  * "Do it today"), the program's notes and a note when the program ends soon.
@@ -93,7 +93,7 @@ export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardi
 
       <Button variant="text" onClick={() => onAddWorkout(today)} className="mt-1 px-0.5">
         <PlusIcon />
-        Add a workout
+        Add
       </Button>
 
       {(cardioTarget != null || cardioLogged != null) && (
