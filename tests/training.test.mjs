@@ -75,6 +75,10 @@ test("the owner's example: Tue/Wed/Sat/Sun for 8 weeks from Thu 10 Dec is 32 wor
     count: 32, first: '2026-12-12', last: '2027-02-03', end: '2027-02-03', weeks: 8,
   });
   assert.equal(programSummary(content), '8 weeks · 4 days a week · 32 workouts');
+  assert.equal(
+    programSummary({ phases: [{ weeks: 2, days: [null, null, A, null, null, null, null] }] }),
+    '2 weeks · 1 day a week · 2 workouts',
+  );
 });
 
 test('phases run back to back and keep counting weeks from the start date (matches the server)', () => {

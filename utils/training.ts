@@ -199,7 +199,7 @@ export function programSummary(content: ProgramContent): string {
   const count = programWorkoutCount(content);
   const bits = [plural(weeks, 'week')];
   if (content.phases.length > 1) bits.push(`${content.phases.length} phases`);
-  else bits.push(`${trainingDaysInPhase(content.phases[0] ?? { days: [] })} days a week`);
+  else bits.push(`${plural(trainingDaysInPhase(content.phases[0] ?? { days: [] }), 'day')} a week`);
   bits.push(plural(count, 'workout'));
   return bits.join(' · ');
 }
