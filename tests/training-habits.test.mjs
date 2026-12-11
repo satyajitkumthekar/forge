@@ -17,8 +17,10 @@ import {
   habitDayCounts,
   habitDaysLabel,
   habitDueOn,
+  habitItemsOfClientHabits,
   habitsDueOn,
   habitsProblem,
+  isHandTicked,
   isTicked,
   newUuid,
 } from '../utils/training-habits.ts';
@@ -82,7 +84,7 @@ test('a day: the habits due, in order, with their ticks', () => {
   const other = { id: 'p0', start_date: '2026-12-01', end_date: '2026-11-30' }; // cancelled
   const items = [...SPLIT, { client_program_id: 'p0', key: KC, name: 'Stretch', days: [4], from: '2026-12-01', until: null }];
   assert.deepEqual(habitsDueOn(items, [P2, other], SPLIT_TICKS, TODAY), [
-    { client_program_id: 'p2', key: KB, name: 'Walk', done: true },
+    { client_program_id: 'p2', key: KB, client_habit_id: null, origin: 'program', name: 'Walk', done: true },
   ]);
   assert.deepEqual(habitsDueOn(items, [P2, other], SPLIT_TICKS, '2026-12-09').map((h) => [h.key, h.done]), [[KA, true]]);
   assert.deepEqual(habitDayCounts(items, [P2, other], SPLIT_TICKS, TODAY), { done: 1, due: 1 });
@@ -175,4 +177,46 @@ test('new ids are uuids, with or without crypto.randomUUID', () => {
   } finally {
     Object.defineProperty(globalThis, 'crypto', saved);
   }
+});
+
+// ---- Habits added by hand (no program) ----
+
+const HAND = [
+  // The coach's repeat: Mon, Wed, Fri for two weeks from Mon 7 Dec
+  { id: 'h1', user_id: 'u', name: 'Creatine', days: [1, 3, 5], start_date: '2026-12-07', end_date: '2026-12-20', origin: 'coach', source_habit_id: null, created_by: 'c', created_at: '' },
+  // The client's one day
+  { id: 'h2', user_id: 'u', name: 'Call mum', days: [4], start_date: TODAY, end_date: TODAY, origin: 'client', source_habit_id: null, created_by: 'u', created_at: '' },
+];
+const HAND_TICKS = [
+  { client_program_id: null, habit_key: null, client_habit_id: 'h1', log_date: '2026-12-07' },
+  { client_program_id: null, habit_key: null, client_habit_id: 'h2', log_date: TODAY },
+];
+
+test('hand-added habits: due on their days with no program, ticked by their own id', () => {
+  const items = habitItemsOfClientHabits(HAND);
+  assert.deepEqual(items.map((i) => [i.client_habit_id, i.from, i.until]), [['h1', '2026-12-07', '2026-12-21'], ['h2', TODAY, '2026-12-11']]);
+  // Thursday: only the client's one-day habit, and it is ticked
+  assert.deepEqual(
+    habitsDueOn(items, [], HAND_TICKS, TODAY).map((h) => [h.name, h.origin, h.client_habit_id, h.client_program_id, h.done]),
+    [['Call mum', 'client', 'h2', null, true]]
+  );
+  // Monday: the coach's repeat, ticked; Wednesday: due, not ticked; the day after it ends: nothing
+  assert.deepEqual(habitsDueOn(items, [], HAND_TICKS, '2026-12-07').map((h) => [h.name, h.origin, h.done]), [['Creatine', 'coach', true]]);
+  assert.deepEqual(habitsDueOn(items, [], HAND_TICKS, '2026-12-09').map((h) => [h.name, h.done]), [['Creatine', false]]);
+  assert.deepEqual(habitsDueOn(items, [], HAND_TICKS, '2026-12-21'), []);
+  assert.equal(isHandTicked(HAND_TICKS, 'h1', '2026-12-07'), true);
+  assert.equal(isHandTicked(HAND_TICKS, 'h1', '2026-12-09'), false);
+});
+
+test('hand-added habits sit beside a program\'s, and a program tick never ticks one', () => {
+  const items = [...SPLIT, ...habitItemsOfClientHabits(HAND)];
+  const due = habitsDueOn(items, [P2], [...SPLIT_TICKS, ...HAND_TICKS], TODAY);
+  assert.deepEqual(due.map((h) => [h.name, h.origin]), [['Walk', 'program'], ['Call mum', 'client']]);
+  assert.deepEqual(habitDayCounts(items, [P2], SPLIT_TICKS, TODAY).due, 2);
+});
+
+test('28-day counts include hand-added repeats but not one-day habits', () => {
+  const counts = habitCounts(habitItemsOfClientHabits(HAND), [], HAND_TICKS, TODAY);
+  // Creatine was due Mon 7 and Wed 9 (today is Thursday): one of two ticked
+  assert.deepEqual(counts, [{ name: 'Creatine', done: 1, due: 2 }]);
 });

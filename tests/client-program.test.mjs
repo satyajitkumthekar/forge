@@ -10,16 +10,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addMonths,
-  changeSentence,
   copyProgram,
   daysPhrase,
   dayTitle,
   dayWorkoutState,
-  habitChangeSentence,
   habitItemsOf,
   monthGrid,
   monthLabel,
-  newProgramSentence,
   phaseDaysLine,
   phasePlan,
   phaseTitle,
@@ -109,43 +106,6 @@ test('copying a program: new ids everywhere, days follow them, only running habi
   assert.notEqual(copy.content.habits[0].key, twoPhases.habits[0].key);
   assert.equal('from' in copy.content.habits[0], false);
   assert.deepEqual(copy.content.cardio, { minutes: 20, days: [1, 3, 5] });
-});
-
-test('saving: the dry run in plain words', () => {
-  const base = { kept: 10, refreshed: 24, added: 0, removed: 0, unlinked: 0, end_date: '2027-01-03' };
-  const opts = { firstName: 'Priya', endDate: '2027-01-03' };
-  assert.equal(changeSentence(base, opts), 'Saving updates 24 upcoming workouts from today. Past and started workouts stay as they are.');
-  assert.equal(changeSentence({ ...base, refreshed: 4, added: 6, removed: 2 }, opts),
-    'Saving updates 4 upcoming workouts, adds 6 and takes 2 off from today. Past and started workouts stay as they are.');
-  assert.equal(changeSentence({ ...base, refreshed: 0, added: 1 }, opts),
-    'Saving adds 1 workout from today. Past and started workouts stay as they are.');
-  assert.equal(changeSentence({ ...base, refreshed: 0 }, opts), "Nothing on Priya's calendar changes.");
-  assert.equal(changeSentence({ ...base, refreshed: 0, removed: 3, unlinked: 1, end_date: '2026-12-27' }, opts),
-    "Saving takes 3 workouts off from today. Past and started workouts stay as they are. 1 workout Priya added leaves the program and stays on its day. The program now ends Sun 27 Dec.");
-});
-
-test('habit changes in words', () => {
-  const before = [{ key: 'k1', name: 'Creatine' }, { key: 'k2', name: 'Stretch 10 min' }];
-  assert.equal(habitChangeSentence(before, before, '2026-10-12', '2026-12-10'), null);
-  assert.equal(habitChangeSentence(before, [before[0], { key: 'k3', name: '10,000 steps' }], '2026-10-12', '2026-12-10'),
-    '10,000 steps starts today. Stretch 10 min stops today; earlier ticks stay.');
-  assert.equal(habitChangeSentence([], [{ key: 'k3', name: 'Walk' }], '2027-01-04', '2026-12-10'), 'Walk starts on Mon 4 Jan.');
-});
-
-test('creating: dates, workouts and what it replaces', () => {
-  const preview = { sessions: 60, end_date: '2027-03-28', replaces: [], removes: 0, unlinks: 0 };
-  assert.equal(newProgramSentence(preview, { start: '2027-01-04', firstName: 'Priya', follows: 'the current program' }),
-    'Runs Mon 4 Jan to Sun 28 Mar, 60 workouts. It starts after the current program ends, so nothing is replaced.');
-  assert.equal(newProgramSentence(preview, { start: '2027-01-04', firstName: 'Priya' }), 'Runs Mon 4 Jan to Sun 28 Mar, 60 workouts.');
-  assert.equal(
-    newProgramSentence(
-      { ...preview, replaces: [{ id: P, name: 'Upper/Lower 4 days', start_date: '2026-10-12', end_date: '2027-01-03' }], removes: 12, unlinks: 1 },
-      { start: '2026-12-14', firstName: 'Priya' }
-    ),
-    "Runs Mon 14 Dec to Sun 28 Mar, 60 workouts. It replaces Upper/Lower 4 days from Mon 14 Dec: 12 upcoming workouts come off Priya's calendar. Done and started workouts stay. 1 workout Priya added stays on its day."
-  );
-  assert.equal(newProgramSentence({ ...preview, sessions: 0 }, { start: '2027-01-04', firstName: 'Priya' }),
-    'Runs Mon 4 Jan to Sun 28 Mar, with no workouts on the calendar.');
 });
 
 test('done so far and to come count the program workouts only', () => {

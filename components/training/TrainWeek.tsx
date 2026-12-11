@@ -34,6 +34,8 @@ interface TrainWeekProps {
   onAddWorkout: (date: string) => void;
   /** Ticks or unticks straight away; resolves with the problem in words if it didn't save */
   onTickHabit: (habit: DueHabit, date: string, done: boolean) => Promise<string | null>;
+  /** Takes off a habit the client added themself */
+  onRemoveHabit: (habit: DueHabit) => void;
 }
 
 export default function TrainWeek({
@@ -48,6 +50,7 @@ export default function TrainWeek({
   onCardio,
   onAddWorkout,
   onTickHabit,
+  onRemoveHabit,
 }: TrainWeekProps) {
   const [confirmRemove, setConfirmRemove] = useState<TrainingSession | null>(null);
   const [justRemoved, setJustRemoved] = useState<string | null>(null);
@@ -209,8 +212,8 @@ export default function TrainWeek({
                         </button>
                       )}
                       {habits.map((habit) => (
-                        <button
-                          key={`${habit.client_program_id}:${habit.key}`}
+                        <span key={`${habit.client_program_id}:${habit.key}`} className="flex items-center">
+                          <button
                           type="button"
                           role="checkbox"
                           aria-checked={habit.done}
@@ -221,6 +224,14 @@ export default function TrainWeek({
                           <TickBox on={habit.done} size={18} />
                           <span className={`text-[13px] break-words ${habit.done ? 'text-ink' : 'text-ink-soft'}`}>{habit.name}</span>
                         </button>
+                          {habit.origin === 'client' && (
+                            <OverflowMenu
+                              accessibilityLabel={`More for ${habit.name}`}
+                              items={[{ label: 'Remove', destructive: true, onPress: () => onRemoveHabit(habit) }]}
+                              className="!w-8 !h-8"
+                            />
+                          )}
+                        </span>
                       ))}
                     </div>
                   )}
@@ -234,10 +245,6 @@ export default function TrainWeek({
             );
           })}
         </div>
-      )}
-
-      {range && (range.habits?.items.length ?? 0) > 0 && (
-        <p className="text-xs text-ink-muted mx-0.5 mt-2.5">Habits tick for today and the 6 days before. Your coach sees them.</p>
       )}
 
       <ConfirmDialog

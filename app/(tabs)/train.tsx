@@ -19,7 +19,7 @@ import ProgressView from '@/components/training/ProgressView';
 import WorkoutLogger from '@/components/training/WorkoutLogger';
 import MoveSheet from '@/components/training/MoveSheet';
 import CardioSheet from '@/components/training/CardioSheet';
-import AddWorkoutSheet from '@/components/training/AddWorkoutSheet';
+import AddToDaySheet from '@/components/training/AddToDaySheet';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
@@ -201,6 +201,24 @@ export default function TrainScreen() {
     refresh();
   };
 
+  const habitAdded = (name: string, date: string) => {
+    setAdding(null);
+    toast.success(`${name} added to ${dayWord(date, today)}`);
+    refresh();
+  };
+
+  /** A habit the client added themself comes off; it fails visibly */
+  const removeHabit = async (habit: DueHabit) => {
+    if (!habit.client_habit_id) return;
+    try {
+      await db.training.stopHabit(habit.client_habit_id, today);
+      refresh();
+      setProgressKey((k) => k + 1);
+    } catch (err) {
+      toast.error(trainingErrorMessage(err, `Couldn't remove ${habit.name}. Check your connection and try again.`));
+    }
+  };
+
   const openCardio = (date: string, target: number | null, logged: number | null) => setCardio({ date, target, logged });
 
   return (
@@ -262,6 +280,7 @@ export default function TrainScreen() {
                 onAddWorkout={setAdding}
                 onCardio={openCardio}
                 onTickHabit={tickHabit}
+                onRemoveHabit={removeHabit}
               />
             ) : !error ? (
               <div aria-label="Loading today">
@@ -289,6 +308,7 @@ export default function TrainScreen() {
               onCardio={openCardio}
               onAddWorkout={setAdding}
               onTickHabit={tickHabit}
+              onRemoveHabit={removeHabit}
             />
           )}
 
@@ -315,14 +335,14 @@ export default function TrainScreen() {
       )}
 
       {userId && (
-        <AddWorkoutSheet
+        <AddToDaySheet
           date={adding}
           userId={userId}
           today={today}
           programs={programs}
-          sessions={range?.sessions ?? []}
           onClose={() => setAdding(null)}
           onAdded={added}
+          onHabitAdded={habitAdded}
         />
       )}
 

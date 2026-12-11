@@ -12,7 +12,6 @@ import assert from 'node:assert/strict';
 import {
   ADD_WINDOW,
   addedByClient,
-  alreadyOnDay,
   bestLine,
   blockProgress,
   canAddWorkoutOn,
@@ -28,7 +27,6 @@ import {
   MAX_SET_ROWS,
   namesList,
   nextUnfinished,
-  orderProgramWorkouts,
   PICKER_PARTS,
   planLine,
   repsRange,
@@ -233,33 +231,6 @@ test('canAddWorkoutOn: 6 days ago to 62 days ahead', () => {
 
 // ============================================
 // ADD A WORKOUT
-// ============================================
-
-test('orderProgramWorkouts follows the schedule, then the rest', () => {
-  const workouts = [{ id: 'arms' }, { id: 'lowB' }, { id: 'upA' }, { id: 'lowA' }, { id: 'upB' }, { id: 'spare' }];
-  const content = {
-    phases: [
-      { weeks: 4, days: ['upA', 'lowA', null, 'upB', 'lowB', null, null] },
-      { weeks: 4, days: ['upA', 'lowA', 'arms', 'upB', 'lowB', null, null] },
-    ],
-  };
-  assert.deepEqual(orderProgramWorkouts(workouts, content).map((w) => w.id), ['upA', 'lowA', 'upB', 'lowB', 'arms', 'spare']);
-  assert.deepEqual(orderProgramWorkouts(workouts, null).map((w) => w.id), workouts.map((w) => w.id));
-});
-
-test('alreadyOnDay ignores removed workouts and other days', () => {
-  const sessions = [
-    { session_date: TODAY, status: 'planned', client_workout_id: 'lowA' },
-    { session_date: TODAY, status: 'removed', client_workout_id: 'upA' },
-    { session_date: '2026-12-11', status: 'planned', client_workout_id: 'upB' },
-  ];
-  assert.equal(alreadyOnDay('lowA', sessions, TODAY), true);
-  assert.equal(alreadyOnDay('upA', sessions, TODAY), false);
-  assert.equal(alreadyOnDay('upB', sessions, TODAY), false);
-});
-
-// ============================================
-// ROWS AND HEADERS
 // ============================================
 
 const text = (parts) => parts.map((p) => p.text).join(' · ');

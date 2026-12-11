@@ -320,34 +320,6 @@ export const canAddWorkoutOn = (date: string, today: string): boolean =>
   date >= addDays(today, -ADD_WINDOW.back) && date <= addDays(today, ADD_WINDOW.ahead);
 
 // ============================================
-// ADD A WORKOUT
-// ============================================
-
-/**
- * A program's own workouts in the order its schedule first uses them
- * (phase by phase, Monday first), then any it holds that no day uses.
- */
-export function orderProgramWorkouts<T extends Pick<ClientWorkout, 'id'>>(workouts: T[], content: ProgramContent | null | undefined): T[] {
-  const rank = new Map<string, number>();
-  for (const phase of content?.phases ?? []) {
-    for (const id of phase.days ?? []) {
-      if (id && !rank.has(id)) rank.set(id, rank.size);
-    }
-  }
-  return workouts
-    .map((w, i) => ({ w, i }))
-    .sort((a, b) => (rank.get(a.w.id) ?? rank.size + a.i) - (rank.get(b.w.id) ?? rank.size + b.i))
-    .map(({ w }) => w);
-}
-
-/** Whether a day already holds a workout made from this one (removed ones don't count) */
-export const alreadyOnDay = (
-  workoutId: string,
-  sessions: Pick<TrainingSession, 'session_date' | 'status' | 'client_workout_id'>[],
-  date: string
-): boolean => sessions.some((s) => s.session_date === date && s.status !== 'removed' && s.client_workout_id === workoutId);
-
-// ============================================
 // ROWS AND HEADERS
 // ============================================
 

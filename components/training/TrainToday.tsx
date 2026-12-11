@@ -8,6 +8,7 @@
  * On a day with no workout: "Rest day" and what's next.
  */
 
+import OverflowMenu from '@/components/ui/OverflowMenu';
 import React, { useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -33,9 +34,11 @@ interface TrainTodayProps {
   onCardio: (date: string, target: number | null, logged: number | null) => void;
   /** Ticks or unticks straight away; resolves with the problem in words if it didn't save */
   onTickHabit: (habit: DueHabit, date: string, done: boolean) => Promise<string | null>;
+  /** Takes off a habit the client added themself */
+  onRemoveHabit: (habit: DueHabit) => void;
 }
 
-export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardio, onTickHabit }: TrainTodayProps) {
+export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
   const live = range.sessions.filter((s) => s.status !== 'removed');
   const todays = live.filter((s) => s.session_date === today);
   // The one card with the black button: the first of today's not yet done
@@ -99,7 +102,7 @@ export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardi
         </Card>
       )}
 
-      {habits.length > 0 && <HabitsCard habits={habits} date={today} onTick={onTickHabit} />}
+      {habits.length > 0 && <HabitsCard habits={habits} date={today} onTick={onTickHabit} onRemove={onRemoveHabit} />}
 
       {missed.length > 0 && (
         <>
@@ -272,7 +275,17 @@ export function TickBox({ on, round = false, size = 22 }: { on: boolean; round?:
  * The habits due today, one tick box each. A tap shows at once and saves
  * straight away; if the save fails the box goes back and says why.
  */
-function HabitsCard({ habits, date, onTick }: { habits: DueHabit[]; date: string; onTick: TrainTodayProps['onTickHabit'] }) {
+function HabitsCard({
+  habits,
+  date,
+  onTick,
+  onRemove,
+}: {
+  habits: DueHabit[];
+  date: string;
+  onTick: TrainTodayProps['onTickHabit'];
+  onRemove: TrainTodayProps['onRemoveHabit'];
+}) {
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const done = habits.filter((h) => h.done).length;
@@ -302,18 +315,26 @@ function HabitsCard({ habits, date, onTick }: { habits: DueHabit[]; date: string
       </div>
       <Card className="overflow-hidden divide-y divide-line-divider">
         {habits.map((habit) => (
-          <button
-            key={idOf(habit)}
-            type="button"
-            role="checkbox"
-            aria-checked={habit.done}
-            aria-busy={pending.has(idOf(habit))}
-            onClick={() => toggle(habit)}
-            className="w-full flex items-center gap-3 min-h-[50px] px-4 py-2 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
-          >
-            <TickBox on={habit.done} />
-            <span className="min-w-0 text-sm text-ink break-words">{habit.name}</span>
-          </button>
+          <div key={idOf(habit)} className="flex items-center">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={habit.done}
+              aria-busy={pending.has(idOf(habit))}
+              onClick={() => toggle(habit)}
+              className="min-w-0 flex-1 flex items-center gap-3 min-h-[50px] px-4 py-2 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
+            >
+              <TickBox on={habit.done} />
+              <span className="min-w-0 text-sm text-ink break-words">{habit.name}</span>
+            </button>
+            {habit.origin === 'client' && (
+              <OverflowMenu
+                accessibilityLabel={`More for ${habit.name}`}
+                items={[{ label: 'Remove', destructive: true, onPress: () => onRemove(habit) }]}
+                className="mr-1.5"
+              />
+            )}
+          </div>
         ))}
       </Card>
       {error && (

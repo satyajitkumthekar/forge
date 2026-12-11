@@ -183,18 +183,6 @@ export const trainingDb = {
     return (data ?? []) as ClientWorkout[];
   },
 
-  /** The workouts a client saved ("Saved by you"), A to Z */
-  listSavedWorkouts: async (userId: string): Promise<ClientWorkout[]> => {
-    const { data, error } = await supabase
-      .from('client_workouts')
-      .select(CLIENT_WORKOUT_COLUMNS)
-      .eq('user_id', userId)
-      .is('client_program_id', null)
-      .order('name');
-    if (error) throw error;
-    return (data ?? []) as ClientWorkout[];
-  },
-
   /** Habit ticks between two days (any length; getRange carries its own) */
   habitTicks: async (userId: string, from: string, to: string): Promise<HabitTick[]> => {
     const { data, error } = await supabase
@@ -360,18 +348,6 @@ export const trainingDb = {
   removeExercise: (sessionId: string, blockKey: string): Promise<TrainingSession> =>
     rpc<TrainingSession>('training_remove_exercise', { p_session_id: sessionId, p_block_key: blockKey }),
 
-  /** Rename a workout the client added */
-  renameSession: (sessionId: string, name: string): Promise<void> =>
-    rpc<void>('training_rename_session', { p_session_id: sessionId, p_name: name }),
-
-  /** Save a workout's exercises and targets to "Saved by you" (up to 30) */
-  saveMyWorkout: (sessionId: string, name: string): Promise<ClientWorkout> =>
-    rpc<ClientWorkout>('training_save_my_workout', { p_session_id: sessionId, p_name: name }),
-
-  /** Delete one of the client's saved workouts (never a program's) */
-  deleteMyWorkout: (id: string): Promise<void> =>
-    rpc<void>('training_delete_my_workout', { p_id: id }),
-
   /** Tick (done true) or untick a habit: the client, on their own program,
    *  today or the 6 days before, on a day it's due */
   tickHabit: (clientProgramId: string, habitKey: string, date: string, done: boolean, today: string): Promise<void> =>
@@ -509,13 +485,6 @@ export const trainingDb = {
   // STAFF: A CLIENT'S PROGRAM AND CALENDAR
   // ============================================
 
-  /** What assigning would do, without changing anything. The client gets their
-   *  own copy of the program, its workouts and its habits. */
-  assignPreview: (userId: string, programId: string, start: string, today: string): Promise<AssignPreview> =>
-    rpc<AssignPreview>('training_assign_program', {
-      p_user_id: userId, p_program_id: programId, p_start: start, p_today: today, p_dry_run: true,
-    }),
-
   assign: (userId: string, programId: string, start: string, today: string): Promise<AssignResult> =>
     rpc<AssignResult>('training_assign_program', {
       p_user_id: userId, p_program_id: programId, p_start: start, p_today: today, p_dry_run: false,
@@ -545,10 +514,6 @@ export const trainingDb = {
       p_today: today,
     }),
 
-  /** Older form of addWorkoutToDay with a library workout (today to 62 days ahead) */
-  addSession: (userId: string, date: string, workoutId: string, today: string): Promise<string> =>
-    rpc<string>('training_add_session', { p_user_id: userId, p_date: date, p_workout_id: workoutId, p_today: today }),
-
   /** Staff for any workout, the client for one they added; a workout with
    *  logged sets stays */
   deleteSession: (sessionId: string): Promise<void> =>
@@ -558,24 +523,11 @@ export const trainingDb = {
   // STAFF: A CLIENT'S OWN PROGRAM (build, copy, change, save to the library)
   // ============================================
 
-  /** What creating this program for the client would do; nothing is saved */
-  createClientProgramPreview: (userId: string, input: ClientProgramInput, today: string): Promise<NewClientProgramPreview> =>
-    saveClientProgram<NewClientProgramPreview>(null, userId, input, null, today, true),
-
   /** A program built on the client, or copied from another client or a past
    *  program (workouts as drafts with new ids). Starts today to a year ahead;
    *  whatever overlaps ends the day before. */
   createClientProgram: (userId: string, input: ClientProgramInput, today: string): Promise<NewClientProgramResult> =>
     saveClientProgram<NewClientProgramResult>(null, userId, input, null, today, false),
-
-  /** What saving these changes would do; nothing is saved */
-  updateClientProgramPreview: (
-    programId: string,
-    input: ClientProgramInput,
-    expectedUpdatedAt: string,
-    today: string
-  ): Promise<ClientProgramChangePreview> =>
-    saveClientProgram<ClientProgramChangePreview>(programId, null, input, expectedUpdatedAt, today, true),
 
   /** Save changes to a client's program. expectedUpdatedAt is the program's
    *  updated_at as loaded, untouched; the save is refused if someone saved in
