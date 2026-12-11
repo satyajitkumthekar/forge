@@ -166,16 +166,21 @@ export default function TrainScreen() {
     const setTick = (on: boolean) =>
       updateRange((r) => {
         const habits = r.habits ?? { items: [], ticks: [] };
-        const others = habits.ticks.filter(
-          (t) =>
-            !(t.client_program_id === habit.client_program_id && t.log_date === date && t.habit_key.toLowerCase() === habit.key.toLowerCase())
-        );
-        const ticks = on ? [...others, { client_program_id: habit.client_program_id, habit_key: habit.key, log_date: date }] : others;
-        return { ...r, habits: { ...habits, ticks } };
+        const same = (t: (typeof habits.ticks)[number]) =>
+          t.log_date === date &&
+          (habit.client_habit_id
+            ? t.client_habit_id === habit.client_habit_id
+            : t.client_program_id === habit.client_program_id && t.habit_key?.toLowerCase() === habit.key.toLowerCase());
+        const others = habits.ticks.filter((t) => !same(t));
+        const tick = habit.client_habit_id
+          ? { client_program_id: null, habit_key: null, client_habit_id: habit.client_habit_id, log_date: date }
+          : { client_program_id: habit.client_program_id, habit_key: habit.key, log_date: date };
+        return { ...r, habits: { ...habits, ticks: on ? [...others, tick] : others } };
       });
     setTick(done);
     try {
-      await db.training.tickHabit(habit.client_program_id, habit.key, date, done, today);
+      if (habit.client_habit_id) await db.training.tickClientHabit(habit.client_habit_id, date, done, today);
+      else if (habit.client_program_id) await db.training.tickHabit(habit.client_program_id, habit.key, date, done, today);
       setProgressKey((k) => k + 1);
       return null;
     } catch (err) {

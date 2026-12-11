@@ -17,7 +17,7 @@
  * utils/training.ts (repeated here so this file has no runtime imports).
  */
 
-import type { ClientProgram, HabitItem, HabitTick, ProgramHabit } from '@/types/training';
+import type { ClientHabit, ClientProgram, HabitItem, HabitTick, ProgramHabit } from '@/types/training';
 
 export const HABIT_LIMITS = {
   /** Running habits per program */
@@ -96,19 +96,42 @@ export function habitDueOn(habit: HabitSchedule, program: Pick<ClientProgram, 's
   return habit.days.includes(isoWeekday(date));
 }
 
-/** Whether there's a tick for this habit on this day */
+/** Whether there's a tick for this program habit on this day */
 export const isTicked = (ticks: HabitTick[], clientProgramId: string, habitKey: string, date: string): boolean =>
   ticks.some(
-    (t) => t.client_program_id === clientProgramId && t.log_date === date && t.habit_key.toLowerCase() === habitKey.toLowerCase()
+    (t) => t.client_program_id === clientProgramId && t.log_date === date && t.habit_key?.toLowerCase() === habitKey.toLowerCase()
   );
+
+/** Whether there's a tick for this hand-added habit on this day */
+export const isHandTicked = (ticks: HabitTick[], clientHabitId: string, date: string): boolean =>
+  ticks.some((t) => t.client_habit_id === clientHabitId && t.log_date === date);
+
+/** Hand-added habits in the shape a range lists them (until = the day after the last) */
+export const habitItemsOfClientHabits = (habits: ClientHabit[]): HabitItem[] =>
+  habits.map((h) => ({
+    client_program_id: null,
+    key: null,
+    client_habit_id: h.id,
+    origin: h.origin,
+    name: h.name,
+    days: h.days,
+    from: h.start_date,
+    until: addDays(h.end_date, 1),
+  }));
 
 /** Whether the client may tick (or untick) a habit on this day: today or the 6 days before */
 export const canTickOn = (date: string, today: string): boolean =>
   date <= today && date >= addDays(today, -HABIT_LIMITS.tickDaysBack);
 
 export interface DueHabit {
-  client_program_id: string;
+  /** Null for a habit added by hand */
+  client_program_id: string | null;
+  /** The program habit's key, or the hand-added habit's id */
   key: string;
+  /** Set for a habit added by hand */
+  client_habit_id: string | null;
+  /** Who it came from: a program, or added by hand by the coach or the client */
+  origin: 'program' | 'coach' | 'client';
   name: string;
   done: boolean;
 }
@@ -118,11 +141,27 @@ export function habitsDueOn(items: HabitItem[], programs: ProgramDates[], ticks:
   const byId = new Map(programs.map((p) => [p.id, p]));
   const out: DueHabit[] = [];
   for (const item of items) {
+    if (item.client_habit_id) {
+      // Added by hand: due on its weekdays from "from" to the day before "until"
+      if (date < item.from || (item.until && date >= item.until) || !item.days.includes(isoWeekday(date))) continue;
+      out.push({
+        client_program_id: null,
+        key: item.client_habit_id,
+        client_habit_id: item.client_habit_id,
+        origin: item.origin ?? 'coach',
+        name: item.name,
+        done: isHandTicked(ticks, item.client_habit_id, date),
+      });
+      continue;
+    }
+    if (!item.client_program_id || !item.key) continue;
     const program = byId.get(item.client_program_id);
     if (!program || !habitDueOn(item, program, date)) continue;
     out.push({
       client_program_id: item.client_program_id,
       key: item.key,
+      client_habit_id: null,
+      origin: 'program',
       name: item.name,
       done: isTicked(ticks, item.client_program_id, item.key, date),
     });
@@ -168,11 +207,17 @@ export function habitCounts(items: HabitItem[], programs: ProgramDates[], ticks:
   const byId = new Map(programs.map((p) => [p.id, p]));
   const counts = new Map<string, HabitCount>();
   for (const item of items) {
-    const program = byId.get(item.client_program_id);
-    if (!program) continue;
+    const hand = item.client_habit_id ?? null;
+    // Hand-added habits count only when they repeat (more than one day)
+    if (hand && !(item.until && addDays(item.from, 1) < item.until)) continue;
+    const program = item.client_program_id ? byId.get(item.client_program_id) : undefined;
+    if (!hand && (!program || !item.key)) continue;
     for (let date = first; date <= today; date = addDays(date, 1)) {
-      if (!habitDueOn(item, program, date)) continue;
-      const done = isTicked(ticks, item.client_program_id, item.key, date);
+      const due = hand
+        ? date >= item.from && !(item.until && date >= item.until) && item.days.includes(isoWeekday(date))
+        : habitDueOn(item, program!, date);
+      if (!due) continue;
+      const done = hand ? isHandTicked(ticks, hand, date) : isTicked(ticks, item.client_program_id!, item.key!, date);
       if (date === today && !done) continue;
       const row = counts.get(item.name) ?? { name: item.name, done: 0, due: 0 };
       row.due += 1;

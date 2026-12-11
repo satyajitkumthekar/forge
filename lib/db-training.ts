@@ -16,24 +16,29 @@
 
 import { supabase } from './supabase';
 import type {
+  AddHabitSource,
   AddWorkoutSource,
   AssignPreview,
   AssignResult,
   BodyPart,
   ClientProgram,
   ClientProgramChangePreview,
+  ClientHabit,
   ClientProgramChangeResult,
+  ClientRepeats,
   ClientWorkout,
   Equipment,
   Exercise,
   ExerciseKind,
   HabitTick,
+  LibraryHabit,
   LoggedSet,
   NewClientProgramPreview,
   NewClientProgramResult,
   Program,
   ProgramAsTemplateResult,
   ProgramContent,
+  Repeat,
   SessionSummary,
   TrainingProgress,
   TrainingRange,
@@ -194,7 +199,7 @@ export const trainingDb = {
   habitTicks: async (userId: string, from: string, to: string): Promise<HabitTick[]> => {
     const { data, error } = await supabase
       .from('habit_logs')
-      .select('client_program_id, habit_key, log_date')
+      .select('client_program_id, habit_key, client_habit_id, log_date')
       .eq('user_id', userId)
       .gte('log_date', from)
       .lte('log_date', to)
@@ -264,8 +269,86 @@ export const trainingDb = {
    *  62 days ahead: one of their own workouts, or blank. Staff, from today to
    *  62 days ahead: also library workouts and drafts. It joins the program
    *  running that day, if any. */
-  addWorkoutToDay: (userId: string, date: string, source: AddWorkoutSource, today: string): Promise<TrainingSession> =>
-    rpc<TrainingSession>('training_add_workout_to_day', { p_user_id: userId, p_date: date, p_source: source, p_today: today }),
+  addWorkoutToDay: (
+    userId: string, date: string, source: AddWorkoutSource, today: string, repeat: Repeat | null = null
+  ): Promise<TrainingSession & { repeat_count: number }> =>
+    rpc<TrainingSession & { repeat_count: number }>('training_add_workout_to_day', {
+      p_user_id: userId, p_date: date, p_source: source, p_today: today, p_repeat: repeat,
+    }),
+
+  /** Add a habit to a client's days, outside any program. The coach may
+   *  repeat it (up to 52 weeks); a client adds one day, within a week of today. */
+  addHabit: (userId: string, source: AddHabitSource, date: string, repeat: Repeat | null, today: string): Promise<ClientHabit> =>
+    rpc<ClientHabit>('training_add_habit', {
+      p_user_id: userId, p_source: source, p_date: date, p_repeat: repeat, p_today: today,
+    }),
+
+  /** Stop a hand-added habit. The client removes one they added; for staff
+   *  it is deleted when never ticked, else it ends and its ticks stay. */
+  stopHabit: (clientHabitId: string, today: string): Promise<{ deleted: boolean; end_date?: string }> =>
+    rpc<{ deleted: boolean; end_date?: string }>('training_stop_habit', { p_habit_id: clientHabitId, p_today: today }),
+
+  /** The client ticks a hand-added habit (today and the 6 days before) */
+  tickClientHabit: (clientHabitId: string, date: string, done: boolean, today: string): Promise<void> =>
+    rpc<void>('training_tick_client_habit', { p_habit_id: clientHabitId, p_date: date, p_done: done, p_today: today }),
+
+  /** What repeats for a client outside their programs, from today on */
+  repeats: (userId: string, today: string): Promise<ClientRepeats> =>
+    rpc<ClientRepeats>('training_repeats', { p_user_id: userId, p_today: today }),
+
+  /** Staff: take a hand-added workout's days from today on off the calendar
+   *  (days with logged sets stay). Returns how many went. */
+  stopWorkoutRepeat: (clientWorkoutId: string, today: string): Promise<number> =>
+    rpc<number>('training_stop_workout_repeat', { p_client_workout_id: clientWorkoutId, p_today: today }),
+
+  /** A client's hand-added habits touching a range of days */
+  listClientHabits: async (userId: string, from: string, to: string): Promise<ClientHabit[]> => {
+    const { data, error } = await supabase
+      .from('client_habits')
+      .select('*')
+      .eq('user_id', userId)
+      .lte('start_date', to)
+      .gte('end_date', from)
+      .order('created_at');
+    if (error) throw error;
+    return (data ?? []) as ClientHabit[];
+  },
+
+  /** Every workout that is the client's own: their programs' and the ones
+   *  outside programs, newest first */
+  listClientWorkouts: async (userId: string): Promise<ClientWorkout[]> => {
+    const { data, error } = await supabase
+      .from('client_workouts')
+      .select(CLIENT_WORKOUT_COLUMNS)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as ClientWorkout[];
+  },
+
+  // Library habits (staff)
+  listHabits: async (): Promise<LibraryHabit[]> => {
+    const { data, error } = await supabase.from('habits').select('*').is('archived_at', null).order('name');
+    if (error) throw error;
+    return (data ?? []) as LibraryHabit[];
+  },
+
+  createHabit: async (name: string): Promise<LibraryHabit> => {
+    const { data, error } = await supabase.from('habits').insert({ name }).select().single();
+    if (error) throw error;
+    return data as LibraryHabit;
+  },
+
+  renameHabit: async (id: string, name: string): Promise<LibraryHabit> => {
+    const { data, error } = await supabase.from('habits').update({ name }).eq('id', id).select().single();
+    if (error) throw error;
+    return data as LibraryHabit;
+  },
+
+  archiveHabit: async (id: string): Promise<void> => {
+    const { error } = await supabase.from('habits').update({ archived_at: nowIso() }).eq('id', id);
+    if (error) throw error;
+  },
 
   /** The client adds a library exercise to one of their workouts: 3 empty
    *  sets at the end, marked added_by_client. Returns the workout. */

@@ -26,6 +26,7 @@ import {
   DateField,
   DayToggles,
   FieldLabel,
+  DialogFrame,
   ListRow,
   NumBox,
   PillButton,
@@ -182,6 +183,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
 
   const [builder, setBuilder] = useState<BuilderState | null>(null);
   const [copyFrom, setCopyFrom] = useState<'library' | 'client' | null>(null);
+  const [addingWorkout, setAddingWorkout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -664,22 +666,16 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                         })}
                       </div>
                     )}
-                    <div className="border-t border-line-divider px-5 flex items-center gap-x-5 flex-wrap">
+                    <div className="border-t border-line-divider px-5">
                       <button
                         type="button"
-                        onClick={() => setBuilder({ kind: 'client-new', phase: null, day: null })}
+                        onClick={() => setAddingWorkout(true)}
                         className="min-h-[48px] flex items-center gap-2 text-sm font-medium text-ink hover:text-ink-soft transition-colors duration-150"
                       >
                         <svg className="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
                           <path d="M12 5v14M5 12h14" />
                         </svg>
-                        New workout
-                      </button>
-                      <button type="button" onClick={() => setCopyFrom('library')} className="min-h-[48px] text-sm font-medium text-ink-soft hover:text-ink transition-colors duration-150">
-                        Copy from your library
-                      </button>
-                      <button type="button" onClick={() => setCopyFrom('client')} className="min-h-[48px] text-sm font-medium text-ink-soft hover:text-ink transition-colors duration-150">
-                        Copy from another client
+                        Add workout
                       </button>
                     </div>
                   </Card>
@@ -751,12 +747,28 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
 
         {client && (
           <>
+            <DialogFrame open={addingWorkout && !copyFrom} title="Add workout" onClose={() => setAddingWorkout(false)} width={420}>
+              <div className="-mx-6 mb-2 divide-y divide-line-divider border-y border-line-divider">
+                <ListRow
+                  className="!px-6"
+                  title="New workout"
+                  onPress={() => {
+                    setAddingWorkout(false);
+                    setBuilder({ kind: 'client-new', phase: null, day: null });
+                  }}
+                />
+                <ListRow className="!px-6" title="From your library" onPress={() => setCopyFrom('library')} />
+                <ListRow className="!px-6" title="From another client" onPress={() => setCopyFrom('client')} />
+              </div>
+            </DialogFrame>
             <LibraryWorkoutSheet
               open={copyFrom === 'library'}
-              subtitle={`${firstName} gets a copy. Your library workout stays as it is.`}
+              title="From your library"
+              subtitle=""
               onClose={() => setCopyFrom(null)}
               onPick={(w) => {
                 setCopyFrom(null);
+                setAddingWorkout(false);
                 edit(() => setDrafts((prev) => [...prev, copyAsDraft(w, w.id, newUuid)]));
                 toast.success(`${w.name} added to this program`);
               }}
@@ -767,6 +779,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
               onClose={() => setCopyFrom(null)}
               onPick={(w) => {
                 setCopyFrom(null);
+                setAddingWorkout(false);
                 edit(() => setDrafts((prev) => [...prev, copyAsDraft(w, w.source_workout_id, newUuid)]));
                 toast.success(`${w.name} added to this program`);
               }}

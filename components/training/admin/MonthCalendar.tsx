@@ -7,11 +7,11 @@
  *
  * Picking a day opens its panel: each workout as a row (tap for its sets;
  * ⋯ on one not started yet: Edit this day, Move to another day, Delete),
- * the cardio and habits due, and "Add a workout to this day" (from their
- * program, from your library, or a new one).
+ * the cardio and habits due, and Add, which opens the page's Add sheet on
+ * that day.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Card from '@/components/ui/Card';
 import OverflowMenu from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -20,13 +20,13 @@ import MoveSheet from '@/components/training/MoveSheet';
 import SessionSetsList from '@/components/training/SessionSetsList';
 import WorkoutBuilder, { workoutLine } from '@/components/training/admin/WorkoutBuilder';
 import ExerciseProgressDialog from '@/components/training/admin/ExerciseProgressDialog';
-import { LibraryWorkoutSheet, ListSkeleton, LoadError } from '@/components/training/admin/CopyFromClientSheet';
-import { ChevronLeft, ChevronRight, DialogFrame, ErrorLine, ListRow, PlusIcon } from '@/components/training/admin/fields';
+import { ListSkeleton, LoadError } from '@/components/training/admin/CopyFromClientSheet';
+import { ChevronLeft, ChevronRight, DialogFrame, PlusIcon } from '@/components/training/admin/fields';
 import { db } from '@/lib/database';
 import { trainingCoachDb } from '@/lib/db-training-coach';
 import { toast } from '@/lib/toast';
-import type { AddWorkoutSource, CardioLog, ClientProgram, ClientWorkout, Exercise, HabitTick, SessionSummary, TrainingRange, TrainingSession } from '@/types/training';
-import { habitDayCounts, habitsDueOn } from '@/utils/training-habits';
+import type { CardioLog, ClientHabit, ClientProgram, Exercise, HabitTick, SessionSummary, TrainingRange, TrainingSession } from '@/types/training';
+import { habitDayCounts, habitItemsOfClientHabits, habitsDueOn } from '@/utils/training-habits';
 import {
   addDays,
   cardioTargetOn,
@@ -54,6 +54,8 @@ interface MonthCalendarProps {
   programs: ClientProgram[];
   /** Something changed here: the page reloads its numbers */
   onChanged: () => void;
+  /** Add on this day: the page opens its Add sheet */
+  onAdd: (date: string) => void;
   /** Bumped by the page when something changed elsewhere */
   refreshKey?: number;
   exercises?: Exercise[] | null;
@@ -64,6 +66,8 @@ interface MonthData {
   sessions: SessionSummary[];
   ticks: HabitTick[];
   cardio: CardioLog[];
+  /** Habits added by hand that touch the month */
+  handHabits: ClientHabit[];
 }
 
 const DOT: Record<DayWorkoutState, string> = {
@@ -76,7 +80,7 @@ const DOT: Record<DayWorkoutState, string> = {
 
 const ORDER: Record<DayWorkoutState, number> = { done: 0, started: 1, missed: 2, planned: 3, removed: 4 };
 
-export default function MonthCalendar({ userId, firstName, today, programs, onChanged, refreshKey = 0, exercises }: MonthCalendarProps) {
+export default function MonthCalendar({ userId, firstName, today, programs, onChanged, onAdd, refreshKey = 0, exercises }: MonthCalendarProps) {
   const [month, setMonth] = useState(() => monthOf(today));
   const [selected, setSelected] = useState(today);
   const [data, setData] = useState<MonthData | null>(null);
@@ -92,7 +96,6 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
   const [editing, setEditing] = useState<TrainingSession | null>(null);
   const [moving, setMoving] = useState<TrainingSession | null>(null);
   const [deleting, setDeleting] = useState<TrainingSession | null>(null);
-  const [adding, setAdding] = useState(false);
 
   const grid = useMemo(() => monthGrid(month), [month]);
   const from = grid[0];
@@ -101,8 +104,13 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
   useEffect(() => {
     let live = true;
     setError(null);
-    Promise.all([db.training.monthSessions(userId, from, to), db.training.habitTicks(userId, from, to), trainingCoachDb.cardioLogs(userId, from, to)])
-      .then(([sessions, ticks, cardio]) => live && setData({ from, sessions, ticks, cardio }))
+    Promise.all([
+      db.training.monthSessions(userId, from, to),
+      db.training.habitTicks(userId, from, to),
+      trainingCoachDb.cardioLogs(userId, from, to),
+      db.training.listClientHabits(userId, from, to),
+    ])
+      .then(([sessions, ticks, cardio, handHabits]) => live && setData({ from, sessions, ticks, cardio, handHabits }))
       .catch((err) => live && setError(trainingErrorMessage(err, "Couldn't load the calendar.")));
     return () => {
       live = false;
@@ -140,7 +148,8 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
   }, [current, today]);
 
   const cardioByDay = useMemo(() => new Map((current?.cardio ?? []).map((c) => [c.log_date, c.minutes])), [current]);
-  const habitItems = useMemo(() => habitItemsOf(programs), [programs]);
+  const handHabits = current?.handHabits;
+  const habitItems = useMemo(() => [...habitItemsOf(programs), ...habitItemsOfClientHabits(handHabits ?? [])], [programs, handHabits]);
   const programEnds = useMemo(() => new Set(programs.filter(isLiveProgram).map((p) => p.end_date)), [programs]);
   const marked = useMemo(
     () => new Set((current?.sessions ?? []).filter((s) => s.status !== 'removed').map((s) => s.session_date)),
@@ -164,6 +173,17 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
       changed();
     } catch (err) {
       toast.error(trainingErrorMessage(err, "Couldn't delete it. Try again."));
+    }
+  };
+
+  /** A habit added by hand: stop it from today (a one-day one just goes) */
+  const stopHabit = async (id: string, name: string) => {
+    try {
+      const result = await db.training.stopHabit(id, today);
+      toast.success(result.deleted ? `${name} removed` : `${name} stopped`);
+      changed();
+    } catch (err) {
+      toast.error(trainingErrorMessage(err, "Couldn't stop it. Try again."));
     }
   };
 
@@ -388,6 +408,15 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                         <HabitBox done={h.done} missed={missed} />
                         <span className="flex-1 min-w-0 text-[13px] text-ink break-words">{h.name}</span>
                         <span className={`text-xs ${missed ? 'text-warn-text' : 'text-ink-muted'}`}>{h.done ? 'Done' : missed ? 'Not done' : 'Not yet'}</span>
+                        {h.client_habit_id && selected >= today && (
+                          <button
+                            type="button"
+                            onClick={() => stopHabit(h.client_habit_id as string, h.name)}
+                            className="-my-2 min-h-[36px] text-xs font-medium text-ink-soft hover:text-ink"
+                          >
+                            {h.origin === 'client' ? 'Remove' : 'Stop'}
+                          </button>
+                        )}
                       </li>
                     );
                   })}
@@ -398,11 +427,11 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
             {canAdd && (
               <button
                 type="button"
-                onClick={() => setAdding(true)}
+                onClick={() => onAdd(selected)}
                 className="w-full min-h-[48px] px-5 flex items-center gap-2 text-sm font-medium text-ink hover:bg-paper-inset/60 rounded-b-card transition-colors duration-150"
               >
                 <PlusIcon />
-                Add a workout to this day
+                Add
               </button>
             )}
           </div>
@@ -463,22 +492,6 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
         onConfirm={deleteSession}
         onCancel={() => setDeleting(null)}
       />
-
-      <AddToDay
-        open={adding}
-        userId={userId}
-        firstName={firstName}
-        date={selected}
-        today={today}
-        program={dayProgram}
-        exercises={exercises}
-        onClose={() => setAdding(false)}
-        onAdded={(name) => {
-          setAdding(false);
-          toast.success(`${name} added to ${dayShort(selected)}`);
-          changed();
-        }}
-      />
     </div>
   );
 }
@@ -504,148 +517,4 @@ function HabitBox({ done, missed }: { done: boolean; missed: boolean }) {
     );
   }
   return <span className={`w-3.5 h-3.5 shrink-0 rounded-[4px] border-[1.5px] ${missed ? 'border-warn' : 'border-[#CFCAC0]'}`} aria-hidden="true" />;
-}
-
-// ============================================
-// ADD A WORKOUT TO A DAY
-// ============================================
-
-interface AddToDayProps {
-  open: boolean;
-  userId: string;
-  firstName: string;
-  date: string;
-  today: string;
-  /** The program running that day: its workouts come first */
-  program: ClientProgram | null;
-  exercises?: Exercise[] | null;
-  onClose: () => void;
-  onAdded: (name: string) => void;
-}
-
-function AddToDay({ open, userId, firstName, date, today, program, exercises, onClose, onAdded }: AddToDayProps) {
-  const [step, setStep] = useState<'choose' | 'library' | 'new'>('choose');
-  const [workouts, setWorkouts] = useState<{ programId: string; list: ClientWorkout[] } | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const built = useRef('');
-
-  useEffect(() => {
-    if (open) {
-      setStep('choose');
-      setError(null);
-      setBusy(false);
-    }
-  }, [open]);
-
-  const programId = program?.id ?? null;
-  useEffect(() => {
-    if (!open || !programId) return;
-    let live = true;
-    setLoadError(null);
-    db.training
-      .listProgramWorkouts(programId)
-      .then((list) => live && setWorkouts({ programId, list }))
-      .catch((err) => live && setLoadError(trainingErrorMessage(err, "Couldn't load the program's workouts.")));
-    return () => {
-      live = false;
-    };
-  }, [open, programId, attempt]);
-
-  const add = async (source: AddWorkoutSource, name: string) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await db.training.addWorkoutToDay(userId, date, source, today);
-      onAdded(name);
-    } catch (err) {
-      setError(trainingErrorMessage(err, "Couldn't add it. Try again."));
-      setBusy(false);
-    }
-  };
-
-  const list = workouts && workouts.programId === programId ? workouts.list : null;
-
-  return (
-    <>
-      <DialogFrame
-        open={open && step === 'choose'}
-        title="Add a workout"
-        subtitle={`${dayTitle(date)}, on ${firstName}'s calendar`}
-        onClose={onClose}
-        busy={busy}
-        width={520}
-      >
-        <div className="space-y-4 pb-2">
-          {program && (
-            <section>
-              <h4 className="text-[13px] font-semibold text-ink">From {firstName}'s program</h4>
-              <p className="text-xs text-ink-muted">{program.name}</p>
-              {loadError ? (
-                <LoadError message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
-              ) : !list ? (
-                <ListSkeleton rows={2} />
-              ) : list.length === 0 ? (
-                <p className="text-[13px] text-ink-muted mt-1">This program has no workouts yet.</p>
-              ) : (
-                <div className="-mx-6 mt-1.5 divide-y divide-line-divider border-y border-line-divider">
-                  {list.map((w) => (
-                    <ListRow
-                      key={w.id}
-                      className="!px-6"
-                      title={w.name}
-                      meta={workoutLine(w.blocks)}
-                      disabled={busy}
-                      onPress={() => add({ client_workout_id: w.id }, w.name)}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-          <section>
-            {program && <h4 className="text-[13px] font-semibold text-ink mb-1.5">Or</h4>}
-            <div className="-mx-6 divide-y divide-line-divider border-y border-line-divider">
-              <ListRow className="!px-6" title="From your library" meta={`${firstName} gets a copy for this day`} disabled={busy} onPress={() => setStep('library')} />
-              <ListRow className="!px-6" title="Build a new one" meta="Only for this day" disabled={busy} onPress={() => setStep('new')} />
-            </div>
-          </section>
-          <ErrorLine>{error}</ErrorLine>
-        </div>
-      </DialogFrame>
-
-      <LibraryWorkoutSheet
-        open={open && step === 'library'}
-        title="Add from your library"
-        subtitle={`${firstName} gets a copy on ${dayShort(date)}. Your library workout stays as it is.`}
-        onClose={() => setStep('choose')}
-        onPick={(w) => {
-          setStep('choose');
-          add({ workout_id: w.id }, w.name);
-        }}
-      />
-
-      {open && step === 'new' && (
-        <WorkoutBuilder
-          target={{
-            kind: 'client',
-            workout: null,
-            clientName: firstName,
-            context: `For ${firstName} on ${dayShort(date)} only`,
-            saveLabel: 'Add to this day',
-            commit: async (draft) => {
-              await db.training.addWorkoutToDay(userId, date, { draft: { name: draft.name, instructions: draft.instructions, blocks: draft.blocks } }, today);
-              built.current = draft.name;
-            },
-          }}
-          exercises={exercises}
-          today={today}
-          onClose={() => setStep('choose')}
-          onSaved={() => onAdded(built.current || 'The workout')}
-        />
-      )}
-    </>
-  );
 }

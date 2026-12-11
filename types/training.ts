@@ -224,17 +224,23 @@ export interface CardioLog {
   minutes: number;
 }
 
-/** One habit done on one day */
+/** One habit done on one day: a program's habit (program + key) or a
+ *  hand-added one (client_habit_id) */
 export interface HabitTick {
-  client_program_id: string;
-  habit_key: string;
+  client_program_id: string | null;
+  habit_key: string | null;
+  client_habit_id?: string | null;
   log_date: string;
 }
 
-/** A habit of one of the programs covering a range (ended ones included) */
+/** A habit covering a range (ended ones included): one of a program's, or
+ *  one added by hand (client_habit_id set, no program or key) */
 export interface HabitItem {
-  client_program_id: string;
-  key: string;
+  client_program_id: string | null;
+  key: string | null;
+  client_habit_id?: string | null;
+  /** Hand-added habits only: who added it */
+  origin?: 'coach' | 'client';
   name: string;
   /** ISO weekdays, 1 = Monday ... 7 = Sunday */
   days: number[];
@@ -248,9 +254,9 @@ export interface TrainingRange {
   programs: ClientProgram[];
   sessions: TrainingSession[];
   cardio: CardioLog[];
-  /** The habits of the programs covering the range, and the range's ticks.
-   *  The server always sends it; optional only because a range cached
-   *  before 20261211 lacks it. */
+  /** The habits covering the range (the programs' and the hand-added ones),
+   *  and the range's ticks. The server always sends it; optional only
+   *  because a range cached before 20261211 lacks it. */
   habits?: { items: HabitItem[]; ticks: HabitTick[] };
 }
 
@@ -424,13 +430,67 @@ export interface ProgramAsTemplateResult {
   workouts: number;
 }
 
+/** Staff acting as the coach on their own account send as: 'coach' */
+type AsCoach = { as?: 'coach' };
+
 /** What to put on a day (training_add_workout_to_day) */
-export type AddWorkoutSource =
-  /** One of the client's own workouts: their program's, or one they saved */
-  | { client_workout_id: string }
-  /** A library workout (staff only) */
-  | { workout_id: string }
-  /** Built on the spot (staff only) */
-  | { draft: { name: string; instructions: string | null; blocks: WorkoutBlock[] } }
-  /** An empty workout named "Workout" */
-  | { blank: true };
+export type AddWorkoutSource = AsCoach &
+  (
+    | /** One of the client's own workouts */ { client_workout_id: string }
+    | /** A library workout (staff only) */ { workout_id: string }
+    | /** Built on the spot (staff only) */ { draft: { name: string; instructions: string | null; blocks: WorkoutBlock[] } }
+    | /** An empty workout named "Workout" */ { blank: true }
+  );
+
+/** Every week on these weekdays (1 = Monday ... 7 = Sunday) for this many
+ *  weeks from the start day. Coach only. */
+export interface Repeat {
+  days: number[];
+  weeks: number;
+}
+
+/** A library habit: just its name */
+export interface LibraryHabit {
+  id: string;
+  name: string;
+  created_by: string | null;
+  archived_at: string | null;
+  created_at: string;
+}
+
+/** A habit added to a client by hand: one day (start = end) or a repeat */
+export interface ClientHabit {
+  id: string;
+  user_id: string;
+  name: string;
+  days: number[];
+  start_date: string;
+  /** Last day due */
+  end_date: string;
+  origin: 'coach' | 'client';
+  source_habit_id: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+/** What habit to add (training_add_habit) */
+export type AddHabitSource = AsCoach & ({ name: string } | { habit_id: string });
+
+/** A workout the coach added by hand that still has two or more days to come */
+export interface RepeatingWorkout {
+  client_workout_id: string;
+  name: string;
+  exercises: number;
+  days: number[];
+  /** Last day on the calendar */
+  until: string;
+  /** Days still to come */
+  count: number;
+  next_session_id: string;
+}
+
+/** What repeats for a client outside their programs (training_repeats) */
+export interface ClientRepeats {
+  workouts: RepeatingWorkout[];
+  habits: ClientHabit[];
+}

@@ -1,8 +1,9 @@
 /**
- * TrainingLibraryPanel - the coach's library: Programs, Workouts and
- * Exercises. Build once, reuse for every client. Programs can be assigned
- * straight from here. Coaches see the shared library; they can change what
- * they made and save their own copy of anything else.
+ * TrainingLibraryPanel - the coach's library: Programs, Workouts, Habits and
+ * Exercises. Build once, reuse for every client: "Add to a client" on a
+ * program, workout or habit opens the Add sheet with it. Coaches see the
+ * shared library; they can change what they made and save their own copy of
+ * anything else.
  * Full screen by default; `inline` draws it inside a page (the Admin page's
  * Library tab). The builders and sheets open full screen either way.
  */
@@ -14,16 +15,17 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import WorkoutBuilder, { workoutLine } from '@/components/training/admin/WorkoutBuilder';
 import ProgramBuilder from '@/components/training/admin/ProgramBuilder';
 import ExerciseFormSheet from '@/components/training/admin/ExerciseFormSheet';
-import AssignSheet, { type ClientOption } from '@/components/training/admin/AssignSheet';
+import AddSheet, { type AddPreset, type ClientOption } from '@/components/training/admin/AddSheet';
+import { DialogFrame, ErrorLine, PillButton, TextBox, TextButton } from '@/components/training/admin/fields';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import { appToday, formatYMD } from '@/utils/date';
-import type { BodyPart, Exercise, Program, Workout } from '@/types/training';
+import type { BodyPart, Exercise, LibraryHabit, Program, Workout } from '@/types/training';
 import { BODY_PARTS, cardioSummary, dayShort, KIND_LABELS, plural, programSummary, trainingErrorMessage } from '@/utils/training';
 import { daysPhrase } from '@/utils/client-program';
 import Portal from '../Portal';
 
-type Tab = 'programs' | 'workouts' | 'exercises';
+type Tab = 'programs' | 'workouts' | 'habits' | 'exercises';
 
 interface TrainingLibraryPanelProps {
   role: 'admin' | 'coach';
@@ -49,7 +51,11 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
   const [workoutEdit, setWorkoutEdit] = useState<{ workout: Workout | null } | null>(null);
   const [programEdit, setProgramEdit] = useState<{ program: Program | null } | null>(null);
   const [exerciseEdit, setExerciseEdit] = useState<{ exercise: Exercise | null } | null>(null);
-  const [assignFor, setAssignFor] = useState<Program | null>(null);
+  const [habits, setHabits] = useState<LibraryHabit[] | null>(null);
+  const [habitsError, setHabitsError] = useState<string | null>(null);
+  const [habitsAttempt, setHabitsAttempt] = useState(0);
+  const [habitEdit, setHabitEdit] = useState<{ habit: LibraryHabit | null } | null>(null);
+  const [addFor, setAddFor] = useState<AddPreset | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -66,6 +72,19 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
   useEffect(() => {
     load();
   }, [load]);
+
+  // Habits load on their own, so a problem there leaves the rest of the library working
+  useEffect(() => {
+    let live = true;
+    setHabitsError(null);
+    db.training
+      .listHabits()
+      .then((list) => live && setHabits(list))
+      .catch((err) => live && setHabitsError(trainingErrorMessage(err, "Couldn't load your habits.")));
+    return () => {
+      live = false;
+    };
+  }, [habitsAttempt]);
 
   const mine = (createdBy: string | null) => role === 'admin' || createdBy === viewerId;
 
@@ -95,10 +114,11 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
     ? `${plural(exercises.length, 'exercise')} · ${plural(workouts.length, 'workout')} · ${plural(programs.length, 'program')}`
     : null;
 
-  const newLabel = tab === 'programs' ? 'New program' : tab === 'workouts' ? 'New workout' : 'New exercise';
+  const newLabel = tab === 'programs' ? 'New program' : tab === 'workouts' ? 'New workout' : tab === 'habits' ? 'New habit' : 'New exercise';
   const onNew = () => {
     if (tab === 'programs') setProgramEdit({ program: null });
     else if (tab === 'workouts') setWorkoutEdit({ workout: null });
+    else if (tab === 'habits') setHabitEdit({ habit: null });
     else setExerciseEdit({ exercise: null });
   };
 
@@ -123,6 +143,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                 options={[
                   { value: 'programs', label: 'Programs' },
                   { value: 'workouts', label: 'Workouts' },
+                  { value: 'habits', label: 'Habits' },
                   { value: 'exercises', label: 'Exercises' },
                 ]}
                 value={tab}
@@ -177,8 +198,8 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                   </button>
                   <div className="flex items-center justify-between gap-2 border-t border-line-divider px-4">
                     <span className="text-[11px] text-ink-muted">Updated {dayShort(formatYMD(new Date(program.updated_at)))}</span>
-                    <Button size="sm" variant="text" onClick={() => setAssignFor(program)} disabled={clients.length === 0}>
-                      Assign to a client
+                    <Button size="sm" variant="text" onClick={() => setAddFor({ kind: 'program', program })} disabled={clients.length === 0}>
+                      Add to a client
                     </Button>
                   </div>
                 </div>
@@ -196,24 +217,53 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
               />
             ) : (
               workouts.map((workout) => (
-                <button
-                  key={workout.id}
-                  onClick={() => setWorkoutEdit({ workout })}
-                  className="w-full text-left bg-paper-raised rounded-card border border-line p-4 hover:bg-paper-inset/60 active:bg-paper-inset transition duration-150 animate-entry-in"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-[15px] font-medium text-ink break-words">{workout.name}</div>
-                      <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{workoutLine(workout.blocks)}</div>
-                      <div className="text-xs text-ink-soft mt-1 line-clamp-1">{workout.blocks.map((b) => b.name).join(' · ')}</div>
-                      {!mine(workout.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
-                    </div>
-                    <svg className="w-4 h-4 text-ink-faint shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
+                <div key={workout.id} className="bg-paper-raised rounded-card border border-line animate-entry-in">
+                  <button
+                    onClick={() => setWorkoutEdit({ workout })}
+                    className="w-full text-left px-4 pt-4 pb-3 hover:bg-paper-inset/60 rounded-t-card transition duration-150"
+                  >
+                    <div className="text-[15px] font-medium text-ink break-words">{workout.name}</div>
+                    <div className="text-xs text-ink-muted mt-0.5 tabular-nums">{workoutLine(workout.blocks)}</div>
+                    <div className="text-xs text-ink-soft mt-1 line-clamp-1">{workout.blocks.map((b) => b.name).join(' · ')}</div>
+                    {!mine(workout.created_by) && <p className="text-[11px] text-ink-faint mt-1">Made by another coach</p>}
+                  </button>
+                  <div className="flex items-center justify-end border-t border-line-divider px-4">
+                    <Button size="sm" variant="text" onClick={() => setAddFor({ kind: 'workout', workout })} disabled={clients.length === 0}>
+                      Add to a client
+                    </Button>
                   </div>
-                </button>
+                </div>
               ))
+            )
+          ) : tab === 'habits' ? (
+            habitsError ? (
+              <div className="text-center py-16">
+                <p className="text-sm text-ink">{habitsError}</p>
+                <Button variant="secondary" size="sm" className="mt-3" onClick={() => setHabitsAttempt((n) => n + 1)}>
+                  Try again
+                </Button>
+              </div>
+            ) : habits === null ? (
+              <ListSkeleton />
+            ) : habits.length === 0 ? (
+              <Empty title="No habits yet" body="A habit is a few words and a tick box, like 10,000 steps." action="New habit" onAction={() => setHabitEdit({ habit: null })} />
+            ) : (
+              <div className="bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden animate-entry-in">
+                {habits.map((habit) => (
+                  <div key={habit.id} className="flex items-center gap-2 pr-2">
+                    <button
+                      onClick={() => setHabitEdit({ habit })}
+                      className="flex-1 min-w-0 text-left px-4 py-3 hover:bg-paper-inset/60 active:bg-paper-inset transition duration-150"
+                    >
+                      <span className="block text-sm font-medium text-ink break-words">{habit.name}</span>
+                      {!mine(habit.created_by) && <span className="block text-[11px] text-ink-faint">Made by another coach</span>}
+                    </button>
+                    <Button size="sm" variant="text" onClick={() => setAddFor({ kind: 'habit', habit })} disabled={clients.length === 0}>
+                      Add to a client
+                    </Button>
+                  </div>
+                ))}
+              </div>
             )
           ) : (
             <>
@@ -343,15 +393,31 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
           }}
         />
 
-        <AssignSheet
-          open={!!assignFor}
+        <HabitDialog
+          open={!!habitEdit}
+          habit={habitEdit?.habit ?? null}
+          canEdit={!habitEdit?.habit || mine(habitEdit.habit.created_by)}
+          onClose={() => setHabitEdit(null)}
+          onSaved={(saved) => {
+            setHabits((prev) => upsert(prev, saved));
+            toast.success(habitEdit?.habit ? 'Habit saved' : `${saved.name} added to the library`);
+            setHabitEdit(null);
+          }}
+          onArchived={(id) => {
+            setHabits((prev) => (prev ?? []).filter((h) => h.id !== id));
+            toast.success('Habit retired');
+            setHabitEdit(null);
+          }}
+        />
+        <AddSheet
+          open={!!addFor}
           today={today}
           clients={clients}
-          program={assignFor}
-          onClose={() => setAssignFor(null)}
-          onDone={({ client, name }) => {
-            setAssignFor(null);
-            toast.success(`${name} is on ${client.name}'s calendar`);
+          preset={addFor}
+          onClose={() => setAddFor(null)}
+          onDone={({ message }) => {
+            setAddFor(null);
+            toast.success(message);
             onAssigned?.();
           }}
         />
@@ -388,5 +454,101 @@ function Empty({ title, body, action, onAction }: { title: string; body: string;
         {action}
       </Button>
     </div>
+  );
+}
+
+/** A library habit is just its name: add one, rename it, or retire it */
+function HabitDialog({
+  open,
+  habit,
+  canEdit,
+  onClose,
+  onSaved,
+  onArchived,
+}: {
+  open: boolean;
+  habit: LibraryHabit | null;
+  canEdit: boolean;
+  onClose: () => void;
+  onSaved: (habit: LibraryHabit) => void;
+  onArchived: (id: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(habit?.name ?? '');
+    setBusy(false);
+    setError(null);
+  }, [open, habit]);
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (err) {
+      setError(trainingErrorMessage(err, "Couldn't save. Try again."));
+      setBusy(false);
+    }
+  };
+
+  const save = () => {
+    const clean = name.trim().replace(/\s+/g, ' ');
+    if (!clean) return setError('Give the habit a name.');
+    if (clean.length > 60) return setError('Habit names can be up to 60 characters.');
+    run(async () => onSaved(habit ? await db.training.renameHabit(habit.id, clean) : await db.training.createHabit(clean)));
+  };
+
+  return (
+    <DialogFrame
+      open={open}
+      title={habit ? 'Habit' : 'New habit'}
+      onClose={onClose}
+      busy={busy}
+      width={460}
+      footer={
+        <>
+          {habit && canEdit && (
+            <TextButton onPress={() => run(async () => (await db.training.archiveHabit(habit.id), onArchived(habit.id)))} disabled={busy} className="mr-auto !text-danger">
+              Retire
+            </TextButton>
+          )}
+          <TextButton onPress={onClose} disabled={busy}>
+            {canEdit ? 'Cancel' : 'Close'}
+          </TextButton>
+          {canEdit && (
+            <PillButton onPress={save} disabled={busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </PillButton>
+          )}
+        </>
+      }
+    >
+      <form
+        className="space-y-2 pb-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canEdit) save();
+        }}
+      >
+        <TextBox
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(null);
+          }}
+          maxLength={60}
+          placeholder="e.g. 10,000 steps"
+          aria-label="Habit name"
+          autoFocus
+          disabled={busy || !canEdit}
+          className="w-full !h-[42px] md:!text-[15px]"
+        />
+        <ErrorLine>{error}</ErrorLine>
+      </form>
+    </DialogFrame>
   );
 }
