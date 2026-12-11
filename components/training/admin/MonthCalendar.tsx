@@ -180,7 +180,11 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
   const stopHabit = async (id: string, name: string) => {
     try {
       const result = await db.training.stopHabit(id, today);
-      toast.success(result.deleted ? `${name} removed` : `${name} stopped`);
+      // A ticked day is kept, so the habit can still be on the day in view
+      const stays = !result.deleted && !!result.end_date && result.end_date >= selected;
+      toast.success(
+        result.deleted ? `${name} removed` : stays ? `${name} stops after ${dayShort(result.end_date as string)}. Ticked days stay.` : `${name} stopped`
+      );
       changed();
     } catch (err) {
       toast.error(trainingErrorMessage(err, "Couldn't stop it. Try again."));
@@ -486,7 +490,7 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
       <ConfirmDialog
         open={!!deleting}
         title={`Delete ${deleting?.name ?? 'this workout'}?`}
-        message={deleting ? `It comes off ${firstName}'s calendar on ${dayShort(deleting.session_date)}. The program and its other days stay as they are.` : undefined}
+        message={deleting ? `It comes off ${firstName}'s calendar on ${dayShort(deleting.session_date)}.${deleting.client_program_id ? ' The program and its other days stay as they are.' : ''}` : undefined}
         confirmLabel="Delete"
         destructive
         onConfirm={deleteSession}

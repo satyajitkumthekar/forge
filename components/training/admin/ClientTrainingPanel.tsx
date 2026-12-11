@@ -583,9 +583,13 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
               context: `${plural(repeatEditor.item.count, 'day')} to come`,
               saveLabel: 'Save changes',
               commit: async (draft) => {
+                // The next day is rewritten too, so carry over what the client added to it
+                const next = await db.training.getSession(repeatEditor.item.next_session_id);
+                if (!next) throw new Error('This workout is no longer on the calendar. Refresh to see the latest.');
+                const theirs = next.blocks.filter((b) => b.added_by_client && !draft.blocks.some((d) => d.key === b.key));
                 await db.training.updateSession(
                   repeatEditor.item.next_session_id,
-                  { name: draft.name, instructions: draft.instructions, blocks: draft.blocks },
+                  { name: draft.name, instructions: draft.instructions, blocks: [...draft.blocks, ...theirs] },
                   'upcoming',
                   today
                 );

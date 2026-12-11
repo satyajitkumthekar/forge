@@ -108,6 +108,16 @@ test('the program running on a day, its week, and cardio days', () => {
   assert.equal(cardioTargetOn(programs, '2027-02-01'), null); // after the program
 });
 
+test('cardio with two programs running: a second program without cardio does not hide it', () => {
+  const withCardio = { id: 'a', start_date: '2026-11-30', end_date: '2027-01-24', content: { phases: [{ weeks: 8, days: [null, A, null, null, null, null, null] }], cardio: { minutes: 30, days: [1, 4] } } };
+  const without = { id: 'b', start_date: '2026-12-07', end_date: '2027-01-31', content: { phases: [{ weeks: 8, days: [B, null, null, null, null, null, null] }] } };
+  const newer = { id: 'c', start_date: '2026-12-08', end_date: '2027-02-01', content: { phases: [{ weeks: 8, days: [B, null, null, null, null, null, null] }], cardio: { minutes: 45, days: [4] } } };
+  assert.equal(cardioTargetOn([withCardio, without], '2026-12-10'), 30); // Thursday
+  assert.equal(cardioTargetOn([withCardio, without], '2026-12-09'), null); // Wednesday
+  assert.equal(cardioTargetOn([withCardio, without, newer], '2026-12-10'), 45); // the newest with cardio that day
+  assert.equal(cardioTargetOn([withCardio, without, newer], '2026-12-14'), 30); // Monday: only the first has it
+});
+
 test('numbers: a comma works like a dot, junk is refused', () => {
   assert.equal(parseDecimal('62.5'), 62.5);
   assert.equal(parseDecimal('62,5'), 62.5);

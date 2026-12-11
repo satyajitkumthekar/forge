@@ -238,10 +238,12 @@ export const weekOfLabel = (program: ClientProgram, date: string): string =>
 
 /** Minutes of cardio planned for a date, or null when it isn't a cardio day */
 export function cardioTargetOn(programs: ClientProgram[], date: string): number | null {
-  const program = programOn(programs, date);
-  const cardio = program?.content.cardio;
-  if (!cardio) return null;
-  return cardio.days.includes(isoWeekday(date)) ? cardio.minutes : null;
+  // More than one program can run at once: the newest one with cardio on this day counts
+  const weekday = isoWeekday(date);
+  const running = programs
+    .filter((p) => isLiveProgram(p) && p.start_date <= date && date <= p.end_date && p.content.cardio?.days.includes(weekday))
+    .sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+  return running[0]?.content.cardio?.minutes ?? null;
 }
 
 // ============================================

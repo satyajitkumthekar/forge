@@ -129,6 +129,8 @@ export default function AddToDaySheet({ date, userId, today, programs, onClose, 
     setError(null);
     // A habit's day stays within a week of today
     if (next === 'habit' && !canAddHabitOn(day, today)) setDay(week.find((d) => canAddHabitOn(d, today)) ?? today);
+    // Back to Workout: if the habit rule moved the day out of this week, return to the day that was tapped
+    if (next === 'workout' && !week.includes(day)) setDay(date);
   };
 
   const addWorkout = async (key: string, source: AddWorkoutSource) => {

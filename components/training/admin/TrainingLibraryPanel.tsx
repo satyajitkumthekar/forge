@@ -137,6 +137,17 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                   Close
                 </Button>
               )}
+              {/* On a phone the four tabs fill the row, so New sits up here */}
+              {(inline || !onClose) && (
+                <span className="sm:hidden shrink-0">
+                  <Button size="sm" onClick={onNew} aria-label={newLabel}>
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                    </svg>
+                    New
+                  </Button>
+                </span>
+              )}
             </div>
             <div className="mt-2 flex items-center justify-between gap-2">
               <SegmentedControl
@@ -149,13 +160,15 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                 value={tab}
                 onChange={(v) => setTab(v as Tab)}
               />
-              <Button size="sm" onClick={onNew} aria-label={newLabel}>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                <span className="hidden sm:inline">{newLabel}</span>
-                <span className="sm:hidden">New</span>
-              </Button>
+              <span className={inline || !onClose ? 'hidden sm:inline shrink-0' : 'shrink-0'}>
+                <Button size="sm" onClick={onNew} aria-label={newLabel}>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                  </svg>
+                  <span className="hidden sm:inline">{newLabel}</span>
+                  <span className="sm:hidden">New</span>
+                </Button>
+              </span>
             </div>
           </div>
         </div>
