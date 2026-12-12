@@ -7,6 +7,7 @@
 import { supabase } from './supabase';
 import { trainingDb } from './db-training';
 import { weightDb } from './db-weight';
+import { progressPhotosDb } from './db-progress-photos';
 import { cookbookPdfDb } from './db-cookbook-pdf';
 import type {
   FoodEntry,
@@ -1033,6 +1034,7 @@ export const db = {
   // WEIGH-INS (lib/db-weight.ts)
   // ============================================
   weight: weightDb,
+  progressPhotos: progressPhotosDb,
 
   // ============================================
   // COOKBOOK PDFS (lib/db-cookbook-pdf.ts)

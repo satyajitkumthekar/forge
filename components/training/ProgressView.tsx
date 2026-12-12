@@ -11,11 +11,13 @@
  * The coach also gets the body weight chart on top (the last 90 days), and
  * picks which program the exercises cover: any of the client's programs,
  * the current one to start with, or All time.
+ * "Progress pictures" is one row that opens a window of its own.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import ExerciseHistory, { ExerciseHistoryPage } from '@/components/training/ExerciseHistory';
+import ProgressPhotosRow from '@/components/training/ProgressPhotos';
 import TrendChart from '@/components/training/TrendChart';
 import { SelectBox } from '@/components/training/admin/fields';
 import { CloseButton, ExerciseDialogFrame } from '@/components/training/admin/ExerciseProgressDialog';
@@ -199,6 +201,8 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
         ))}
         <WeightTile index={3} weight={weight} />
       </Card>
+
+      <ProgressPhotosRow userId={userId} today={today} who={who} />
 
       {habits.length > 0 && (
         <section>
