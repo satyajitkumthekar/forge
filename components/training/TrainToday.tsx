@@ -3,6 +3,7 @@
  * 12", today's workout as the one card with the black button (Start workout
  * or Continue), any other workouts of the day as quiet rows, "Add",
  * the cardio habit on cardio days, and the habits due today as tick boxes.
+ * A workout not started yet has a ⋯ menu with Move and Remove.
  * Below: workouts missed earlier this week (tap to open; the workout offers
  * "Do it today"), the program's notes and a note when the program ends soon.
  * On a day with no workout: "Rest day" and what's next.
@@ -12,6 +13,7 @@ import OverflowMenu from '@/components/ui/OverflowMenu';
 import React, { useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import ConfirmDialog from '@/components/training/ConfirmDialog';
 import type { TrainingRange, TrainingSession } from '@/types/training';
 import {
   cardioTargetOn,
@@ -24,12 +26,15 @@ import {
   weekStartOf,
 } from '@/utils/training';
 import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { dayTitle, sessionLineParts, setProgress, type LinePart } from '@/utils/training-workout';
+import { addedByClient, canMoveOrRemove, dayTitle, sessionLineParts, setProgress, type LinePart } from '@/utils/training-workout';
 
 interface TrainTodayProps {
   range: TrainingRange;
   today: string;
   onOpen: (session: TrainingSession) => void;
+  onMove: (session: TrainingSession) => void;
+  /** Resolves true once it's off the day */
+  onRemove: (session: TrainingSession) => Promise<boolean>;
   onAddWorkout: (date: string) => void;
   onCardio: (date: string, target: number | null, logged: number | null) => void;
   /** Ticks or unticks straight away; resolves with the problem in words if it didn't save */
@@ -38,7 +43,30 @@ interface TrainTodayProps {
   onRemoveHabit: (habit: DueHabit) => void;
 }
 
-export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
+export default function TrainToday({ range, today, onOpen, onMove, onRemove, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
+  const [confirmRemove, setConfirmRemove] = useState<TrainingSession | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const remove = async (session: TrainingSession) => {
+    setConfirmRemove(null);
+    setBusy(session.id);
+    await onRemove(session);
+    setBusy(null);
+  };
+
+  /** Move and Remove, for a workout nothing is logged on yet */
+  const menuFor = (session: TrainingSession) =>
+    canMoveOrRemove(session) ? (
+      <OverflowMenu
+        accessibilityLabel={`More for ${session.name}`}
+        disabled={busy === session.id}
+        items={[
+          { label: 'Move', onPress: () => onMove(session) },
+          { label: 'Remove', destructive: true, onPress: () => setConfirmRemove(session) },
+        ]}
+      />
+    ) : null;
+
   const live = range.sessions.filter((s) => s.status !== 'removed');
   const todays = live.filter((s) => s.session_date === today);
   // The one card with the black button: the first of today's not yet done
@@ -82,10 +110,10 @@ export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardi
         </Card>
       ) : (
         <div className="space-y-2.5">
-          {main && <MainCard session={main} today={today} onOpen={onOpen} />}
+          {main && <MainCard session={main} today={today} onOpen={onOpen} menu={menuFor(main)} />}
           {others.map((session) => (
             <Card key={session.id} className="overflow-hidden animate-entry-in">
-              <SessionRow session={session} parts={sessionLineParts(session, today)} onOpen={onOpen} />
+              <SessionRow session={session} parts={sessionLineParts(session, today)} onOpen={onOpen} menu={menuFor(session)} />
             </Card>
           ))}
         </div>
@@ -134,6 +162,20 @@ export default function TrainToday({ range, today, onOpen, onAddWorkout, onCardi
       )}
 
       {program && <EndsNote end={program.end_date} today={today} />}
+
+      <ConfirmDialog
+        open={!!confirmRemove}
+        title={`Remove ${confirmRemove?.name ?? 'this workout'}?`}
+        message={
+          confirmRemove && addedByClient(confirmRemove)
+            ? "You added this workout, so removing it deletes it. This can't be undone."
+            : 'It comes off your calendar and your coach sees it was removed. You can restore it from Week.'
+        }
+        confirmLabel="Remove"
+        destructive
+        onConfirm={() => confirmRemove && remove(confirmRemove)}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </div>
   );
 }
@@ -177,7 +219,17 @@ export function LineParts({ parts }: { parts: LinePart[] }) {
 }
 
 /** Today's workout to do: the name, how far along, the exercises and the one black button */
-function MainCard({ session, today, onOpen }: { session: TrainingSession; today: string; onOpen: (s: TrainingSession) => void }) {
+function MainCard({
+  session,
+  today,
+  onOpen,
+  menu,
+}: {
+  session: TrainingSession;
+  today: string;
+  onOpen: (s: TrainingSession) => void;
+  menu?: React.ReactNode;
+}) {
   const started = session.sets.length > 0;
   const sets = session.blocks.reduce((sum, b) => sum + b.sets.length, 0);
   const progress = setProgress(session.blocks, session.sets);
@@ -189,9 +241,10 @@ function MainCard({ session, today, onOpen }: { session: TrainingSession; today:
   const subText = sub.join(' · ');
   return (
     <Card className="p-4 animate-entry-in">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <span className="min-w-0 text-[15px] font-semibold text-ink break-words">{session.name}</span>
-        {started && <span className="shrink-0 text-xs text-ink-muted">In progress</span>}
+        {started && <span className="shrink-0 text-xs text-ink-muted pt-0.5">In progress</span>}
+        {menu && <span className="shrink-0 -mt-2.5 -mr-2.5">{menu}</span>}
       </div>
       <div className="text-xs text-ink-muted tabular-nums mt-0.5">{subText.charAt(0).toUpperCase() + subText.slice(1)}</div>
       {started && progress.total > 0 && (
@@ -213,21 +266,34 @@ function MainCard({ session, today, onOpen }: { session: TrainingSession; today:
 }
 
 /** A workout as one quiet tappable row: the name, its sub line and a chevron */
-function SessionRow({ session, parts, onOpen }: { session: TrainingSession; parts: LinePart[]; onOpen: (s: TrainingSession) => void }) {
+function SessionRow({
+  session,
+  parts,
+  onOpen,
+  menu,
+}: {
+  session: TrainingSession;
+  parts: LinePart[];
+  onOpen: (s: TrainingSession) => void;
+  menu?: React.ReactNode;
+}) {
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(session)}
-      className="w-full flex items-center gap-3 min-h-[56px] pl-4 pr-3 py-2.5 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-medium text-ink break-words">{session.name}</span>
-        <span className="block text-xs text-ink-muted tabular-nums mt-0.5">
-          <LineParts parts={parts} />
+    <div className="flex items-center">
+      <button
+        type="button"
+        onClick={() => onOpen(session)}
+        className="min-w-0 flex-1 flex items-center gap-3 min-h-[56px] pl-4 pr-3 py-2.5 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-medium text-ink break-words">{session.name}</span>
+          <span className="block text-xs text-ink-muted tabular-nums mt-0.5">
+            <LineParts parts={parts} />
+          </span>
         </span>
-      </span>
-      <Chevron />
-    </button>
+        {!menu && <Chevron />}
+      </button>
+      {menu && <span className="shrink-0 mr-1.5">{menu}</span>}
+    </div>
   );
 }
 

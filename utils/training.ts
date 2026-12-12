@@ -588,6 +588,23 @@ export function programProblem(name: string, content: ProgramContent): string | 
  * written for people (they come back as code P0001); anything else gets a
  * plain fallback. Nothing is retried quietly: the caller shows this.
  */
+/**
+ * A library holds one thing per name: the words to show when a name is
+ * already used by another workout, program or habit there (capitals and
+ * extra spaces don't make a name different), or null when it's free.
+ */
+export function nameTakenProblem(kind: 'workout' | 'program' | 'habit', name: string, others: Iterable<string>): string | null {
+  const clean = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+  const mine = clean(name);
+  for (const other of others) {
+    if (clean(other) === mine) return `You already have a ${kind} called ${other.trim()}. Give this one a different name.`;
+  }
+  return null;
+}
+
+/** An error the screens show in its own words (as the server's refusals are) */
+export const sayError = (message: string): Error => Object.assign(new Error(message), { code: 'P0001' });
+
 export function trainingErrorMessage(err: unknown, fallback = "That didn't save. Try again."): string {
   const e = (err ?? {}) as { code?: string; message?: string };
   const message = typeof e.message === 'string' ? e.message : '';

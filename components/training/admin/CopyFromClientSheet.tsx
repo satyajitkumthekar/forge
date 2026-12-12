@@ -1,18 +1,21 @@
 /**
  * The copy pickers for a client's program:
  *
- *   CopyFromClientSheet  "Copy from another client": pick a client, then one
- *                        of the workouts in their programs
- *   LibraryWorkoutSheet  "Copy from your library": pick a saved workout
+ *   CopyFromClientSheet  "From a client": pick a client (this one included,
+ *                        for their other programs), then tick workouts
+ *   LibraryWorkoutSheet  "From your library": tick saved workouts
  *
- * Both only pick. The caller makes the copy (a new id, so the original stays
- * with its owner) and saves it. The hooks underneath also feed the New
- * program dialog's "Copy another client's program".
+ * Both tick any number and add them in one go. A workout whose name is
+ * already in the program can't be ticked, so a program never holds two
+ * workouts with the same name. Both only pick: the caller makes the copies
+ * (new ids, so the originals stay with their owners) and saves them. The
+ * hooks underneath also feed the Add sheet's "Another client's".
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { DialogFrame, ListRow, TextBox } from '@/components/training/admin/fields';
+import { DialogFrame, ListRow, PillButton, TextBox } from '@/components/training/admin/fields';
+import { TickBox } from '@/components/training/TrainToday';
 import { workoutLine } from '@/components/training/admin/WorkoutBuilder';
 import { db } from '@/lib/database';
 import { trainingCoachDb } from '@/lib/db-training-coach';
@@ -139,22 +142,77 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 }
 
 // ============================================
-// COPY FROM ANOTHER CLIENT
+// TICK ROWS
+// ============================================
+
+/** A row to tick; one already in the program is greyed with "In this program" */
+function PickRow({ title, meta, on, taken, onToggle }: { title: string; meta: string; on: boolean; taken: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on || taken}
+      disabled={taken}
+      onClick={onToggle}
+      className="w-full flex items-center gap-3 min-h-[52px] py-2 px-6 text-left hover:bg-paper-inset/60 active:bg-paper-inset transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+    >
+      <TickBox on={on || taken} size={18} />
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-medium text-ink break-words">{title}</span>
+        <span className="block text-xs text-ink-muted mt-px tabular-nums">{meta}</span>
+      </span>
+      {taken && <span className="text-xs text-ink-muted shrink-0">In this program</span>}
+    </button>
+  );
+}
+
+/** Ticks kept by id; a second workout with a ticked one's name can't be ticked too */
+function useTicks<T extends { id: string; name: string }>(open: boolean, all: T[], takenNames: Set<string>) {
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!open) setIds([]);
+  }, [open]);
+  const picked = ids.map((id) => all.find((w) => w.id === id)).filter((w): w is T => !!w);
+  const pickedNames = new Set(picked.map((w) => w.name.trim().toLowerCase()));
+  return {
+    picked,
+    isOn: (w: T) => ids.includes(w.id),
+    isTaken: (w: T) => {
+      const name = w.name.trim().toLowerCase();
+      return takenNames.has(name) || (!ids.includes(w.id) && pickedNames.has(name));
+    },
+    toggle: (w: T) => setIds((prev) => (prev.includes(w.id) ? prev.filter((id) => id !== w.id) : [...prev, w.id])),
+    clear: () => setIds([]),
+  };
+}
+
+const addLabel = (n: number) => (n === 0 ? 'Add' : `Add ${plural(n, 'workout')}`);
+
+// ============================================
+// FROM A CLIENT
 // ============================================
 
 interface CopyFromClientSheetProps {
   open: boolean;
-  /** The client whose page this is (left out of the list) */
-  excludeUserId: string;
+  /** The program being edited: its own workouts are already there, so it's left out */
+  excludeProgramId?: string | null;
+  /** Names already in the program, lower case */
+  takenNames: Set<string>;
   onClose: () => void;
-  onPick: (workout: ClientWorkout, from: { clientName: string; programName: string }) => void;
+  onPick: (workouts: ClientWorkout[]) => void;
 }
 
-export default function CopyFromClientSheet({ open, excludeUserId, onClose, onPick }: CopyFromClientSheetProps) {
+export default function CopyFromClientSheet({ open, excludeProgramId = null, takenNames, onClose, onPick }: CopyFromClientSheetProps) {
   const [clientId, setClientId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const { clients, error, retry } = useCoachClients(open, excludeUserId);
-  const { programs, error: programsError, retry: retryPrograms } = useClientPrograms(open ? clientId : null);
+  const { clients, error, retry } = useCoachClients(open, null);
+  const { programs: allPrograms, error: programsError, retry: retryPrograms } = useClientPrograms(open ? clientId : null);
+  const programs = useMemo(
+    () => allPrograms?.filter((p) => p.program.id !== excludeProgramId && p.workouts.length > 0) ?? null,
+    [allPrograms, excludeProgramId]
+  );
+  const allWorkouts = useMemo(() => (programs ?? []).flatMap((p) => p.workouts), [programs]);
+  const ticks = useTicks(open && !!clientId, allWorkouts, takenNames);
 
   useEffect(() => {
     if (!open) {
@@ -172,11 +230,24 @@ export default function CopyFromClientSheet({ open, excludeUserId, onClose, onPi
   return (
     <DialogFrame
       open={open}
-      title={client ? `${client.name}'s workouts` : 'Copy from another client'}
-      subtitle={client ? 'Pick one to copy. Theirs stays as it is.' : 'Pick a client, then one of their workouts.'}
+      title={client ? `${client.name}'s workouts` : 'From a client'}
       onClose={onClose}
-      onBack={client ? () => setClientId(null) : undefined}
+      onBack={
+        client
+          ? () => {
+              ticks.clear();
+              setClientId(null);
+            }
+          : undefined
+      }
       width={520}
+      footer={
+        client && programs && programs.length > 0 ? (
+          <PillButton onPress={() => onPick(ticks.picked)} disabled={ticks.picked.length === 0}>
+            {addLabel(ticks.picked.length)}
+          </PillButton>
+        ) : undefined
+      }
     >
       {!client ? (
         error ? (
@@ -184,7 +255,7 @@ export default function CopyFromClientSheet({ open, excludeUserId, onClose, onPi
         ) : !clients ? (
           <ListSkeleton />
         ) : clients.length === 0 ? (
-          <p className="py-3 text-sm text-ink-muted">None of your other clients has a program yet.</p>
+          <p className="py-3 text-sm text-ink-muted">No client has a program to copy from yet.</p>
         ) : (
           <div>
             {clients.length > 8 && (
@@ -208,29 +279,28 @@ export default function CopyFromClientSheet({ open, excludeUserId, onClose, onPi
         <LoadError message={programsError} onRetry={retryPrograms} />
       ) : !programs ? (
         <ListSkeleton />
-      ) : programs.every((p) => p.workouts.length === 0) ? (
-        <p className="py-3 text-sm text-ink-muted">Their programs have no workouts to copy.</p>
+      ) : programs.length === 0 ? (
+        <p className="py-3 text-sm text-ink-muted">No other workouts to copy.</p>
       ) : (
         <div className="space-y-5 pb-1">
-          {programs
-            .filter((p) => p.workouts.length > 0)
-            .map((p) => (
-              <section key={p.program.id}>
-                <h3 className="text-[13px] font-semibold text-ink">{p.program.name}</h3>
-                <p className="text-xs text-ink-muted tabular-nums">{programMeta(p)}</p>
-                <div className="-mx-6 mt-1.5 divide-y divide-line-divider border-y border-line-divider">
-                  {p.workouts.map((w) => (
-                    <ListRow
-                      key={w.id}
-                      className="!px-6"
-                      title={w.name}
-                      meta={workoutLine(w.blocks)}
-                      onPress={() => onPick(w, { clientName: client.name, programName: p.program.name })}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
+          {programs.map((p) => (
+            <section key={p.program.id}>
+              <h3 className="text-[13px] font-semibold text-ink">{p.program.name}</h3>
+              <p className="text-xs text-ink-muted tabular-nums">{programMeta(p)}</p>
+              <div className="-mx-6 mt-1.5 divide-y divide-line-divider border-y border-line-divider">
+                {p.workouts.map((w) => (
+                  <PickRow
+                    key={w.id}
+                    title={w.name}
+                    meta={workoutLine(w.blocks)}
+                    on={ticks.isOn(w)}
+                    taken={ticks.isTaken(w)}
+                    onToggle={() => ticks.toggle(w)}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </DialogFrame>
@@ -238,31 +308,27 @@ export default function CopyFromClientSheet({ open, excludeUserId, onClose, onPi
 }
 
 // ============================================
-// COPY FROM YOUR LIBRARY
+// FROM YOUR LIBRARY
 // ============================================
 
 interface LibraryWorkoutSheetProps {
   open: boolean;
-  title?: string;
-  subtitle?: string;
+  /** Names already in the program, lower case */
+  takenNames: Set<string>;
   onClose: () => void;
-  onPick: (workout: Workout) => void;
+  onPick: (workouts: Workout[]) => void;
 }
 
-export function LibraryWorkoutSheet({
-  open,
-  title = 'Copy from your library',
-  subtitle = 'The copy is theirs. Your library workout stays as it is.',
-  onClose,
-  onPick,
-}: LibraryWorkoutSheetProps) {
+export function LibraryWorkoutSheet({ open, takenNames, onClose, onPick }: LibraryWorkoutSheetProps) {
   const [workouts, setWorkouts] = useState<Workout[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
+  const ticks = useTicks(open, workouts ?? [], takenNames);
 
+  // Fresh each time it opens: a workout made a moment ago is there
   useEffect(() => {
-    if (!open || workouts) return;
+    if (!open) return;
     let live = true;
     setError(null);
     db.training
@@ -272,7 +338,7 @@ export function LibraryWorkoutSheet({
     return () => {
       live = false;
     };
-  }, [open, workouts, attempt]);
+  }, [open, attempt]);
 
   useEffect(() => {
     if (!open) setQuery('');
@@ -282,19 +348,25 @@ export function LibraryWorkoutSheet({
   const shown = (workouts ?? []).filter((w) => !q || w.name.toLowerCase().includes(q));
 
   return (
-    <DialogFrame open={open} title={title} subtitle={subtitle} onClose={onClose} width={520}>
-      {error ? (
-        <LoadError
-          message={error}
-          onRetry={() => {
-            setWorkouts(null);
-            setAttempt((n) => n + 1);
-          }}
-        />
+    <DialogFrame
+      open={open}
+      title="From your library"
+      onClose={onClose}
+      width={520}
+      footer={
+        workouts && workouts.length > 0 ? (
+          <PillButton onPress={() => onPick(ticks.picked)} disabled={ticks.picked.length === 0}>
+            {addLabel(ticks.picked.length)}
+          </PillButton>
+        ) : undefined
+      }
+    >
+      {error && !workouts ? (
+        <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />
       ) : !workouts ? (
         <ListSkeleton />
       ) : workouts.length === 0 ? (
-        <p className="py-3 text-sm text-ink-muted">Your library has no workouts yet. Build one under Library.</p>
+        <p className="py-3 text-sm text-ink-muted">Your library has no workouts yet.</p>
       ) : (
         <div>
           {workouts.length > 8 && (
@@ -302,7 +374,7 @@ export function LibraryWorkoutSheet({
           )}
           <div className="-mx-6 divide-y divide-line-divider border-y border-line-divider">
             {shown.map((w) => (
-              <ListRow key={w.id} className="!px-6" title={w.name} meta={workoutLine(w.blocks)} onPress={() => onPick(w)} />
+              <PickRow key={w.id} title={w.name} meta={workoutLine(w.blocks)} on={ticks.isOn(w)} taken={ticks.isTaken(w)} onToggle={() => ticks.toggle(w)} />
             ))}
             {shown.length === 0 && <p className="px-6 py-4 text-sm text-ink-muted">No workout matches "{query.trim()}".</p>}
           </div>
@@ -311,4 +383,3 @@ export function LibraryWorkoutSheet({
     </DialogFrame>
   );
 }
-

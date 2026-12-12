@@ -2,7 +2,8 @@
  * MonthCalendar - a client's month for the coach: six Monday-first weeks.
  * Each day shows its workouts with a dot (black done, outlined planned,
  * ochre missed; struck through when the client removed it), cardio (✓ or
- * missed) and, on past days, "Habits 2/3". Today's number is filled black;
+ * missed) and the day's habits ("Habits 2/3" up to today, "3 habits" on
+ * days to come). Today's number is filled black;
  * the last day of a program is marked. ‹ › change month.
  *
  * Picking a day opens its panel: each workout as a row (tap for its sets;
@@ -34,6 +35,7 @@ import {
   dayShort,
   isLiveProgram,
   programOn,
+  plural,
   relativeDay,
   sessionState,
   STATE_LABELS,
@@ -260,7 +262,7 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                 const past = date < today;
                 const target = cardioTargetOn(programs, date);
                 const minutes = cardioByDay.get(date) ?? 0;
-                const habits = past || isToday ? habitDayCounts(habitItems, programs, current?.ticks ?? [], date) : null;
+                const habits = habitDayCounts(habitItems, programs, current?.ticks ?? [], date);
                 const chosen = date === selected;
                 const shown = sessions.slice(0, 3);
                 return (
@@ -313,9 +315,9 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                               {minutes > 0 ? 'Cardio ✓' : past ? 'Cardio missed' : 'Cardio'}
                             </span>
                           )}
-                          {habits && habits.due > 0 && (
+                          {habits.due > 0 && (
                             <span className="block text-[11px] text-ink-muted tabular-nums">
-                              Habits {habits.done}/{habits.due}
+                              {past || isToday ? `Habits ${habits.done}/${habits.due}` : plural(habits.due, 'habit')}
                             </span>
                           )}
                           {programEnds.has(date) && <span className="block text-[11px] text-ink">Program ends</span>}

@@ -8,19 +8,25 @@
  *   - the exercises, This program | All time: each row the last day, the
  *     change ("↑ 7.5 kg", "same as at the start") and the top set. A row
  *     opens the exercise's page (the coach gets it as a pop-up).
+ * The coach also gets the body weight chart on top (the last 90 days), and
+ * picks which program the exercises cover: any of the client's programs,
+ * the current one to start with, or All time.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import ExerciseHistory, { ExerciseHistoryPage } from '@/components/training/ExerciseHistory';
+import TrendChart from '@/components/training/TrendChart';
+import { SelectBox } from '@/components/training/admin/fields';
 import { CloseButton, ExerciseDialogFrame } from '@/components/training/admin/ExerciseProgressDialog';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
 import type { WeightTrend } from '@/lib/db-weight';
-import type { ProgressExercise, TrainingProgress } from '@/types/training';
-import { addDays, dayShort, relativeDay, trainingErrorMessage } from '@/utils/training';
+import type { ClientProgram, ProgressExercise, TrainingProgress } from '@/types/training';
+import { shortSpan } from '@/utils/client-program';
+import { addDays, dayShort, isLiveProgram, relativeDay, trainingErrorMessage } from '@/utils/training';
 import {
   changeLabel,
   exerciseSummary,
@@ -32,7 +38,7 @@ import {
   type ExerciseSummary,
   type StatTile,
 } from '@/utils/training-progress';
-import { changeInDays, changeOver, formatKg, windowed } from '@/utils/weight';
+import { changeInDays, changeOver, chartPoints, formatKg, windowed } from '@/utils/weight';
 
 interface ProgressViewProps {
   userId: string;
@@ -44,6 +50,10 @@ interface ProgressViewProps {
 }
 
 type Filter = 'program' | 'all';
+
+/** The coach's chart: the last 90 days of weigh-ins */
+const CHART_DAYS = 90;
+const ALL_TIME = 'all';
 
 /** Weigh-ins reach back 400 days, so the change before an old last one is right too */
 const WEIGHT_DAYS = 400;
@@ -84,6 +94,22 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const [open, setOpen] = useState<{ exercise: ProgressExercise; period: DateWindow } | null>(null);
   const weight = useBodyWeight(userId, today, refreshKey);
   const request = useRef(0);
+  // The coach's picker: the client's programs that have started, latest first
+  const [programs, setPrograms] = useState<ClientProgram[]>([]);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (who !== 'coach') return;
+    let live = true;
+    // Without the list the picker still offers the current program and All time
+    db.training
+      .listClientPrograms(userId)
+      .then((list) => live && setPrograms(list.filter((p) => isLiveProgram(p) && p.start_date <= today)))
+      .catch((err) => console.error('[Progress] Programs failed:', err));
+    return () => {
+      live = false;
+    };
+  }, [who, userId, today, refreshKey]);
 
   const load = useCallback(async () => {
     const id = ++request.current;
@@ -101,7 +127,16 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     load();
   }, [load, refreshKey]);
 
-  const period = useMemo(() => (data ? programPeriod(data) : null), [data]);
+  const currentPeriod = useMemo(() => (data ? programPeriod(data) : null), [data]);
+  const currentId = data?.current_program?.id ?? null;
+  // The coach's choice: a program's id or All time; the current program until they pick
+  const choice = who === 'coach' ? picked ?? currentId ?? ALL_TIME : null;
+  const chosenProgram = choice && choice !== ALL_TIME && choice !== currentId ? programs.find((p) => p.id === choice) ?? null : null;
+  // An earlier program is its dates; the current one also keeps to its own exercises
+  const period = useMemo<DateWindow>(
+    () => (chosenProgram ? { from: chosenProgram.start_date, to: chosenProgram.end_date } : currentPeriod),
+    [chosenProgram, currentPeriod]
+  );
 
   // Every exercise with a workout in the view, latest first
   const lists = useMemo(() => {
@@ -110,12 +145,12 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     const programIds = new Set(data.program_exercise_ids);
     const rows = (inProgram: boolean): Row[] =>
       data.exercises
-        .filter((e) => !inProgram || programIds.has(e.exercise_id))
+        .filter((e) => !inProgram || chosenProgram !== null || programIds.has(e.exercise_id))
         .map((exercise) => ({ exercise, summary: exerciseSummary(exercise, inProgram ? period : null) }))
         .filter((r): r is Row => r.summary !== null)
         .sort((a, b) => (a.summary.latest.session.date < b.summary.latest.session.date ? 1 : -1));
     return { program: period ? rows(true) : [], all: rows(false) };
-  }, [data, period]);
+  }, [data, period, chosenProgram]);
 
   if (error && !data) {
     return (
@@ -132,8 +167,22 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
 
   if (!data) return <ProgressSkeleton narrow={who === 'coach'} />;
 
-  const hasProgramView = period !== null && data.program_exercise_ids.length > 0;
-  const view: Filter = !hasProgramView ? 'all' : filter ?? (lists.program.length > 0 ? 'program' : 'all');
+  const hasProgramView = currentPeriod !== null && data.program_exercise_ids.length > 0;
+  const view: Filter =
+    who === 'coach'
+      ? choice !== ALL_TIME && period
+        ? 'program'
+        : 'all'
+      : !hasProgramView
+        ? 'all'
+        : filter ?? (lists.program.length > 0 ? 'program' : 'all');
+  // The picker's programs: the list, and the current one even if the list didn't load
+  const options = [
+    ...(data.current_program && !programs.some((p) => p.id === currentId)
+      ? [{ id: data.current_program.id, name: data.current_program.name, start_date: data.current_program.start_date, end_date: data.current_program.end_date }]
+      : []),
+    ...programs,
+  ];
   const rows = view === 'program' ? lists.program : lists.all;
   const tiles = trainingTiles(data.stats, today);
   const habits = data.stats?.habits ?? [];
@@ -142,6 +191,8 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   return (
     // A phone-sized column: on the coach's wide page it keeps rows readable
     <div className={`space-y-5 animate-fade-in ${who === 'coach' ? 'max-w-2xl' : ''}`}>
+      {who === 'coach' && <WeightChart weight={weight} today={today} />}
+
       <Card className="grid grid-cols-2 overflow-hidden">
         {tiles.map((tile, i) => (
           <Tile key={tile.label} tile={tile} index={i} />
@@ -169,7 +220,19 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
       <section>
         <div className="flex items-center justify-between gap-3 mx-0.5 mb-2 min-h-[28px]">
           <h3 className="text-[13px] font-semibold text-ink">Exercises</h3>
-          {hasProgramView && !nothingYet && (
+          {who === 'coach' && options.length > 0 && (
+            <div style={{ width: 260, maxWidth: '70%' }}>
+              <SelectBox value={choice ?? ALL_TIME} onChange={(e) => setPicked(e.target.value)} aria-label="Which program the exercises cover">
+                {options.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {shortSpan(p.start_date, p.end_date)}
+                  </option>
+                ))}
+                <option value={ALL_TIME}>All time</option>
+              </SelectBox>
+            </div>
+          )}
+          {who === 'client' && hasProgramView && !nothingYet && (
             <SegmentedControl
               options={[
                 { value: 'program', label: 'This program' },
@@ -183,7 +246,9 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
 
         {rows.length === 0 ? (
           <Card className="px-4 py-8 text-center">
-            <p className="text-sm font-medium text-ink">{nothingYet ? 'No workouts yet' : 'Nothing logged in this program yet'}</p>
+            <p className="text-sm font-medium text-ink">
+              {nothingYet ? 'No workouts yet' : chosenProgram ? 'Nothing logged in this program' : 'Nothing logged in this program yet'}
+            </p>
             <p className="text-xs text-ink-muted mt-1 max-w-xs mx-auto">
               {!nothingYet
                 ? 'All time shows every exercise done before it.'
@@ -259,6 +324,38 @@ function Tile({ tile, index }: { tile: StatTile; index: number }) {
       <div className="text-[18px] leading-[22px] font-semibold tracking-[-0.01em] tabular-nums text-ink mt-[3px]">{tile.value}</div>
       <div className="text-[11px] leading-[15px] text-ink-muted mt-px">{tile.sub}</div>
     </div>
+  );
+}
+
+/** The coach's body weight card: the latest weigh-in, its 30-day change and the last 90 days as a line */
+function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeight>; today: string }) {
+  const trend = weight.trend;
+  const points = trend ? windowed(trend.points, today, CHART_DAYS) : [];
+  const change = trend ? changeOver(windowed(trend.points, trend.latest.date, 30), 30) : null;
+  return (
+    <Card className="p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-[13px] font-semibold text-ink">Body weight</h3>
+        {trend && (
+          <span className="text-xs text-ink-muted tabular-nums">
+            {formatKg(trend.latest.kg)} kg{change ? ` · ${changeInDays(change, 30)}` : ` · ${dayShort(trend.latest.date)}`}
+          </span>
+        )}
+      </div>
+      {!weight.loaded ? (
+        <Skeleton className="h-[110px] w-full mt-3" />
+      ) : weight.failed ? (
+        <button type="button" onClick={weight.reload} className="mt-2 text-xs text-danger underline underline-offset-2">
+          Couldn't load. Try again
+        </button>
+      ) : points.length >= 2 ? (
+        <div className="mt-3">
+          <TrendChart points={chartPoints(points)} byDate height={110} unit="kg" formatValue={formatKg} />
+        </div>
+      ) : (
+        <p className="text-xs text-ink-muted mt-2">{trend ? 'One weigh-in in the last 90 days.' : 'No weigh-ins yet.'}</p>
+      )}
+    </Card>
   );
 }
 

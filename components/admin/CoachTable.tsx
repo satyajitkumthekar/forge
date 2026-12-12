@@ -114,10 +114,17 @@ function DumbbellIcon() {
   );
 }
 
+/**
+ * The seven day columns of an open row are about 200px each, wide enough
+ * that food and exercise names rarely wrap, so the row stays short. They
+ * scroll sideways inside the row; the buttons above them stay put.
+ */
+const DAYS_MIN_WIDTH = 1500;
+
 /** "Food" and "Training": a small label with a hairline running to the edge */
 function BandLabel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={`flex items-center gap-2.5 min-w-[1036px] mt-3 ${className}`}>
+    <div className={`flex items-center gap-2.5 mt-3 ${className}`}>
       <span className="text-[13px] font-semibold text-ink">{children}</span>
       <span className="flex-1 h-px bg-line" aria-hidden />
     </div>
@@ -220,6 +227,10 @@ export default function CoachTable({
             const training = rowTraining(user.user_id);
             const range = training?.range ?? null;
             const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
+            // Training words sit on one line under the pills. A row that has any
+            // keeps that line on every day, so the pills stay level across the week.
+            const markers = days.map((d) => getTrainingMarker?.(user.user_id, d.key) ?? null);
+            const hasMarkers = markers.some(Boolean);
             // Each day's training, for the band under the food (only worked out for an open row)
             const blocks = isExpanded
               ? days.map((d) =>
@@ -291,7 +302,7 @@ export default function CoachTable({
                   {days.map((d, idx) => {
                     const cal = Number(user[`d${idx + 1}_calories` as keyof CoachAnalyticsRow]) || 0;
                     const pro = Number(user[`d${idx + 1}_protein` as keyof CoachAnalyticsRow]) || 0;
-                    const marker = getTrainingMarker?.(user.user_id, d.key) ?? null;
+                    const marker = markers[idx];
                     return (
                       <td key={d.key} className="px-1 py-2.5">
                         <div className="flex flex-col items-center gap-[3px] min-w-[64px]">
@@ -321,8 +332,13 @@ export default function CoachTable({
                             </>
                           )}
                           {/* Training words: shown even on a day with no food */}
-                          {marker?.word && <span className={`text-[11px] leading-tight ${wordColor[marker.word]}`}>{marker.word}</span>}
-                          {marker?.cardio && <span className="text-[11px] leading-tight text-ink">cardio</span>}
+                          {hasMarkers && (
+                            <span className="h-[14px] text-[11px] leading-[14px] whitespace-nowrap">
+                              {marker?.word && <span className={wordColor[marker.word]}>{marker.word}</span>}
+                              {marker?.word && marker.cardio && <span className="text-ink-muted"> · </span>}
+                              {marker?.cardio && <span className="text-ink">cardio</span>}
+                            </span>
+                          )}
                         </div>
                       </td>
                     );
@@ -382,8 +398,10 @@ export default function CoachTable({
                             />
                           </div>
 
+                          <div className="overflow-x-auto pb-1" style={{ width: 0, minWidth: '100%' }}>
+                          <div style={{ minWidth: DAYS_MIN_WIDTH }}>
                           <BandLabel>Food</BandLabel>
-                          <div className="grid grid-cols-7 gap-3.5 min-w-[1036px] mt-1.5">
+                          <div className="grid grid-cols-7 gap-3.5 mt-1.5">
                             {days.map((d) => {
                               const entries = expandedRowsData.get(user.user_id)?.[d.key] || [];
                               return (
@@ -411,7 +429,7 @@ export default function CoachTable({
                           {blocks.some((block) => block && hasTrainingDay(block)) && (
                             <>
                               <BandLabel className="mt-5">Training</BandLabel>
-                              <div className="grid grid-cols-7 gap-3.5 min-w-[1036px] mt-2.5">
+                              <div className="grid grid-cols-7 gap-3.5 mt-2.5">
                                 {days.map((d, i) => {
                                   const block = blocks[i];
                                   return (
@@ -436,6 +454,8 @@ export default function CoachTable({
                               </div>
                             </>
                           )}
+                          </div>
+                          </div>
                         </div>
                       )}
                     </td>

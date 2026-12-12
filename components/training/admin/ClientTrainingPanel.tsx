@@ -54,8 +54,10 @@ import {
   dayShort,
   isLiveProgram,
   LIMITS,
+  nameTakenProblem,
   plural,
   programWeeks,
+  sayError,
   trainingErrorMessage,
   WEEKDAY_SHORT,
   weekDates,
@@ -625,6 +627,9 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
           onClose={() => setNaming(null)}
           onSave={async (name) => {
             if (!focus) return;
+            // One program per name in the library
+            const taken = nameTakenProblem('program', name, (await db.training.listPrograms()).map((p) => p.name));
+            if (taken) throw sayError(taken);
             const result = await db.training.saveProgramAsTemplate(focus.id, name);
             setNaming(null);
             toast.success(`${name} is in your library, with ${plural(result.workouts, 'workout')}`);

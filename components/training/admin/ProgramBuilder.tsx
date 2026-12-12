@@ -45,6 +45,7 @@ import {
   addDays,
   dayShort,
   LIMITS,
+  nameTakenProblem,
   parseWhole,
   plural,
   programProblem,
@@ -74,6 +75,8 @@ interface LibraryProps {
   onArchived?: (id: string) => void;
   onWorkoutCreated?: (workout: Workout) => void;
   onExerciseCreated?: (exercise: Exercise) => void;
+  /** The names of the other programs in the library: this one can't reuse one */
+  takenNames?: string[];
 }
 
 interface ClientProps {
@@ -341,7 +344,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
       cardio: cardioOut,
       habits: habitList,
     };
-    const problem = programProblem(cleanName, content);
+    const problem = programProblem(cleanName, content) ?? (library?.takenNames ? nameTakenProblem('program', cleanName, library.takenNames) : null);
     if (problem) return { ok: false, error: problem };
     if (notes.length > LIMITS.instructionsMax) return { ok: false, error: 'Notes can be up to 2,000 characters.' };
     return { ok: true, name: cleanName, notes: notes.trim() || null, content };
@@ -431,6 +434,10 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
   const multi = phases.length > 1;
 
   const builderDraft = builder?.kind === 'client-edit' ? drafts.find((d) => d.id === builder.id) ?? null : null;
+  // A program never holds two workouts with the same name
+  const draftNames = new Set(drafts.map((d) => d.name.trim().toLowerCase()));
+  const addedWords = (names: string[]) =>
+    names.length === 1 ? `${names[0]} added to this program` : `${plural(names.length, 'workout')} added to this program`;
   const builderNote = builderDraft ? workoutPhasesNote(live, builderDraft.id) : null;
 
   return (
@@ -694,6 +701,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
         {builder?.kind === 'library-new' && (
           <WorkoutBuilder
             target={{ kind: 'template', workout: null, canEdit: true }}
+            takenNames={(libWorkouts ?? []).map((w) => w.name)}
             exercises={exercises}
             today={today}
             onClose={() => setBuilder(null)}
@@ -737,6 +745,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                     }
                   : undefined,
             }}
+            takenNames={drafts.filter((d) => d.id !== builderDraft?.id).map((d) => d.name)}
             exercises={exercises}
             today={today}
             onClose={() => setBuilder(null)}
@@ -758,30 +767,30 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                   }}
                 />
                 <ListRow className="!px-6" title="From your library" onPress={() => setCopyFrom('library')} />
-                <ListRow className="!px-6" title="From another client" onPress={() => setCopyFrom('client')} />
+                <ListRow className="!px-6" title="From a client" onPress={() => setCopyFrom('client')} />
               </div>
             </DialogFrame>
             <LibraryWorkoutSheet
               open={copyFrom === 'library'}
-              title="From your library"
-              subtitle=""
+              takenNames={draftNames}
               onClose={() => setCopyFrom(null)}
-              onPick={(w) => {
+              onPick={(picked) => {
                 setCopyFrom(null);
                 setAddingWorkout(false);
-                edit(() => setDrafts((prev) => [...prev, copyAsDraft(w, w.id, newUuid)]));
-                toast.success(`${w.name} added to this program`);
+                edit(() => setDrafts((prev) => [...prev, ...picked.map((w) => copyAsDraft(w, w.id, newUuid))]));
+                toast.success(addedWords(picked.map((w) => w.name)));
               }}
             />
             <CopyFromClientSheet
               open={copyFrom === 'client'}
-              excludeUserId={client.userId}
+              excludeProgramId={client.programId ?? null}
+              takenNames={draftNames}
               onClose={() => setCopyFrom(null)}
-              onPick={(w) => {
+              onPick={(picked) => {
                 setCopyFrom(null);
                 setAddingWorkout(false);
-                edit(() => setDrafts((prev) => [...prev, copyAsDraft(w, w.source_workout_id, newUuid)]));
-                toast.success(`${w.name} added to this program`);
+                edit(() => setDrafts((prev) => [...prev, ...picked.map((w) => copyAsDraft(w, w.source_workout_id, newUuid))]));
+                toast.success(addedWords(picked.map((w) => w.name)));
               }}
             />
           </>

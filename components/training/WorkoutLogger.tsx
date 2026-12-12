@@ -160,6 +160,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'finish' | 'close' | 'remove' | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  /** A finished workout opens to look at; Edit workout unlocks its numbers */
+  const [editing, setEditing] = useState(false);
   const changed = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ session, extra });
@@ -331,7 +333,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const isFuture = session.session_date > today;
   const isRemoved = session.status === 'removed';
-  const readOnly = isFuture || isRemoved;
+  const locked = session.status === 'done' && !editing;
+  const readOnly = isFuture || isRemoved || locked;
   const neverStarted = session.status === 'planned' && session.sets.length === 0;
   const showPastChoice = !readOnly && neverStarted && session.session_date < today && !pastChoice;
   const mine = addedByClient(session);
@@ -628,7 +631,15 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         {busy ? 'Moving…' : 'Move to today'}
       </Button>
     ) : null
-  ) : session.status === 'done' ? null : (
+  ) : locked ? (
+    <Button fullWidth className="min-h-[48px]" onClick={() => setEditing(true)}>
+      Edit workout
+    </Button>
+  ) : session.status === 'done' ? (
+    <Button fullWidth className="min-h-[48px]" onClick={requestClose}>
+      Done
+    </Button>
+  ) : (
     <Button
       fullWidth
       className="min-h-[48px]"
@@ -759,7 +770,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             <span className="block text-[15px] font-semibold text-ink break-words">{block.name}</span>
             <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(block)}</span>
           </button>
-          {canRemoveBlock(session, block) && (
+          {!locked && canRemoveBlock(session, block) && (
             <OverflowMenu
               accessibilityLabel={`More for ${block.name}`}
               className="-mr-2.5 -mt-2.5"
@@ -854,7 +865,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           </span>
         </Notice>
       )}
-      {session.status === 'done' && <Notice>Finished. You can still fix a number: change it and tap its tick.</Notice>}
+      {session.status === 'done' && <Notice>{locked ? 'Finished.' : 'Change a number, then tap its tick to save it.'}</Notice>}
 
       {session.instructions && <CoachNote text={session.instructions} />}
 
@@ -879,7 +890,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         </Card>
       )}
 
-      {!isRemoved && (
+      {!isRemoved && !locked && (
         <div className={session.blocks.length === 0 ? 'flex justify-center' : ''}>
           <Button variant="text" onClick={openPicker} className="mt-1.5 px-0.5">
             <PlusIcon />

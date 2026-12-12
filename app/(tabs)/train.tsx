@@ -1,5 +1,6 @@
 /**
- * Train - the client's training: Today, Week and Progress.
+ * Program (the tab once called Train) - the client's training: Today, Week
+ * and Progress.
  * Shown as a tab only to clients who have (or had) a program; Track stays
  * the first screen. The coach plans the program; clients log it, move or
  * remove its workouts, add their own (from scratch, from the program or one
@@ -142,6 +143,8 @@ export default function TrainScreen() {
       } else {
         await db.training.removeSession(session.id);
         patchSession(session.id, { status: 'removed', removed_by_client: true });
+        // Today drops it from view, so say where it went (Week shows it with Undo)
+        if (view === 'today') toast.success(`${session.name} removed. You can restore it from Week.`);
       }
       return true;
     } catch (err) {
@@ -227,7 +230,7 @@ export default function TrainScreen() {
       <header className="px-4 md:px-6 lg:px-8">
         <div className="max-w-2xl mx-auto">
           <div className="flex items-center h-[52px] pt-2">
-            <h1 className="flex-1 min-w-0 truncate text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Train</h1>
+            <h1 className="flex-1 min-w-0 truncate text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Program</h1>
             <Link
               href="/settings"
               className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
@@ -277,6 +280,8 @@ export default function TrainScreen() {
                 range={range}
                 today={today}
                 onOpen={setLogger}
+                onMove={setMoving}
+                onRemove={remove}
                 onAddWorkout={setAdding}
                 onCardio={openCardio}
                 onTickHabit={tickHabit}

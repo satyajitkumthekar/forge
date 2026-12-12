@@ -21,7 +21,7 @@ import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import { appToday, formatYMD } from '@/utils/date';
 import type { BodyPart, Exercise, LibraryHabit, Program, Workout } from '@/types/training';
-import { BODY_PARTS, cardioSummary, dayShort, KIND_LABELS, plural, programSummary, trainingErrorMessage } from '@/utils/training';
+import { BODY_PARTS, cardioSummary, dayShort, KIND_LABELS, nameTakenProblem, plural, programSummary, trainingErrorMessage } from '@/utils/training';
 import { daysPhrase } from '@/utils/client-program';
 import Portal from '../Portal';
 
@@ -352,6 +352,9 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
         {workoutEdit && (
           <WorkoutBuilder
             target={{ kind: 'template', workout: workoutEdit.workout, canEdit: !workoutEdit.workout || mine(workoutEdit.workout.created_by) }}
+            takenNames={(workouts ?? [])
+              .filter((w) => mine(w.created_by) && (w.id !== workoutEdit.workout?.id || !mine(workoutEdit.workout.created_by)))
+              .map((w) => w.name)}
             exercises={exercises}
             today={today}
             onClose={() => setWorkoutEdit(null)}
@@ -371,6 +374,9 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
           <ProgramBuilder
             program={programEdit.program}
             canEdit={!programEdit.program || mine(programEdit.program.created_by)}
+            takenNames={(programs ?? [])
+              .filter((p) => mine(p.created_by) && (p.id !== programEdit.program?.id || !mine(programEdit.program.created_by)))
+              .map((p) => p.name)}
             workouts={workouts}
             exercises={exercises}
             today={today}
@@ -410,6 +416,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
           open={!!habitEdit}
           habit={habitEdit?.habit ?? null}
           canEdit={!habitEdit?.habit || mine(habitEdit.habit.created_by)}
+          otherNames={(habits ?? []).filter((h) => mine(h.created_by) && h.id !== habitEdit?.habit?.id).map((h) => h.name)}
           onClose={() => setHabitEdit(null)}
           onSaved={(saved) => {
             setHabits((prev) => upsert(prev, saved));
@@ -475,6 +482,7 @@ function HabitDialog({
   open,
   habit,
   canEdit,
+  otherNames,
   onClose,
   onSaved,
   onArchived,
@@ -482,6 +490,8 @@ function HabitDialog({
   open: boolean;
   habit: LibraryHabit | null;
   canEdit: boolean;
+  /** The other habits' names: this one can't reuse one */
+  otherNames: string[];
   onClose: () => void;
   onSaved: (habit: LibraryHabit) => void;
   onArchived: (id: string) => void;
@@ -512,6 +522,8 @@ function HabitDialog({
     const clean = name.trim().replace(/\s+/g, ' ');
     if (!clean) return setError('Give the habit a name.');
     if (clean.length > 60) return setError('Habit names can be up to 60 characters.');
+    const taken = nameTakenProblem('habit', clean, otherNames);
+    if (taken) return setError(taken);
     run(async () => onSaved(habit ? await db.training.renameHabit(habit.id, clean) : await db.training.createHabit(clean)));
   };
 

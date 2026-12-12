@@ -41,6 +41,7 @@ import {
   parseWhole,
   plural,
   tempoWords,
+  nameTakenProblem,
   totalSets,
   trainingErrorMessage,
   workoutProblem,
@@ -76,6 +77,8 @@ interface WorkoutBuilderProps {
   onSaved: (saved: Workout | null) => void;
   onArchived?: (id: string) => void;
   onExerciseCreated?: (exercise: Exercise) => void;
+  /** The names of the other workouts in the same library or program: this one can't reuse one */
+  takenNames?: string[];
 }
 
 // ============================================
@@ -230,7 +233,16 @@ type Collected = { name: string; instructions: string | null; blocks: WorkoutBlo
 // BUILDER
 // ============================================
 
-export default function WorkoutBuilder({ target, exercises: givenExercises, today, onClose, onSaved, onArchived, onExerciseCreated }: WorkoutBuilderProps) {
+export default function WorkoutBuilder({
+  target,
+  exercises: givenExercises,
+  today,
+  onClose,
+  onSaved,
+  onArchived,
+  onExerciseCreated,
+  takenNames,
+}: WorkoutBuilderProps) {
   const source = target.kind === 'template' ? target.workout : target.kind === 'session' ? target.session : target.workout;
   const canEdit = target.kind !== 'template' || target.canEdit;
   const asCopy = target.kind === 'template' && !!target.workout && !target.canEdit;
@@ -293,7 +305,7 @@ export default function WorkoutBuilder({ target, exercises: givenExercises, toda
       parsed.push(result.value);
     }
     const cleanName = name.trim().replace(/\s+/g, ' ');
-    const problem = workoutProblem(cleanName, parsed);
+    const problem = workoutProblem(cleanName, parsed) ?? (takenNames ? nameTakenProblem('workout', cleanName, takenNames) : null);
     if (problem) return { ok: false, error: problem };
     if (instructions.length > LIMITS.instructionsMax) return { ok: false, error: 'Instructions can be up to 2,000 characters.' };
     return { ok: true, value: { name: cleanName, instructions: instructions.trim() || null, blocks: parsed } };

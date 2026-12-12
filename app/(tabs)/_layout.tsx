@@ -142,7 +142,7 @@ export default function TabLayout() {
         <Tabs.Screen
           name="train"
           options={{
-            title: 'Train',
+            title: 'Program',
             tabBarIcon: ({ color, focused }) => <TrainIcon color={color} focused={focused} />,
             href: hasTraining ? undefined : null,
           }}
