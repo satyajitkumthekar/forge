@@ -35,6 +35,7 @@ import {
   habitCountLabel,
   programPeriod,
   setShort,
+  sparkValues,
   trainingTiles,
   type DateWindow,
   type ExerciseSummary,
@@ -285,7 +286,8 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
                       {change ? ` · ${change}` : ''}
                     </span>
                   </span>
-                  <span className="text-sm font-medium text-ink tabular-nums whitespace-nowrap">
+                  {who === 'coach' && <Sparkline values={sparkValues(exercise, summary)} />}
+                  <span className="text-sm font-medium text-ink tabular-nums whitespace-nowrap text-right" style={who === 'coach' ? { minWidth: 76 } : undefined}>
                     {setShort(exercise.kind, summary.latest.top)}
                   </span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="text-ink-faint shrink-0" aria-hidden>
@@ -319,6 +321,35 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
 interface Row {
   exercise: ProgressExercise;
   summary: ExerciseSummary;
+}
+
+const SPARK = { width: 84, height: 26, pad: 3 };
+
+/** The last few workouts' top sets as one small line, so a list can be skimmed. The dot is the latest. */
+function Sparkline({ values }: { values: number[] }) {
+  if (values.length < 2) return <span aria-hidden className="shrink-0" style={{ width: SPARK.width }} />;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min;
+  const x = (i: number) => SPARK.pad + (i * (SPARK.width - SPARK.pad * 2)) / (values.length - 1);
+  // A flat run sits on the middle line
+  const y = (v: number) => (span === 0 ? SPARK.height / 2 : SPARK.height - SPARK.pad - ((v - min) / span) * (SPARK.height - SPARK.pad * 2));
+  const points = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const last = values.length - 1;
+  const trend = values[last] > values[0] ? 'up' : values[last] < values[0] ? 'down' : 'level';
+  return (
+    <svg
+      width={SPARK.width}
+      height={SPARK.height}
+      viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
+      className="shrink-0 text-ink-muted"
+      role="img"
+      aria-label={`Last ${values.length} workouts, ${trend}`}
+    >
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={x(last)} cy={y(values[last])} r={2.5} className="text-ink" fill="currentColor" />
+    </svg>
+  );
 }
 
 /** Hairlines between the four numbers: down the middle, and under the first row */

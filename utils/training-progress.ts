@@ -226,6 +226,18 @@ export function exerciseSummary(exercise: Pick<ProgressExercise, 'kind' | 'sessi
   return { workouts, latest, change, unit: latest.unit, total: all.length, best, latestIsBest };
 }
 
+/**
+ * The top set of the last few workouts as plain numbers, oldest first, for
+ * the small line beside an exercise. It ends at the latest workout shown and
+ * keeps to that workout's unit (a bodyweight workout among weighted ones is
+ * left out). Fewer than two leaves nothing to draw.
+ */
+export function sparkValues(exercise: Pick<ProgressExercise, 'kind' | 'sessions'>, summary: Pick<ExerciseSummary, 'latest' | 'unit'>, count = 10): number[] {
+  const upTo = workoutTops(exercise).filter((w) => w.session.date <= summary.latest.session.date && w.unit === summary.unit);
+  const values = upTo.slice(-count).map((w) => w.value);
+  return values.length >= 2 ? values : [];
+}
+
 const amountText = (amount: number, unit: ValueUnit): string =>
   unit === 'kg' ? `${kgText(amount)} kg` : unit === 's' ? `${amount}s` : plural(amount, 'rep');
 

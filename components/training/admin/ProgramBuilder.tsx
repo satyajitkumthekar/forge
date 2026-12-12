@@ -74,6 +74,8 @@ interface LibraryProps {
   onSaved: (program: Program) => void;
   onArchived?: (id: string) => void;
   onWorkoutCreated?: (workout: Workout) => void;
+  /** Whether this coach may change a library workout (their own); others open to look at */
+  canEditWorkout?: (workout: Workout) => boolean;
   onExerciseCreated?: (exercise: Exercise) => void;
   /** The names of the other programs in the library: this one can't reuse one */
   takenNames?: string[];
@@ -120,6 +122,7 @@ interface CardioDraft {
 
 type BuilderState =
   | { kind: 'library-new'; phase: string; day: number }
+  | { kind: 'library-edit'; id: string }
   | { kind: 'client-new'; phase: string | null; day: number | null }
   | { kind: 'client-edit'; id: string };
 
@@ -434,6 +437,8 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
   const multi = phases.length > 1;
 
   const builderDraft = builder?.kind === 'client-edit' ? drafts.find((d) => d.id === builder.id) ?? null : null;
+  const libraryWorkout =
+    builder?.kind === 'library-edit' ? (libWorkouts ?? []).find((w) => w.id.toLowerCase() === builder.id.toLowerCase()) ?? null : null;
   // A program never holds two workouts with the same name
   const draftNames = new Set(drafts.map((d) => d.name.trim().toLowerCase()));
   const addedWords = (names: string[]) =>
@@ -563,6 +568,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                           onRename={(v) => patchPhase(phase.id, { name: v })}
                           onWeeks={(v) => patchPhase(phase.id, { weeks: v })}
                           onWorkout={(d, v) => setDayWorkout(phase, d, v)}
+                          onEdit={(id) => setBuilder(client ? { kind: 'client-edit', id } : { kind: 'library-edit', id })}
                           onRemove={() => edit(() => setPhases((prev) => prev.filter((p) => p.id !== phase.id)))}
                         />
                       )
@@ -718,6 +724,25 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
           />
         )}
 
+        {builder?.kind === 'library-edit' && libraryWorkout && (
+          <WorkoutBuilder
+            target={{ kind: 'template', workout: libraryWorkout, canEdit: library?.canEditWorkout ? library.canEditWorkout(libraryWorkout) : false }}
+            takenNames={(libWorkouts ?? []).filter((w) => w.id !== libraryWorkout.id).map((w) => w.name)}
+            exercises={exercises}
+            today={today}
+            onClose={() => setBuilder(null)}
+            onExerciseCreated={onExerciseCreated}
+            onSaved={(saved) => {
+              if (saved) {
+                // A change is saved under the same id; a copy of someone else's is a new workout
+                setLibWorkouts((prev) => [...(prev ?? []).filter((w) => w.id !== saved.id), saved]);
+                library?.onWorkoutCreated?.(saved);
+              }
+              setBuilder(null);
+            }}
+          />
+        )}
+
         {(builder?.kind === 'client-new' || (builder?.kind === 'client-edit' && builderDraft)) && (
           <WorkoutBuilder
             target={{
@@ -835,10 +860,12 @@ interface PhaseEditorProps {
   onRename: (v: string) => void;
   onWeeks: (v: string) => void;
   onWorkout: (day: number, value: string) => void;
+  /** Open the day's workout to change it */
+  onEdit: (workoutId: string) => void;
   onRemove: () => void;
 }
 
-function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, clientMode, onRename, onWeeks, onWorkout, onRemove }: PhaseEditorProps) {
+function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, clientMode, onRename, onWeeks, onWorkout, onEdit, onRemove }: PhaseEditorProps) {
   const known = new Set(options.map((o) => o.id.toLowerCase()));
   const weeksWords =
     phase.state === 'now'
@@ -902,6 +929,16 @@ function PhaseEditor({ phase, index, multi, canRemove, options, optionsLoading, 
                   ))}
                   <option value={NEW_WORKOUT}>New workout…</option>
                 </SelectBox>
+                {value && known.has(value.toLowerCase()) && (
+                  <button
+                    type="button"
+                    onClick={() => onEdit(value)}
+                    aria-label={`Edit ${options.find((o) => o.id.toLowerCase() === value.toLowerCase())?.name ?? 'workout'}, ${WEEKDAY_LONG[d]}`}
+                    className="min-h-[32px] px-0.5 text-xs font-medium text-ink-soft hover:text-ink transition-colors duration-150"
+                  >
+                    Edit
+                  </button>
+                )}
               </div>
             );
           })}

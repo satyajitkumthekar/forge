@@ -37,7 +37,7 @@ import { db } from '@/lib/database';
 import type { AddHabitSource, AddWorkoutSource, LibraryHabit, Program, Repeat, Workout, WorkoutDraft } from '@/types/training';
 import { newUuid } from '@/utils/training-habits';
 import { addDays, isLiveProgram, plural, programWeeks, trainingErrorMessage } from '@/utils/training';
-import { copyProgram, distinctWorkouts, draftOf, shortSpan } from '@/utils/client-program';
+import { coachBlocks, copyProgram, distinctWorkouts, draftOf, shortSpan } from '@/utils/client-program';
 
 export interface ClientOption {
   id: string;
@@ -124,6 +124,8 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
   const [newWorkout, setNewWorkout] = useState<WorkoutDraft | null>(null);
   const [building, setBuilding] = useState(false);
   const [habitName, setHabitName] = useState('');
+  /** What this client's copy of the picked workout will be called */
+  const [workoutName, setWorkoutName] = useState('');
   const [otherId, setOtherId] = useState('');
   const [start, setStart] = useState(givenStart ?? today);
   const [repeatOn, setRepeatOn] = useState(false);
@@ -141,6 +143,7 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
     setNewWorkout(null);
     setBuilding(false);
     setHabitName('');
+    setWorkoutName(preset?.kind === 'workout' ? preset.workout.name : '');
     setOtherId('');
     setStart(givenStart && givenStart >= today ? givenStart : today);
     setRepeatOn(false);
@@ -214,7 +217,23 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
   const repeating = kind !== 'program' && repeatOn;
   const validRepeat = !repeating || (days.some(Boolean) && weeksNumber >= 1 && weeksNumber <= maxWeeks);
   const hasPick = preset ? true : kind === 'habit' && pick?.from === 'new' ? habitName.trim().length > 0 : !!pick;
-  const ready = !!chosenClient && hasPick && validStart && validRepeat;
+
+  // The workout that was picked from a list (not one built here), which can be renamed for this client
+  const pickedWorkout: { name: string; instructions: string | null; blocks: Workout['blocks'] } | null =
+    kind !== 'workout'
+      ? null
+      : preset?.kind === 'workout'
+        ? preset.workout
+        : pick?.from === 'library'
+          ? libWorkouts.data?.find((w) => w.id === pick.id) ?? null
+          : pick?.from === 'own'
+            ? ownWorkouts.data?.find((w) => w.id === pick.id) ?? null
+            : pick?.from === 'other'
+              ? otherPrograms.programs?.flatMap((p) => p.workouts).find((w) => w.id === pick.id) ?? null
+              : null;
+  const cleanName = workoutName.trim().replace(/\s+/g, ' ');
+  const renamed = !!pickedWorkout && cleanName !== pickedWorkout.name.trim().replace(/\s+/g, ' ');
+  const ready = !!chosenClient && hasPick && validStart && validRepeat && (!pickedWorkout || cleanName.length > 0);
 
   const changeKind = (next: string) => {
     setKind(next as AddKind);
@@ -245,7 +264,11 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
       if (kind === 'workout') {
         let source: AddWorkoutSource;
         let name: string;
-        if (preset?.kind === 'workout') {
+        if (renamed && pickedWorkout) {
+          // Under a new name it is this client's own workout
+          source = { draft: { name: cleanName, instructions: pickedWorkout.instructions, blocks: coachBlocks(pickedWorkout.blocks) }, as: 'coach' };
+          name = cleanName;
+        } else if (preset?.kind === 'workout') {
           source = { workout_id: preset.workout.id, as: 'coach' };
           name = preset.workout.name;
         } else if (from === 'new' && newWorkout) {
@@ -325,6 +348,7 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
       value={pick?.from === from ? pick.id : ''}
       onPick={(id) => {
         setPick({ from, id });
+        if (kind === 'workout') setWorkoutName(list?.find((r) => r.id === id)?.name ?? '');
         setError(null);
       }}
       disabled={busy}
@@ -460,6 +484,23 @@ export default function AddSheet({ open, today, client, clients = [], preset, st
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {pickedWorkout && (
+            <div className="animate-fade-in">
+              <FieldLabel htmlFor="add-workout-name">Name</FieldLabel>
+              <TextBox
+                id="add-workout-name"
+                value={workoutName}
+                onChange={(e) => {
+                  setWorkoutName(e.target.value);
+                  setError(null);
+                }}
+                maxLength={80}
+                disabled={busy}
+                className="w-full"
+              />
             </div>
           )}
 

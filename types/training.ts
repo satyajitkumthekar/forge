@@ -59,9 +59,12 @@ export interface WorkoutBlock {
   /** Exercises next to each other that share this id are one superset: a set
    *  of each back to back, then rest. One on its own counts as none. */
   superset?: string | null;
-  /** The last set is a drop set: at failure, drop to about half the weight
-   *  and carry on to failure again with no rest. The drop's reps aren't
-   *  counted, so the set is logged as usual. */
+  /** The sets that are drop sets, as set numbers from 1: at failure, drop to
+   *  about half the weight and carry on to failure again with no rest. The
+   *  drop's reps aren't counted, so the set is logged as usual. */
+  drop_sets?: number[];
+  /** The first way a drop set was saved: the last set is one. Read through
+   *  dropSetNumbers, which understands both. */
   drop_set?: boolean;
 }
 

@@ -205,7 +205,7 @@ export function workoutPhasesNote(content: ProgramContent, workoutId: string): s
 // COPIES (every new thing gets a fresh uuid from newId)
 // ============================================
 
-const coachBlocks = (blocks: WorkoutBlock[]): WorkoutBlock[] =>
+export const coachBlocks = (blocks: WorkoutBlock[]): WorkoutBlock[] =>
   blocks.map((b) => {
     const { added_by_client: _client, ...rest } = b;
     return rest;

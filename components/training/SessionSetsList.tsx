@@ -12,7 +12,7 @@
 import React from 'react';
 import type { LoggedSet, TrainingSession, WorkoutBlock } from '@/types/training';
 import { blockSummary, formatSet } from '@/utils/training';
-import { supersetPlaces } from '@/utils/training-workout';
+import { dropSetNumbers, supersetPlaces } from '@/utils/training-workout';
 import { setCompact, topBeatLastTime } from '@/utils/training-progress';
 
 interface SessionSetsListProps {
@@ -111,7 +111,7 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
           )}
           <div className="text-xs text-ink-muted tabular-nums">
             Target {blockSummary(block)}
-            {block.drop_set ? ' · drop set' : ''}
+            {dropSetNumbers(block).length ? ' · drop set' : ''}
             {places.has(block.key) ? ' · superset' : ''}
           </div>
         </div>

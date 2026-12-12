@@ -148,7 +148,7 @@ export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${
  * "3 sets · 8–10 reps · tempo 1·0·3·1", "3 sets · 8 reps · 60 kg",
  * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
  */
-export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set'>): string {
+export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets'>): string {
   const bits = [plural(block.sets.length, 'set')];
   if (block.kind === 'time') {
     const time = targetPart(
@@ -168,7 +168,8 @@ export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | '
     }
   }
   if (block.tempo) bits.push(`tempo ${tempoCode(block.tempo)}`);
-  if (block.drop_set) bits.push('drop set');
+  const drops = dropSetNumbers(block).length;
+  if (drops) bits.push(drops === 1 ? 'drop set' : `${drops} drop sets`);
   return bits.join(' · ');
 }
 
@@ -176,9 +177,33 @@ export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | '
 // SUPERSETS AND DROP SETS
 // ============================================
 
+/**
+ * Which sets of an exercise are drop sets, as set numbers from 1, in order.
+ * Only weighted exercises have them. A workout saved before a set could be
+ * picked marks the last set.
+ */
+export function dropSetNumbers(block: Pick<WorkoutBlock, 'sets' | 'drop_set' | 'drop_sets'> & { kind?: WorkoutBlock['kind'] }): number[] {
+  const total = block.sets.length;
+  if (total === 0 || (block.kind && block.kind !== 'weight_reps')) return [];
+  if (Array.isArray(block.drop_sets)) {
+    const picked = new Set(block.drop_sets.filter((n) => Number.isInteger(n) && n >= 1 && n <= total));
+    return [...picked].sort((a, b) => a - b);
+  }
+  return block.drop_set === true ? [total] : [];
+}
+
+/** "the last set", "set 2", "sets 1 and 3", "sets 1, 2 and 3" */
+export function dropSetWhere(numbers: number[], total: number): string {
+  if (numbers.length === 1) return numbers[0] === total ? 'the last set' : `set ${numbers[0]}`;
+  return `sets ${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
+}
+
 /** What a drop set asks for, in How to do it */
-export const DROP_SET_HOW =
-  "Drop set on the last set: when you hit failure, drop to about half the weight and keep going to failure again, with no rest in between. Don't count the reps on the drop.";
+export const dropSetHow = (numbers: number[], total: number): string =>
+  `Drop set on ${dropSetWhere(numbers, total)}: when you hit failure, drop to about half the weight and keep going to failure again, with no rest in between. Don't count the reps on the drop.`;
+
+/** The usual case, a drop set on the last set */
+export const DROP_SET_HOW = dropSetHow([1], 1);
 
 export interface SupersetPlace {
   /** The keys of the exercises in it, in order */
@@ -319,7 +344,7 @@ export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string
 }
 
 /** A folded exercise that isn't finished: its plan, and how far it got if started */
-export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set'>, sets: LoggedSet[], extra = 0): string {
+export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets'>, sets: LoggedSet[], extra = 0): string {
   const { logged, rows } = blockProgress(block, sets, extra);
   const plan = planLine(block);
   return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;

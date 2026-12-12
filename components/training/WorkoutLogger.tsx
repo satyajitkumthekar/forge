@@ -50,7 +50,8 @@ import {
   blockProgress,
   canMoveOrRemove,
   canRemoveBlock,
-  DROP_SET_HOW,
+  dropSetHow,
+  dropSetNumbers,
   finishedLine,
   firstUnfinished,
   foldedLine,
@@ -70,6 +71,7 @@ import {
   tempoCode,
   tempoSentence,
 } from '@/utils/training-workout';
+import { tokens } from '@/lib/design-tokens';
 
 interface WorkoutLoggerProps {
   sessionId: string;
@@ -700,7 +702,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               saving={saving.has(key)}
               error={rowErrors[key] ?? null}
               disabled={readOnly}
-              drop={block.drop_set === true && i === block.sets.length - 1}
+              drop={dropSetNumbers(block).includes(i + 1)}
               onChange={(patch) => {
                 setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
                 if (rowErrors[key]) setRowError(key, null);
@@ -764,7 +766,9 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             {tempoSentence(block.tempo)}.
           </p>
         )}
-        {block.drop_set && <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">{DROP_SET_HOW}</p>}
+        {dropSetNumbers(block).length > 0 && (
+          <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">{dropSetHow(dropSetNumbers(block), block.sets.length)}</p>
+        )}
         {places.get(block.key) && (
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">
             {supersetSentence(
@@ -1133,6 +1137,11 @@ function Shell({
   );
 }
 
+/** The orange dot that marks a drop set */
+const DropDot = () => (
+  <span aria-hidden className="inline-block rounded-full shrink-0" style={{ width: 6, height: 6, background: tokens.colors.alert.DEFAULT }} />
+);
+
 interface SetRowProps {
   kind: WorkoutBlock['kind'];
   index: number;
@@ -1181,7 +1190,10 @@ function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error
   return (
     <div>
       <div className={`grid ${gridCols(kind)} gap-2 items-center h-12`}>
-        <span className="text-[13px] text-ink-muted tabular-nums">{index + 1}</span>
+        <span className="flex items-center gap-1 text-[13px] text-ink-muted tabular-nums">
+          {index + 1}
+          {drop && <DropDot />}
+        </span>
         <span className="text-[13px] text-ink-muted tabular-nums truncate" title={last ?? undefined}>
           {last ?? '–'}
         </span>
@@ -1249,7 +1261,12 @@ function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error
           {error}
         </p>
       )}
-      {drop && <p className="-mt-1 pb-1.5 text-[11px] font-medium text-ink-soft">Drop set</p>}
+      {drop && (
+        <p className="-mt-1 pb-1.5 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: tokens.colors.adherence.alert.text }}>
+          <DropDot />
+          Drop set
+        </p>
+      )}
       {dirty && !error && <p className="pb-1.5 text-[11px] text-ink-soft">Changed. Tap the tick to save.</p>}
     </div>
   );

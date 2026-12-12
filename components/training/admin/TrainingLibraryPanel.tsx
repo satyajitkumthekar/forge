@@ -390,6 +390,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
               setProgramEdit(null);
             }}
             onWorkoutCreated={(w) => setWorkouts((prev) => upsert(prev, w))}
+            canEditWorkout={(w) => mine(w.created_by)}
             onExerciseCreated={(e) => setExercises((prev) => upsert(prev, e))}
           />
         )}

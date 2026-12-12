@@ -29,6 +29,7 @@ import {
   topSet,
   trainingTiles,
   workoutTops,
+  sparkValues,
 } from '../utils/training-progress.ts';
 
 const TODAY = '2026-12-10'; // Thursday
@@ -254,4 +255,21 @@ test('words for days and habits', () => {
   assert.equal(dayLabel(TODAY, TODAY), 'Thu 10 Dec');
   assert.equal(habitCountLabel(22, 28), '22 of 28 days');
   assert.equal(habitCountLabel(1, 1), '1 of 1 day');
+});
+
+test('sparkValues: the last ten top sets, oldest first, up to the latest one shown', () => {
+  const days = Array.from({ length: 12 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+  const many = { kind: 'weight_reps', sessions: days.map((d, i) => session(d, [set(0, 50 + i, 8)])) };
+  const all = exerciseSummary(many, null);
+  assert.deepEqual(sparkValues(many, all), [52, 53, 54, 55, 56, 57, 58, 59, 60, 61]);
+  assert.deepEqual(sparkValues(many, all, 3), [59, 60, 61]);
+  // In a window that ends earlier, the line ends there too, and may reach back before it
+  const early = exerciseSummary(many, { from: '2026-11-03', to: '2026-11-05' });
+  assert.deepEqual(sparkValues(many, early), [50, 51, 52, 53, 54]);
+  // One workout leaves nothing to draw
+  const once = { kind: 'weight_reps', sessions: [session('2026-12-01', [set(0, 60, 8)])] };
+  assert.deepEqual(sparkValues(once, exerciseSummary(once, null)), []);
+  // A bodyweight workout among weighted ones is left out
+  const mixed = { kind: 'weight_reps', sessions: [session('2026-12-01', [set(0, 60, 8)]), session('2026-12-02', [set(0, null, 12)]), session('2026-12-03', [set(0, 62.5, 8)])] };
+  assert.deepEqual(sparkValues(mixed, exerciseSummary(mixed, null)), [60, 62.5]);
 });

@@ -39,6 +39,9 @@ import {
   tempoCode,
   tempoSentence,
   DROP_SET_HOW,
+  dropSetHow,
+  dropSetNumbers,
+  dropSetWhere,
   supersetPlaces,
   supersetSentence,
   tidySupersets,
@@ -334,4 +337,30 @@ test('supersets and drop sets: the words the client reads', () => {
   const block = { kind: 'weight_reps', tempo: null, sets: [{ reps_min: 8 }, { reps_min: 8 }, { reps_min: 8 }] };
   assert.equal(planLine({ ...block, drop_set: true }), '3 sets · 8 reps · drop set');
   assert.equal(planLine(block), '3 sets · 8 reps');
+});
+
+test('drop sets: on any set, and the older last-set mark still reads', () => {
+  const sets = [{ reps_min: 8 }, { reps_min: 8 }, { reps_min: 8 }];
+  const block = { kind: 'weight_reps', tempo: null, sets };
+  assert.deepEqual(dropSetNumbers(block), []);
+  // Saved before a set could be picked: the last set
+  assert.deepEqual(dropSetNumbers({ ...block, drop_set: true }), [3]);
+  // Picked sets win, in order, without repeats or sets that aren't there
+  assert.deepEqual(dropSetNumbers({ ...block, drop_set: true, drop_sets: [2] }), [2]);
+  assert.deepEqual(dropSetNumbers({ ...block, drop_sets: [3, 1, 3, 9, 0, 1.5] }), [1, 3]);
+  assert.deepEqual(dropSetNumbers({ ...block, drop_sets: [] }), []);
+  // Only weighted exercises have them
+  assert.deepEqual(dropSetNumbers({ ...block, kind: 'reps', drop_sets: [1] }), []);
+  assert.deepEqual(dropSetNumbers({ ...block, sets: [], drop_set: true }), []);
+
+  assert.equal(dropSetWhere([3], 3), 'the last set');
+  assert.equal(dropSetWhere([2], 3), 'set 2');
+  assert.equal(dropSetWhere([1, 3], 3), 'sets 1 and 3');
+  assert.equal(dropSetWhere([1, 2, 3], 4), 'sets 1, 2 and 3');
+  assert.match(dropSetHow([2], 3), /^Drop set on set 2: when you hit failure/);
+  assert.equal(dropSetHow([3], 3), DROP_SET_HOW);
+  assert.doesNotMatch(dropSetHow([1, 2], 3), /\u2014/);
+
+  assert.equal(planLine({ ...block, drop_sets: [2] }), '3 sets · 8 reps · drop set');
+  assert.equal(planLine({ ...block, drop_sets: [1, 3] }), '3 sets · 8 reps · 2 drop sets');
 });
