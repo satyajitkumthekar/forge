@@ -25,8 +25,10 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = public AS $$
        WITH ORDINALITY AS b(value, ord)
 $$;
 
+-- Runs with the database's own rights, as the library guard does, so the
+-- check sees every row of that coach and the helpers stay closed to the app
 CREATE FUNCTION public.training__library_name_free()
-RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_taken boolean;
 BEGIN
@@ -160,3 +162,11 @@ BEGIN
                             'workouts', (SELECT count(*)::int FROM jsonb_object_keys(v_map)),
                             'new_workouts', v_new);
 END $$;
+
+-- The helpers are for the database only; the app keeps calling Save to
+-- library as before
+REVOKE ALL ON FUNCTION public.training__clean_name(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.training__blocks_shape(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.training__library_name_free() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.training_save_program_as_template(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.training_save_program_as_template(uuid, text) TO authenticated;
