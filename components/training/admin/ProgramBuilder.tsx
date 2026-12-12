@@ -188,7 +188,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
   const [libAttempt, setLibAttempt] = useState(0);
 
   const [builder, setBuilder] = useState<BuilderState | null>(null);
-  const [copyFrom, setCopyFrom] = useState<'library' | 'client' | null>(null);
+  const [copyFrom, setCopyFrom] = useState<'library' | 'client' | 'own' | null>(null);
   const [addingWorkout, setAddingWorkout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -791,6 +791,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                     setBuilder({ kind: 'client-new', phase: null, day: null });
                   }}
                 />
+                <ListRow className="!px-6" title={`From ${firstName}'s workouts`} onPress={() => setCopyFrom('own')} />
                 <ListRow className="!px-6" title="From your library" onPress={() => setCopyFrom('library')} />
                 <ListRow className="!px-6" title="From a client" onPress={() => setCopyFrom('client')} />
               </div>
@@ -803,6 +804,30 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                 setCopyFrom(null);
                 setAddingWorkout(false);
                 edit(() => setDrafts((prev) => [...prev, ...picked.map((w) => copyAsDraft(w, w.id, newUuid))]));
+                toast.success(addedWords(picked.map((w) => w.name)));
+              }}
+            />
+            <LibraryWorkoutSheet<ClientWorkout>
+              open={copyFrom === 'own'}
+              title={`${firstName}'s workouts`}
+              empty={`${firstName} has no other workouts yet.`}
+              load={async () => {
+                // Their workouts outside this program, one of each name (the newest)
+                const seen = new Set<string>();
+                return (await db.training.listClientWorkouts(client.userId)).filter((w) => {
+                  const key = w.name.trim().toLowerCase();
+                  if (w.client_program_id === client.programId && client.programId) return false;
+                  if (seen.has(key)) return false;
+                  seen.add(key);
+                  return true;
+                });
+              }}
+              takenNames={draftNames}
+              onClose={() => setCopyFrom(null)}
+              onPick={(picked) => {
+                setCopyFrom(null);
+                setAddingWorkout(false);
+                edit(() => setDrafts((prev) => [...prev, ...picked.map((w) => copyAsDraft(w, w.source_workout_id, newUuid))]));
                 toast.success(addedWords(picked.map((w) => w.name)));
               }}
             />

@@ -148,7 +148,7 @@ export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${
  * "3 sets · 8–10 reps · tempo 1·0·3·1", "3 sets · 8 reps · 60 kg",
  * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
  */
-export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets'>): string {
+export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'>): string {
   const bits = [plural(block.sets.length, 'set')];
   if (block.kind === 'time') {
     const time = targetPart(
@@ -170,12 +170,20 @@ export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | '
   if (block.tempo) bits.push(`tempo ${tempoCode(block.tempo)}`);
   const drops = dropSetNumbers(block).length;
   if (drops) bits.push(drops === 1 ? 'drop set' : `${drops} drop sets`);
+  if (block.rest_seconds) bits.push(`rest ${restText(block.rest_seconds)}`);
   return bits.join(' · ');
 }
 
 // ============================================
-// SUPERSETS AND DROP SETS
+// REST, SUPERSETS AND DROP SETS
 // ============================================
+
+/** A rest in the coach's words: "60 sec", "90 sec", "2 min", "2 min 30 sec" */
+export function restText(seconds: number): string {
+  if (seconds < 120) return `${seconds} sec`;
+  const rest = seconds % 60;
+  return rest ? `${Math.floor(seconds / 60)} min ${rest} sec` : `${seconds / 60} min`;
+}
 
 /**
  * Which sets of an exercise are drop sets, as set numbers from 1, in order.
@@ -344,7 +352,7 @@ export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string
 }
 
 /** A folded exercise that isn't finished: its plan, and how far it got if started */
-export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets'>, sets: LoggedSet[], extra = 0): string {
+export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'>, sets: LoggedSet[], extra = 0): string {
   const { logged, rows } = blockProgress(block, sets, extra);
   const plan = planLine(block);
   return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;

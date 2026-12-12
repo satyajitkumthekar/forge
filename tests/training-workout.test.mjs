@@ -42,6 +42,7 @@ import {
   dropSetHow,
   dropSetNumbers,
   dropSetWhere,
+  restText,
   supersetPlaces,
   supersetSentence,
   tidySupersets,
@@ -363,4 +364,16 @@ test('drop sets: on any set, and the older last-set mark still reads', () => {
 
   assert.equal(planLine({ ...block, drop_sets: [2] }), '3 sets · 8 reps · drop set');
   assert.equal(planLine({ ...block, drop_sets: [1, 3] }), '3 sets · 8 reps · 2 drop sets');
+});
+
+test('rest: in the coach\'s words, and on the plan line', () => {
+  assert.equal(restText(45), '45 sec');
+  assert.equal(restText(60), '60 sec');
+  assert.equal(restText(90), '90 sec');
+  assert.equal(restText(120), '2 min');
+  assert.equal(restText(150), '2 min 30 sec');
+  assert.equal(restText(180), '3 min');
+  const block = { kind: 'weight_reps', tempo: null, sets: [{ reps_min: 8, reps_max: 10 }, { reps_min: 8, reps_max: 10 }] };
+  assert.equal(planLine({ ...block, rest_seconds: 120 }), '2 sets · 8–10 reps · rest 2 min');
+  assert.equal(planLine({ ...block, rest_seconds: null }), '2 sets · 8–10 reps');
 });

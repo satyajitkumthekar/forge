@@ -311,16 +311,23 @@ export default function CopyFromClientSheet({ open, excludeProgramId = null, tak
 // FROM YOUR LIBRARY
 // ============================================
 
-interface LibraryWorkoutSheetProps {
+type Pickable = { id: string; name: string; blocks: Workout['blocks'] };
+
+interface LibraryWorkoutSheetProps<T extends Pickable> {
   open: boolean;
   /** Names already in the program, lower case */
   takenNames: Set<string>;
   onClose: () => void;
-  onPick: (workouts: Workout[]) => void;
+  onPick: (workouts: T[]) => void;
+  /** Another list to tick from (a client's own workouts); the library when not given */
+  load?: () => Promise<T[]>;
+  title?: string;
+  /** What to say when the list is empty */
+  empty?: string;
 }
 
-export function LibraryWorkoutSheet({ open, takenNames, onClose, onPick }: LibraryWorkoutSheetProps) {
-  const [workouts, setWorkouts] = useState<Workout[] | null>(null);
+export function LibraryWorkoutSheet<T extends Pickable = Workout>({ open, takenNames, onClose, onPick, load, title, empty }: LibraryWorkoutSheetProps<T>) {
+  const [workouts, setWorkouts] = useState<T[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
@@ -331,13 +338,14 @@ export function LibraryWorkoutSheet({ open, takenNames, onClose, onPick }: Libra
     if (!open) return;
     let live = true;
     setError(null);
-    db.training
-      .listWorkouts()
+    const fetchList = load ?? (() => db.training.listWorkouts() as unknown as Promise<T[]>);
+    fetchList()
       .then((list) => live && setWorkouts([...list].sort((a, b) => a.name.localeCompare(b.name))))
-      .catch((err) => live && setError(trainingErrorMessage(err, "Couldn't load your saved workouts.")));
+      .catch((err) => live && setError(trainingErrorMessage(err, load ? "Couldn't load their workouts." : "Couldn't load your saved workouts.")));
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, attempt]);
 
   useEffect(() => {
@@ -350,7 +358,7 @@ export function LibraryWorkoutSheet({ open, takenNames, onClose, onPick }: Libra
   return (
     <DialogFrame
       open={open}
-      title="From your library"
+      title={title ?? 'From your library'}
       onClose={onClose}
       width={520}
       footer={
@@ -366,7 +374,7 @@ export function LibraryWorkoutSheet({ open, takenNames, onClose, onPick }: Libra
       ) : !workouts ? (
         <ListSkeleton />
       ) : workouts.length === 0 ? (
-        <p className="py-3 text-sm text-ink-muted">Your library has no workouts yet.</p>
+        <p className="py-3 text-sm text-ink-muted">{empty ?? 'Your library has no workouts yet.'}</p>
       ) : (
         <div>
           {workouts.length > 8 && (

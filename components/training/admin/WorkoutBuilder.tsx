@@ -33,7 +33,7 @@ import type { Exercise, ExerciseKind, SetTarget, TrainingSession, Workout, Worko
 import Portal from '../Portal';
 import { newUuid } from '@/utils/training-habits';
 import { tokens } from '@/lib/design-tokens';
-import { dropSetNumbers, dropSetWhere, supersetPlaces, tidySupersets, type SupersetPlace } from '@/utils/training-workout';
+import { dropSetNumbers, dropSetWhere, restText, supersetPlaces, tidySupersets, type SupersetPlace } from '@/utils/training-workout';
 import {
   allSetsSame,
   blockSummary,
@@ -121,6 +121,8 @@ interface BlockDraft {
   superset: string | null;
   /** The sets that are drop sets, as set numbers from 1 (weighted exercises) */
   dropSets: number[];
+  /** Seconds to rest after each set, as typed; null when no rest is set */
+  rest: string | null;
 }
 
 const toSetDraft = (t: SetTarget | undefined): SetDraft => ({
@@ -145,6 +147,7 @@ const toDraft = (b: WorkoutBlock): BlockDraft => ({
   byClient: b.added_by_client === true,
   superset: b.superset ?? null,
   dropSets: dropSetNumbers(b),
+  rest: b.rest_seconds ? String(b.rest_seconds) : null,
 });
 
 const fromExercise = (e: Exercise): BlockDraft => ({
@@ -162,6 +165,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   byClient: false,
   superset: null,
   dropSets: [],
+  rest: null,
 });
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -234,6 +238,11 @@ function toBlock(d: BlockDraft): Parsed<WorkoutBlock> {
   const notes = d.notes.trim();
   if (notes.length > LIMITS.notesMax) return { ok: false, error: `${d.name}: notes can be up to 500 characters.` };
   const drops = d.kind === 'weight_reps' ? dropSetNumbers({ sets, drop_sets: d.dropSets }) : [];
+  let rest: number | null = null;
+  if (d.rest != null) {
+    rest = parseWhole(d.rest);
+    if (rest == null || rest < 1 || rest > LIMITS.restMax) return { ok: false, error: `${d.name}: rest takes whole seconds from 1 to 900.` };
+  }
   return {
     ok: true,
     value: {
@@ -246,6 +255,7 @@ function toBlock(d: BlockDraft): Parsed<WorkoutBlock> {
       sets,
       ...(d.superset ? { superset: d.superset } : {}),
       ...(drops.length ? { drop_sets: drops } : {}),
+      ...(rest ? { rest_seconds: rest } : {}),
     },
   };
 }
@@ -717,7 +727,9 @@ function BlockEditor({ block, index, last, clientName, place, picking, onPick, o
 
   const drops = preview.ok ? dropSetNumbers(preview.value) : [];
   const summary = preview.ok
-    ? `${blockSummary(preview.value)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}`
+    ? `${blockSummary(preview.value)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
+        preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
+      }`
     : '';
   const setCount = block.vary ? block.sets.length : Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
   // A drop set on a set that is no longer there doesn't count
@@ -851,6 +863,17 @@ function BlockEditor({ block, index, last, clientName, place, picking, onPick, o
           />
         )}
 
+        {block.rest != null && (
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="w-11 text-xs text-ink-muted">Rest</span>
+            <NumBox value={block.rest} onChange={(v) => onChange({ rest: v })} width="w-16" placeholder="sec" aria-label="Rest after each set, seconds" />
+            <span className="text-xs text-ink-muted">seconds</span>
+            <button type="button" onClick={() => onChange({ rest: null })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink">
+              Remove
+            </button>
+          </div>
+        )}
+
         {dropOn && (
           <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Drop set on">
             <span className="flex items-center gap-1.5 text-xs text-ink-muted">
@@ -890,6 +913,7 @@ function BlockEditor({ block, index, last, clientName, place, picking, onPick, o
             {block.vary ? 'Same for every set' : 'Vary by set'}
           </QuietButton>
           {!block.tempo && <QuietButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>Add tempo</QuietButton>}
+          {block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
           {!block.notesOpen && <QuietButton onPress={() => onChange({ notesOpen: true })}>Add a note</QuietButton>}
           {block.kind === 'weight_reps' && (
             <QuietButton onPress={() => onChange({ dropSets: dropOn ? [] : [setCount] })}>{dropOn ? 'Remove drop set' : 'Drop set'}</QuietButton>

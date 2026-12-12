@@ -59,6 +59,8 @@ export interface WorkoutBlock {
   /** Exercises next to each other that share this id are one superset: a set
    *  of each back to back, then rest. One on its own counts as none. */
   superset?: string | null;
+  /** Seconds to rest after each set of this exercise */
+  rest_seconds?: number | null;
   /** The sets that are drop sets, as set numbers from 1: at failure, drop to
    *  about half the weight and carry on to failure again with no rest. The
    *  drop's reps aren't counted, so the set is logged as usual. */

@@ -36,6 +36,7 @@ export const KIND_LABELS: Record<ExerciseKind, string> = {
 };
 
 export const LIMITS = {
+  restMax: 900,
   nameMax: 80,
   instructionsMax: 2000,
   notesMax: 500,
