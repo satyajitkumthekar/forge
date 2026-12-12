@@ -304,7 +304,9 @@ export default function CoachTable({
                     const pro = Number(user[`d${idx + 1}_protein` as keyof CoachAnalyticsRow]) || 0;
                     const marker = markers[idx];
                     return (
-                      <td key={d.key} className="px-1 py-2.5">
+                      // With training words under the pills, the space above matches the
+                      // line below, so the pills stay level with the row's other columns
+                      <td key={d.key} className="px-1 py-2.5" style={hasMarkers ? { paddingTop: 21, paddingBottom: 4 } : undefined}>
                         <div className="flex flex-col items-center gap-[3px] min-w-[64px]">
                           {cal === 0 ? (
                             <span className="h-[47px] flex items-center text-xs text-ink-faint" aria-label="No food logged">

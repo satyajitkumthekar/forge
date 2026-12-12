@@ -146,6 +146,7 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
                   { text: session.blocks.length ? plural(session.blocks.length, 'exercise') : 'no exercises yet' },
                 ]}
                 onOpen={onOpen}
+                menu={menuFor(session)}
               />
             ))}
           </Card>

@@ -12,6 +12,7 @@
 import React from 'react';
 import type { LoggedSet, TrainingSession, WorkoutBlock } from '@/types/training';
 import { blockSummary, formatSet } from '@/utils/training';
+import { supersetPlaces } from '@/utils/training-workout';
 import { setCompact, topBeatLastTime } from '@/utils/training-progress';
 
 interface SessionSetsListProps {
@@ -63,6 +64,8 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
     </span>
   );
 
+  const places = supersetPlaces(session.blocks);
+
   if (compact) {
     const logged = blocks.filter((b) => b.sets.length > 0);
     const waiting = blocks.filter((b) => b.sets.length === 0);
@@ -106,7 +109,11 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
           ) : (
             <div className="text-xs text-ink-muted">Not logged</div>
           )}
-          <div className="text-xs text-ink-muted tabular-nums">Target {blockSummary(block)}</div>
+          <div className="text-xs text-ink-muted tabular-nums">
+            Target {blockSummary(block)}
+            {block.drop_set ? ' · drop set' : ''}
+            {places.has(block.key) ? ' · superset' : ''}
+          </div>
         </div>
       ))}
     </div>

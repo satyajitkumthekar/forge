@@ -44,6 +44,9 @@ interface DayTimelineProps {
 
 const pill = 'h-[22px] px-2 rounded-full text-xs font-medium inline-flex items-center tabular-nums';
 
+/** How tall a day's meals get before they scroll (about five foods) */
+const MEALS_MAX_HEIGHT = 240;
+
 export default function DayTimeline({
   dayName,
   date,
@@ -104,6 +107,8 @@ export default function DayTimeline({
             </div>
           )}
 
+          {/* A long day scrolls inside its own column, so an open row stays short */}
+          <div className="overflow-y-auto" style={{ maxHeight: MEALS_MAX_HEIGHT }}>
           {meals.map((meal, mealIdx) => {
             const photo = photos?.[meal.id];
             return (
@@ -144,6 +149,7 @@ export default function DayTimeline({
               </div>
             );
           })}
+          </div>
         </>
       ) : (
         !isFuture && <div className="text-xs text-ink-muted mt-2">No food logged</div>

@@ -38,6 +38,10 @@ import {
   shortSetText,
   tempoCode,
   tempoSentence,
+  DROP_SET_HOW,
+  supersetPlaces,
+  supersetSentence,
+  tidySupersets,
 } from '../utils/training-workout.ts';
 
 const TODAY = '2026-12-10'; // a Thursday
@@ -283,4 +287,51 @@ test('PICKER_PARTS and namesList', () => {
   assert.equal(namesList(['Leg curl']), 'Leg curl');
   assert.equal(namesList(['Leg curl', 'Hip thrust']), 'Leg curl and Hip thrust');
   assert.equal(namesList(['A', 'B', 'C']), 'A, B and C');
+});
+
+test('supersets: two or more exercises next to each other with the same id', () => {
+  const blocks = [
+    { key: 'a', superset: 'x' },
+    { key: 'b', superset: 'x' },
+    { key: 'c' },
+    { key: 'd', superset: 'x' },
+    { key: 'e', superset: 'y' },
+    { key: 'f', superset: 'y' },
+    { key: 'g', superset: 'y' },
+  ];
+  const places = supersetPlaces(blocks);
+  assert.deepEqual(places.get('a'), { keys: ['a', 'b'], position: 0 });
+  assert.deepEqual(places.get('b'), { keys: ['a', 'b'], position: 1 });
+  // c has no id; d shares x but stands apart from a and b, so it is on its own
+  assert.equal(places.has('c'), false);
+  assert.equal(places.has('d'), false);
+  assert.deepEqual(places.get('g'), { keys: ['e', 'f', 'g'], position: 2 });
+  assert.equal(supersetPlaces([]).size, 0);
+});
+
+test('supersets: saving drops an id left on a lone exercise and keeps real ones', () => {
+  const tidy = tidySupersets([
+    { key: 'a', superset: 'x', name: 'Row' },
+    { key: 'b', name: 'Press' },
+    { key: 'c', superset: 'x', name: 'Curl' },
+    { key: 'd', superset: 'y', name: 'Dip' },
+    { key: 'e', superset: 'y', name: 'Fly' },
+  ]);
+  assert.deepEqual(tidy, [
+    { key: 'a', name: 'Row' },
+    { key: 'b', name: 'Press' },
+    { key: 'c', name: 'Curl' },
+    { key: 'd', superset: 'y', name: 'Dip' },
+    { key: 'e', superset: 'y', name: 'Fly' },
+  ]);
+});
+
+test('supersets and drop sets: the words the client reads', () => {
+  assert.equal(supersetSentence(['Pull-up']), 'Superset with Pull-up: do one set of each back to back, then rest.');
+  assert.equal(supersetSentence(['Pull-up', 'Dip', 'Fly']), 'Superset with Pull-up, Dip and Fly: do one set of each back to back, then rest.');
+  assert.match(DROP_SET_HOW, /about half the weight/);
+  assert.doesNotMatch(DROP_SET_HOW, /\u2014/);
+  const block = { kind: 'weight_reps', tempo: null, sets: [{ reps_min: 8 }, { reps_min: 8 }, { reps_min: 8 }] };
+  assert.equal(planLine({ ...block, drop_set: true }), '3 sets · 8 reps · drop set');
+  assert.equal(planLine(block), '3 sets · 8 reps');
 });

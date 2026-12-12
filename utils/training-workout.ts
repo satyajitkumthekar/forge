@@ -148,7 +148,7 @@ export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${
  * "3 sets · 8–10 reps · tempo 1·0·3·1", "3 sets · 8 reps · 60 kg",
  * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
  */
-export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo'>): string {
+export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set'>): string {
   const bits = [plural(block.sets.length, 'set')];
   if (block.kind === 'time') {
     const time = targetPart(
@@ -168,7 +168,60 @@ export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo'>): 
     }
   }
   if (block.tempo) bits.push(`tempo ${tempoCode(block.tempo)}`);
+  if (block.drop_set) bits.push('drop set');
   return bits.join(' · ');
+}
+
+// ============================================
+// SUPERSETS AND DROP SETS
+// ============================================
+
+/** What a drop set asks for, in How to do it */
+export const DROP_SET_HOW =
+  "Drop set on the last set: when you hit failure, drop to about half the weight and keep going to failure again, with no rest in between. Don't count the reps on the drop.";
+
+export interface SupersetPlace {
+  /** The keys of the exercises in it, in order */
+  keys: string[];
+  /** Where this exercise sits in it, from 0 */
+  position: number;
+}
+
+/**
+ * Where each exercise sits in a superset, by its key. A superset is two or
+ * more exercises next to each other with the same superset id; one left on
+ * its own (its partner was moved or removed) isn't in one.
+ */
+export function supersetPlaces(blocks: Pick<WorkoutBlock, 'key' | 'superset'>[]): Map<string, SupersetPlace> {
+  const places = new Map<string, SupersetPlace>();
+  let i = 0;
+  while (i < blocks.length) {
+    const id = blocks[i].superset;
+    let j = i + 1;
+    if (id) while (j < blocks.length && blocks[j].superset === id) j++;
+    if (id && j - i >= 2) {
+      const keys = blocks.slice(i, j).map((b) => b.key);
+      keys.forEach((key, position) => places.set(key, { keys, position }));
+    }
+    i = j;
+  }
+  return places;
+}
+
+/** The blocks as they should be saved: a superset id only where there really is a superset */
+export function tidySupersets<T extends Pick<WorkoutBlock, 'key' | 'superset'>>(blocks: T[]): T[] {
+  const places = supersetPlaces(blocks);
+  return blocks.map((b) => {
+    if (places.has(b.key) || b.superset == null) return b;
+    const { superset: _alone, ...rest } = b;
+    return rest as T;
+  });
+}
+
+/** "Superset with Pull-up and Dip: do one set of each back to back, then rest." */
+export function supersetSentence(names: string[]): string {
+  const others = names.length <= 1 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `Superset with ${others}: do one set of each back to back, then rest.`;
 }
 
 /** "1s up, no pause at the top, 3s down, 1s pause at the bottom": up, the top, down, the bottom */
@@ -266,7 +319,7 @@ export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string
 }
 
 /** A folded exercise that isn't finished: its plan, and how far it got if started */
-export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo'>, sets: LoggedSet[], extra = 0): string {
+export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set'>, sets: LoggedSet[], extra = 0): string {
   const { logged, rows } = blockProgress(block, sets, extra);
   const plan = planLine(block);
   return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;

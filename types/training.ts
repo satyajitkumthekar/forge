@@ -56,6 +56,13 @@ export interface WorkoutBlock {
    *  coach's changes to the workout keep it. Library and program workouts
    *  never carry it. */
   added_by_client?: boolean;
+  /** Exercises next to each other that share this id are one superset: a set
+   *  of each back to back, then rest. One on its own counts as none. */
+  superset?: string | null;
+  /** The last set is a drop set: at failure, drop to about half the weight
+   *  and carry on to failure again with no rest. The drop's reps aren't
+   *  counted, so the set is logged as usual. */
+  drop_set?: boolean;
 }
 
 export interface Workout {

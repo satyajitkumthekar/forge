@@ -221,8 +221,12 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
         <div className="flex items-center justify-between gap-3 mx-0.5 mb-2 min-h-[28px]">
           <h3 className="text-[13px] font-semibold text-ink">Exercises</h3>
           {who === 'coach' && options.length > 0 && (
-            <div style={{ width: 260, maxWidth: '70%' }}>
-              <SelectBox value={choice ?? ALL_TIME} onChange={(e) => setPicked(e.target.value)} aria-label="Which program the exercises cover">
+            <div style={{ width: 370, maxWidth: '78%' }}>
+              <SelectBox
+                value={choice ?? ALL_TIME}
+                onChange={(e) => setPicked(e.target.value)}
+                aria-label="Which program the exercises cover"
+              >
                 {options.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} · {shortSpan(p.start_date, p.end_date)}
@@ -337,9 +341,7 @@ function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeigh
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-[13px] font-semibold text-ink">Body weight</h3>
         {trend && (
-          <span className="text-xs text-ink-muted tabular-nums">
-            {formatKg(trend.latest.kg)} kg{change ? ` · ${changeInDays(change, 30)}` : ` · ${dayShort(trend.latest.date)}`}
-          </span>
+          <span className="text-xs text-ink-muted tabular-nums">{change ? changeInDays(change, 30) : `${formatKg(trend.latest.kg)} kg`}</span>
         )}
       </div>
       {!weight.loaded ? (

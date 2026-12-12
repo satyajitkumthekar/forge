@@ -27,7 +27,7 @@ import { db } from '@/lib/database';
 import { trainingCoachDb } from '@/lib/db-training-coach';
 import { toast } from '@/lib/toast';
 import type { CardioLog, ClientHabit, ClientProgram, Exercise, HabitTick, SessionSummary, TrainingRange, TrainingSession } from '@/types/training';
-import { habitDayCounts, habitItemsOfClientHabits, habitsDueOn } from '@/utils/training-habits';
+import { habitItemsOfClientHabits, habitsDueOn } from '@/utils/training-habits';
 import {
   addDays,
   cardioTargetOn,
@@ -262,7 +262,15 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                 const past = date < today;
                 const target = cardioTargetOn(programs, date);
                 const minutes = cardioByDay.get(date) ?? 0;
-                const habits = habitDayCounts(habitItems, programs, current?.ticks ?? [], date);
+                const cellHabits = habitsDueOn(habitItems, programs, current?.ticks ?? [], date);
+                const habitsDone = cellHabits.filter((h) => h.done).length;
+                // One habit reads as its name; several as a count
+                const habitText =
+                  cellHabits.length === 1
+                    ? `${cellHabits[0].name}${habitsDone ? ' ✓' : ''}`
+                    : past || date === today
+                      ? `Habits ${habitsDone}/${cellHabits.length}`
+                      : plural(cellHabits.length, 'habit');
                 const chosen = date === selected;
                 const shown = sessions.slice(0, 3);
                 return (
@@ -315,11 +323,7 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                               {minutes > 0 ? 'Cardio ✓' : past ? 'Cardio missed' : 'Cardio'}
                             </span>
                           )}
-                          {habits.due > 0 && (
-                            <span className="block text-[11px] text-ink-muted tabular-nums">
-                              {past || isToday ? `Habits ${habits.done}/${habits.due}` : plural(habits.due, 'habit')}
-                            </span>
-                          )}
+                          {cellHabits.length > 0 && <span className="block text-[11px] text-ink-muted tabular-nums truncate">{habitText}</span>}
                           {programEnds.has(date) && <span className="block text-[11px] text-ink">Program ends</span>}
                         </span>
                       </>

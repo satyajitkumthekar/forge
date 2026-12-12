@@ -50,6 +50,7 @@ import {
   blockProgress,
   canMoveOrRemove,
   canRemoveBlock,
+  DROP_SET_HOW,
   finishedLine,
   firstUnfinished,
   foldedLine,
@@ -58,6 +59,8 @@ import {
   MAX_SET_ROWS,
   namesList,
   nextUnfinished,
+  supersetPlaces,
+  supersetSentence,
   planLine,
   rowCount,
   sessionWeekLabel,
@@ -291,6 +294,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const libraryById = useMemo(() => new Map((library ?? []).map((e) => [e.id, e])), [library]);
 
+  // Supersets: their exercises open and fold together
+  const places = useMemo(() => supersetPlaces(session?.blocks ?? []), [session]);
+  const sameGroup = (a: string | null | undefined, b: string) => a === b || (!!a && (places.get(a)?.keys.includes(b) ?? false));
+
   // ============================================
   // LOADING AND ERROR
   // ============================================
@@ -375,7 +382,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const toggleBlock = (key: string) => {
     cancelAdvance();
-    setOpenKey((current) => (current === key ? null : key));
+    setOpenKey((current) => (sameGroup(current, key) ? null : key));
   };
 
   // After the last set of an exercise is ticked: a moment to see it, then
@@ -388,7 +395,14 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       if (!s) return;
       const block = s.blocks.find((b) => b.key === blockKey);
       if (!block || !blockProgress(block, s.sets, x[blockKey] ?? 0).finished) return;
-      setOpenKey((current) => (current === blockKey ? nextUnfinished(s.blocks, s.sets, x, blockKey) : current));
+      // A superset stays open until every exercise in it is finished
+      const group = supersetPlaces(s.blocks).get(blockKey)?.keys ?? [blockKey];
+      const unfinished = group.some((key) => {
+        const b = s.blocks.find((other) => other.key === key);
+        return !!b && !blockProgress(b, s.sets, x[key] ?? 0).finished;
+      });
+      if (unfinished) return;
+      setOpenKey((current) => (current && group.includes(current) ? nextUnfinished(s.blocks, s.sets, x, group[group.length - 1]) : current));
     }, FOLD_DELAY_MS);
   };
 
@@ -686,6 +700,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               saving={saving.has(key)}
               error={rowErrors[key] ?? null}
               disabled={readOnly}
+              drop={block.drop_set === true && i === block.sets.length - 1}
               onChange={(patch) => {
                 setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
                 if (rowErrors[key]) setRowError(key, null);
@@ -747,6 +762,17 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink tabular-nums">
             <span className="text-ink-muted">Tempo {tempoCode(block.tempo)}: </span>
             {tempoSentence(block.tempo)}.
+          </p>
+        )}
+        {block.drop_set && <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">{DROP_SET_HOW}</p>}
+        {places.get(block.key) && (
+          <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">
+            {supersetSentence(
+              (places.get(block.key)?.keys ?? [])
+                .filter((key) => key !== block.key)
+                .map((key) => session.blocks.find((b) => b.key === key)?.name ?? '')
+                .filter(Boolean)
+            )}
           </p>
         )}
         {block.notes && (
@@ -882,9 +908,11 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                 if (el) blockEls.current.set(block.key, el);
                 else blockEls.current.delete(block.key);
               }}
-              className={i > 0 ? 'border-t border-line-divider' : ''}
+              className={`relative ${i > 0 ? 'border-t border-line-divider' : ''}`}
             >
-              {openKey === block.key ? renderOpen(block) : renderFolded(block)}
+              {places.get(block.key) && <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />}
+              {places.get(block.key)?.position === 0 && <div className="px-4 pt-2.5 -mb-1.5 text-xs font-medium text-ink-soft">Superset</div>}
+              {sameGroup(openKey, block.key) ? renderOpen(block) : renderFolded(block)}
             </div>
           ))}
         </Card>
@@ -1116,11 +1144,13 @@ interface SetRowProps {
   saving: boolean;
   error: string | null;
   disabled: boolean;
+  /** The coach marked this one as a drop set */
+  drop?: boolean;
   onChange: (patch: Partial<Typed>) => void;
   onTick: () => void;
 }
 
-function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error, disabled, onChange, onTick }: SetRowProps) {
+function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error, disabled, drop = false, onChange, onTick }: SetRowProps) {
   // A blank box means "as targeted", so the target is the hint
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
   const repsHint = range != null ? String(range) : 'reps';
@@ -1219,6 +1249,7 @@ function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error
           {error}
         </p>
       )}
+      {drop && <p className="-mt-1 pb-1.5 text-[11px] font-medium text-ink-soft">Drop set</p>}
       {dirty && !error && <p className="pb-1.5 text-[11px] text-ink-soft">Changed. Tap the tick to save.</p>}
     </div>
   );

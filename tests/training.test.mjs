@@ -19,6 +19,7 @@ import {
   formatSet,
   isoWeekday,
   lastTimeFor,
+  nameTakenProblem,
   newBests,
   parseDecimal,
   parseWhole,
@@ -277,4 +278,14 @@ test('a set beats last time when it is heavier, or the same weight for more reps
   assert.equal(beatLastTime('weight_reps', { set_index: 1, reps: 9, weight_kg: 57.5, seconds: null }, last), false);
   assert.equal(beatLastTime('weight_reps', { set_index: 0, reps: 12, weight_kg: 55, seconds: null }, last), false);
   assert.equal(beatLastTime('weight_reps', { set_index: 0, reps: 12, weight_kg: 55, seconds: null }, null), false);
+});
+
+test('one name per library: capitals and extra spaces do not make a name new', () => {
+  assert.equal(nameTakenProblem('workout', 'Lower A', ['Upper A', 'Upper B']), null);
+  assert.equal(
+    nameTakenProblem('workout', '  lower   a ', ['Upper A', 'Lower A']),
+    'You already have a workout called Lower A. Give this one a different name.'
+  );
+  assert.equal(nameTakenProblem('program', 'Push', []), null);
+  assert.equal(trainingErrorMessage(Object.assign(new Error('Taken'), { code: 'P0001' })), 'Taken');
 });
