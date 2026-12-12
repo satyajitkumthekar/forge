@@ -433,8 +433,10 @@ export interface ClientProgramChangeResult extends ClientProgramChangePreview {
 /** A client's program saved as a new library program */
 export interface ProgramAsTemplateResult {
   program_id: string;
-  /** Library workouts created for it (one per scheduled workout) */
+  /** Library workouts the new program uses (one per scheduled workout) */
   workouts: number;
+  /** How many of those were added to the library; the rest were already there */
+  new_workouts: number;
 }
 
 /** Staff acting as the coach on their own account send as: 'coach' */

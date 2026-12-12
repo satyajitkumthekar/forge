@@ -37,6 +37,9 @@ const dayTitle = (date: string, today: string): string => {
   return when === 'Today' || when === 'Yesterday' ? `${when} · ${dayShort(date)}` : dayShort(date);
 };
 
+/** Front, side and back next to each other (set here: the three-column class is not in the built styles) */
+const THREE_ACROSS = { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 } as const;
+
 /** The row on Progress, and the window it opens */
 export default function ProgressPhotosRow({ userId, today, who }: ProgressPhotosProps) {
   const [open, setOpen] = useState(false);
@@ -187,7 +190,7 @@ function PhotosWindow({ userId, today, who, onClose }: ProgressPhotosProps & { o
           </Button>
         </div>
       ) : !photos ? (
-        <div className="grid grid-cols-3 gap-2 mt-3" aria-busy="true" aria-label="Loading pictures">
+        <div className="mt-3" style={THREE_ACROSS} aria-busy="true" aria-label="Loading pictures">
           {PHOTO_VIEWS.map((view) => (
             <div key={view} style={{ aspectRatio: '3 / 4' }}>
               <Skeleton className="w-full h-full rounded-[12px]" />
@@ -199,7 +202,7 @@ function PhotosWindow({ userId, today, who, onClose }: ProgressPhotosProps & { o
           {who === 'client' && (
             <section>
               <h3 className="text-[13px] font-semibold text-ink mt-3 mb-2">{dayTitle(today, today)}</h3>
-              <div className="grid grid-cols-3 gap-2">
+              <div style={THREE_ACROSS}>
                 {PHOTO_VIEWS.map((view) => (
                   <Slot
                     key={view}
@@ -217,7 +220,7 @@ function PhotosWindow({ userId, today, who, onClose }: ProgressPhotosProps & { o
           {(who === 'coach' ? days : earlier).map((day) => (
             <section key={day.date}>
               <h3 className="text-[13px] font-semibold text-ink mt-6 mb-2">{dayTitle(day.date, today)}</h3>
-              <div className="grid grid-cols-3 gap-2">
+              <div style={THREE_ACROSS}>
                 {PHOTO_VIEWS.map((view) => (
                   <Slot key={view} view={view} photo={day.photos[view]} onOpen={setViewing} />
                 ))}
