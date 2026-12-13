@@ -376,6 +376,71 @@ export function howToSteps(text: string | null | undefined): string[] {
     .filter((sentence) => sentence.length > 0);
 }
 
+/** How to do it in the coach's three parts. Any of them may be missing. */
+export interface HowTo {
+  /** Where the body and the weight go, as steps */
+  technique: string[];
+  /** The speed and the pauses, on one line */
+  tempo: string | null;
+  /** Where the mind goes during the rep */
+  attention: string | null;
+}
+
+export type HowToPart = 'technique' | 'tempo' | 'attention';
+
+/** Room for each part, so the three together fit the library's one how-to text */
+export const HOW_TO_MAX: Record<HowToPart, number> = { technique: 900, tempo: 120, attention: 900 };
+
+const HOW_TO_LABEL = /^\s*(technique|tempo|attention)\s*:\s*/i;
+
+/**
+ * The library's how-to text as the three parts the coach writes. It is kept as
+ * one text: a line starting "Technique:", "Tempo:" or "Attention:" opens that
+ * part and the lines under it belong to it. Text with no such line is all
+ * technique, which is how every exercise was written before the three parts.
+ */
+export function howToFields(text: string | null | undefined): Record<HowToPart, string> {
+  const lines: Record<HowToPart, string[]> = { technique: [], tempo: [], attention: [] };
+  let part: HowToPart = 'technique';
+  for (const raw of (text ?? '').split(/\r?\n/)) {
+    const label = raw.match(HOW_TO_LABEL);
+    if (label) part = label[1].toLowerCase() as HowToPart;
+    const rest = (label ? raw.slice(label[0].length) : raw).trim();
+    if (rest) lines[part].push(rest);
+  }
+  return { technique: lines.technique.join('\n'), tempo: lines.tempo.join(' '), attention: lines.attention.join('\n') };
+}
+
+/** The three parts as the workout screen shows them: technique as steps */
+export function howToParts(text: string | null | undefined): HowTo {
+  const fields = howToFields(text);
+  return { technique: howToSteps(fields.technique), tempo: fields.tempo || null, attention: fields.attention || null };
+}
+
+/**
+ * The three parts written back as the one how-to text, blank parts left out.
+ * Technique alone is kept as plain text, the way it was always written.
+ */
+export function howToText(parts: Record<HowToPart, string>): string {
+  const tidy = (text: string) =>
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .join('\n');
+  const technique = tidy(parts.technique);
+  const tempo = tidy(parts.tempo).replace(/\n/g, ' ');
+  const attention = tidy(parts.attention);
+  if (!tempo && !attention) return technique;
+  return [
+    technique && `Technique: ${technique}`,
+    tempo && `Tempo: ${tempo}`,
+    attention && `Attention: ${attention}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 // ============================================
 // WHAT THE CLIENT MAY CHANGE
 // ============================================

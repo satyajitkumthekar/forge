@@ -55,7 +55,7 @@ import {
   finishedLine,
   firstUnfinished,
   foldedLine,
-  howToSteps,
+  howToParts,
   lastTimeLabels,
   MAX_SET_ROWS,
   namesList,
@@ -726,7 +726,13 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const renderHow = (block: WorkoutBlock) => {
     const info = exerciseInfo(block.exercise_id);
-    const steps = howToSteps(info?.instructions);
+    const how = howToParts(info?.instructions);
+    const steps = how.technique;
+    // The parts are named once the coach has written a tempo or an attention cue;
+    // text from before the three parts shows as plain steps, as it always did.
+    const named = !!(how.tempo || how.attention);
+    const partLabel = 'mb-0.5 text-xs text-ink-muted';
+    const partText = 'text-sm leading-[1.45] text-ink break-words';
     const where = [info?.bodyPart, info?.equipment].filter(Boolean).join(' · ');
     return (
       <div className="pb-2">
@@ -746,25 +752,42 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               Try again
             </Button>
           </div>
-        ) : steps.length === 1 ? (
-          <p className="mt-3.5 text-sm leading-[1.45] text-ink break-words">{steps[0]}</p>
-        ) : steps.length > 1 ? (
-          <ol className="mt-3.5">
-            {steps.map((step, i) => (
-              <li key={i} className="flex gap-2.5 py-[5px] text-sm leading-[1.45] text-ink">
-                <span className="w-4 shrink-0 text-ink-muted tabular-nums">{i + 1}</span>
-                <span className="min-w-0 break-words">{step}</span>
-              </li>
-            ))}
-          </ol>
-        ) : (
+        ) : steps.length > 0 ? (
+          <div className="mt-3.5">
+            {named && <div className={partLabel}>Technique</div>}
+            {steps.length === 1 ? (
+              <p className={partText}>{steps[0]}</p>
+            ) : (
+              <ol>
+                {steps.map((step, i) => (
+                  <li key={i} className="flex gap-2.5 py-[5px] text-sm leading-[1.45] text-ink">
+                    <span className="w-4 shrink-0 text-ink-muted tabular-nums">{i + 1}</span>
+                    <span className="min-w-0 break-words">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        ) : named ? null : (
           <p className="mt-3.5 text-[13px] text-ink-muted">No steps written for this one yet.</p>
         )}
-        {block.tempo && (
+        {/* The tempo set on this workout wins over the exercise's usual one */}
+        {block.tempo && !named ? (
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink tabular-nums">
             <span className="text-ink-muted">Tempo {tempoCode(block.tempo)}: </span>
             {tempoSentence(block.tempo)}.
           </p>
+        ) : block.tempo || how.tempo ? (
+          <div className="mt-3.5">
+            <div className={partLabel}>Tempo</div>
+            <p className={`${partText} tabular-nums`}>{block.tempo ? `${tempoSentence(block.tempo)}.` : how.tempo}</p>
+          </div>
+        ) : null}
+        {how.attention && (
+          <div className="mt-3.5">
+            <div className={partLabel}>Attention</div>
+            <p className={`${partText} whitespace-pre-line`}>{how.attention}</p>
+          </div>
         )}
         {dropSetNumbers(block).length > 0 && (
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">{dropSetHow(dropSetNumbers(block), block.sets.length)}</p>

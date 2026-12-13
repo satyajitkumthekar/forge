@@ -22,7 +22,11 @@ import {
   finishedLine,
   firstUnfinished,
   foldedLine,
+  HOW_TO_MAX,
+  howToFields,
+  howToParts,
   howToSteps,
+  howToText,
   lastTimeLabels,
   MAX_SET_ROWS,
   namesList,
@@ -201,6 +205,47 @@ test('howToSteps splits lines and drops typed numbering', () => {
   assert.deepEqual(howToSteps('Brace. keep going'), ['Brace. keep going']);
   assert.deepEqual(howToSteps(null), []);
   assert.deepEqual(howToSteps('   \n  '), []);
+});
+
+test('how to do it reads and writes as technique, tempo and attention', () => {
+  const text =
+    'Technique: Knee and hand on the bench.\nLet the arm hang loose.\nTempo: Pull 1s · squeeze 1s · 2s down\nAttention: Trace your elbow. Forget the dumbbell exists.';
+  assert.deepEqual(howToFields(text), {
+    technique: 'Knee and hand on the bench.\nLet the arm hang loose.',
+    tempo: 'Pull 1s · squeeze 1s · 2s down',
+    attention: 'Trace your elbow. Forget the dumbbell exists.',
+  });
+  assert.deepEqual(howToParts(text), {
+    technique: ['Knee and hand on the bench.', 'Let the arm hang loose.'],
+    tempo: 'Pull 1s · squeeze 1s · 2s down',
+    attention: 'Trace your elbow. Forget the dumbbell exists.',
+  });
+  // What the form saves reads back the same
+  assert.equal(howToText(howToFields(text)), text);
+  // Labels in any case, any order, with stray spaces and blank lines
+  assert.deepEqual(howToParts('  attention :  Heels.\n\nTECHNIQUE: Sit down slowly. Then stand.'), {
+    technique: ['Sit down slowly.', 'Then stand.'],
+    tempo: null,
+    attention: 'Heels.',
+  });
+  // Text written before the three parts is all technique, and stays plain when saved
+  const old = 'Bar on your upper back. Sit down between your heels, then drive up.';
+  assert.deepEqual(howToParts(old), {
+    technique: ['Bar on your upper back.', 'Sit down between your heels, then drive up.'],
+    tempo: null,
+    attention: null,
+  });
+  assert.equal(howToText(howToFields(old)), old);
+  assert.equal(howToText({ technique: '', tempo: ' 2s down \n fast up ', attention: '' }), 'Tempo: 2s down fast up');
+  assert.equal(howToText({ technique: '', tempo: '', attention: '' }), '');
+  assert.deepEqual(howToParts(null), { technique: [], tempo: null, attention: null });
+  // The three parts, full, still fit the library's one text
+  const full = howToText({
+    technique: 'a'.repeat(HOW_TO_MAX.technique),
+    tempo: 'b'.repeat(HOW_TO_MAX.tempo),
+    attention: 'c'.repeat(HOW_TO_MAX.attention),
+  });
+  assert.ok(full.length <= 2000);
 });
 
 // ============================================

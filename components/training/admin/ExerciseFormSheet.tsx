@@ -1,6 +1,7 @@
 /**
  * ExerciseFormSheet - add or edit one library exercise: name, how it's
- * logged, body part, equipment and how-to text for the client. How it's
+ * logged, body part, equipment and how to do it for the client, in three
+ * parts: technique, tempo and attention (kept as one how-to text). How it's
  * logged is fixed once created (logged history depends on it). Built-ins
  * and other coaches' exercises open read-only for a coach.
  */
@@ -14,6 +15,7 @@ import { Chips, FieldLabel, TextArea } from '@/components/training/admin/fields'
 import { db } from '@/lib/database';
 import type { BodyPart, Equipment, Exercise, ExerciseKind } from '@/types/training';
 import { BODY_PARTS, EQUIPMENT, KIND_LABELS, LIMITS, trainingErrorMessage } from '@/utils/training';
+import { HOW_TO_MAX, howToFields, howToText } from '@/utils/training-workout';
 
 interface ExerciseFormSheetProps {
   open: boolean;
@@ -35,7 +37,9 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
   const [kind, setKind] = useState<ExerciseKind>('weight_reps');
   const [bodyPart, setBodyPart] = useState<BodyPart | null>(null);
   const [equipment, setEquipment] = useState<string>('none');
-  const [instructions, setInstructions] = useState('');
+  const [technique, setTechnique] = useState('');
+  const [tempo, setTempo] = useState('');
+  const [attention, setAttention] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,7 +51,10 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
     setKind(exercise?.kind ?? 'weight_reps');
     setBodyPart(exercise?.body_part ?? null);
     setEquipment(exercise?.equipment ?? 'none');
-    setInstructions(exercise?.instructions ?? '');
+    const how = howToFields(exercise?.instructions);
+    setTechnique(how.technique);
+    setTempo(how.tempo);
+    setAttention(how.attention);
     setError(null);
     setNameError(null);
     setBusy(false);
@@ -59,7 +66,11 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
     if (!cleanName) return setNameError('Give the exercise a name.');
     if (cleanName.length > LIMITS.nameMax) return setNameError('Names can be up to 80 characters.');
     if (!bodyPart) return setError('Pick a body part.');
-    if (instructions.length > LIMITS.instructionsMax) return setError('Instructions can be up to 2,000 characters.');
+    if (technique.length > HOW_TO_MAX.technique) return setError('Technique can be up to 900 characters.');
+    if (tempo.length > HOW_TO_MAX.tempo) return setError('Tempo can be up to 120 characters.');
+    if (attention.length > HOW_TO_MAX.attention) return setError('Attention can be up to 900 characters.');
+    const instructions = howToText({ technique, tempo, attention });
+    if (instructions.length > LIMITS.instructionsMax) return setError('How to do it can be up to 2,000 characters in all.');
     setBusy(true);
     setError(null);
     setNameError(null);
@@ -67,7 +78,7 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
       name: cleanName,
       body_part: bodyPart,
       equipment: equipment === 'none' ? null : (equipment as Equipment),
-      instructions: instructions.trim() || null,
+      instructions: instructions || null,
     };
     try {
       const saved = exercise
@@ -171,22 +182,57 @@ export default function ExerciseFormSheet({ open, exercise, initialName = '', ca
           </div>
 
           {readOnly ? (
-            exercise?.instructions ? (
-              <div>
-                <FieldLabel>How to do it</FieldLabel>
-                <p className="text-sm text-ink-soft whitespace-pre-line break-words">{exercise.instructions}</p>
-              </div>
-            ) : null
+            <>
+              {technique && (
+                <div>
+                  <FieldLabel>Technique</FieldLabel>
+                  <p className="text-sm text-ink-soft whitespace-pre-line break-words">{technique}</p>
+                </div>
+              )}
+              {tempo && (
+                <div>
+                  <FieldLabel>Tempo</FieldLabel>
+                  <p className="text-sm text-ink-soft break-words">{tempo}</p>
+                </div>
+              )}
+              {attention && (
+                <div>
+                  <FieldLabel>Attention</FieldLabel>
+                  <p className="text-sm text-ink-soft whitespace-pre-line break-words">{attention}</p>
+                </div>
+              )}
+            </>
           ) : (
-            <TextArea
-              id="exercise-instructions"
-              label="How to do it (optional)"
-              value={instructions}
-              onChange={setInstructions}
-              max={LIMITS.instructionsMax}
-              rows={4}
-              placeholder="Short cues the client sees under the exercise, e.g. Feet flat, squeeze the glutes at the top."
-            />
+            <>
+              <p className="text-xs text-ink-muted -mb-2">How to do it, as the client sees it under the exercise. All three are optional.</p>
+              <TextArea
+                id="exercise-technique"
+                label="Technique"
+                value={technique}
+                onChange={setTechnique}
+                max={HOW_TO_MAX.technique}
+                rows={3}
+                placeholder="Where the body and the weight go, e.g. Knee and hand on the bench. Let the arm hang loose at the bottom."
+              />
+              <TextArea
+                id="exercise-tempo"
+                label="Tempo"
+                value={tempo}
+                onChange={setTempo}
+                max={HOW_TO_MAX.tempo}
+                rows={1}
+                placeholder="The speed and the pauses, e.g. Pull 1s · squeeze 1s · 2s down"
+              />
+              <TextArea
+                id="exercise-attention"
+                label="Attention"
+                value={attention}
+                onChange={setAttention}
+                max={HOW_TO_MAX.attention}
+                rows={3}
+                placeholder="Where the mind goes, e.g. Trace your elbow and drive it as far behind you as it goes."
+              />
+            </>
           )}
 
           {error && (
