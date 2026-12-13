@@ -441,6 +441,51 @@ export function howToText(parts: Record<HowToPart, string>): string {
     .join('\n');
 }
 
+/**
+ * What the client reads. A workout line can have its own How to do it
+ * (`how_to`): the parts the coach changed for that one workout, in the same
+ * labelled text as the library's. The line's own part wins where it has one,
+ * the exercise's usual part shows otherwise. Coach notes are gone: nothing
+ * reads a line's old `notes`.
+ */
+export function howToForLine(usual: string | null | undefined, own: string | null | undefined): Record<HowToPart, string> {
+  const library = howToFields(usual);
+  const mine = howToFields(own);
+  return {
+    technique: mine.technique || library.technique,
+    tempo: mine.tempo || library.tempo,
+    attention: mine.attention || library.attention,
+  };
+}
+
+/**
+ * The line's own text to save: only the parts that differ from the usual
+ * ones, each under its label. A part left alone (null), emptied, or typed
+ * back to the usual words follows the exercise, so it isn't kept.
+ */
+export function ownHowToText(edited: Record<HowToPart, string | null>, usual: Record<HowToPart, string>): string {
+  const tidy = (text: string) =>
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .join('\n');
+  const kept = (part: HowToPart) => {
+    const mine = tidy(edited[part] ?? '');
+    return mine && mine !== tidy(usual[part]) ? mine : '';
+  };
+  const technique = kept('technique');
+  const tempo = kept('tempo').replace(/\n/g, ' ');
+  const attention = kept('attention');
+  return [
+    technique && `Technique: ${technique}`,
+    tempo && `Tempo: ${tempo}`,
+    attention && `Attention: ${attention}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 // ============================================
 // WHAT THE CLIENT MAY CHANGE
 // ============================================

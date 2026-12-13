@@ -55,7 +55,9 @@ import {
   finishedLine,
   firstUnfinished,
   foldedLine,
-  howToParts,
+  howToFields,
+  howToForLine,
+  howToSteps,
   lastTimeLabels,
   MAX_SET_ROWS,
   namesList,
@@ -671,11 +673,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     return (
       <>
         <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today)}</div>
-        {block.notes && (
-          <div className="text-xs text-ink-soft mt-0.5 truncate" title={block.notes}>
-            Coach: {block.notes}
-          </div>
-        )}
 
         <div className={`grid ${gridCols(block.kind)} gap-2 items-center mt-3 text-[11px] text-ink-muted`}>
           <span>Set</span>
@@ -726,9 +723,11 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const renderHow = (block: WorkoutBlock) => {
     const info = exerciseInfo(block.exercise_id);
-    const how = howToParts(info?.instructions);
-    const steps = how.technique;
-    // The parts are named once the coach has written a tempo or an attention cue;
+    // The line's own parts where the coach changed them for this workout, the exercise's usual ones otherwise
+    const own = howToFields(block.how_to);
+    const how = howToForLine(info?.instructions, block.how_to);
+    const steps = howToSteps(how.technique);
+    // The parts are named once there is a tempo or an attention cue in words;
     // text from before the three parts shows as plain steps, as it always did.
     const named = !!(how.tempo || how.attention);
     const partLabel = 'mb-0.5 text-xs text-ink-muted';
@@ -737,22 +736,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     return (
       <div className="pb-2">
         <ExerciseVideo exerciseId={block.exercise_id} />
-        {!info && !libraryError && library === null ? (
-          <div className="mt-3.5 space-y-2" aria-label="Loading how to do it">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-5/6" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-        ) : !info && libraryError ? (
-          <div className="mt-3.5">
-            <p className="text-[13px] text-ink" role="alert">
-              {libraryError}
-            </p>
-            <Button variant="text" size="sm" onClick={loadLib}>
-              Try again
-            </Button>
-          </div>
-        ) : steps.length > 0 ? (
+        {steps.length > 0 ? (
           <div className="mt-3.5">
             {named && <div className={partLabel}>Technique</div>}
             {steps.length === 1 ? (
@@ -768,19 +752,34 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               </ol>
             )}
           </div>
+        ) : !info && !libraryError && library === null ? (
+          <div className="mt-3.5 space-y-2" aria-label="Loading how to do it">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-5/6" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+        ) : !info && libraryError ? (
+          <div className="mt-3.5">
+            <p className="text-[13px] text-ink" role="alert">
+              {libraryError}
+            </p>
+            <Button variant="text" size="sm" onClick={loadLib}>
+              Try again
+            </Button>
+          </div>
         ) : named ? null : (
           <p className="mt-3.5 text-[13px] text-ink-muted">No steps written for this one yet.</p>
         )}
-        {/* The tempo set on this workout wins over the exercise's usual one */}
-        {block.tempo && !named ? (
+        {/* Tempo: this line's own words first, then its tempo boxes, then the exercise's usual one */}
+        {block.tempo && !own.tempo && !named ? (
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink tabular-nums">
             <span className="text-ink-muted">Tempo {tempoCode(block.tempo)}: </span>
             {tempoSentence(block.tempo)}.
           </p>
-        ) : block.tempo || how.tempo ? (
+        ) : own.tempo || block.tempo || how.tempo ? (
           <div className="mt-3.5">
             <div className={partLabel}>Tempo</div>
-            <p className={`${partText} tabular-nums`}>{block.tempo ? `${tempoSentence(block.tempo)}.` : how.tempo}</p>
+            <p className={`${partText} tabular-nums`}>{own.tempo || (block.tempo ? `${tempoSentence(block.tempo)}.` : how.tempo)}</p>
           </div>
         ) : null}
         {how.attention && (
@@ -800,12 +799,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                 .map((key) => session.blocks.find((b) => b.key === key)?.name ?? '')
                 .filter(Boolean)
             )}
-          </p>
-        )}
-        {block.notes && (
-          <p className="mt-2 text-[13px] leading-[1.45] text-ink whitespace-pre-line break-words">
-            <span className="text-ink-muted">Coach: </span>
-            {block.notes}
           </p>
         )}
         {where && <p className="mt-2.5 text-xs text-ink-muted">{where}</p>}

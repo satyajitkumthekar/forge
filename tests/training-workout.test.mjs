@@ -27,6 +27,8 @@ import {
   howToParts,
   howToSteps,
   howToText,
+  howToForLine,
+  ownHowToText,
   lastTimeLabels,
   MAX_SET_ROWS,
   namesList,
@@ -421,4 +423,41 @@ test('rest: in the coach\'s words, and on the plan line', () => {
   const block = { kind: 'weight_reps', tempo: null, sets: [{ reps_min: 8, reps_max: 10 }, { reps_min: 8, reps_max: 10 }] };
   assert.equal(planLine({ ...block, rest_seconds: 120 }), '2 sets · 8–10 reps · rest 2 min');
   assert.equal(planLine({ ...block, rest_seconds: null }), '2 sets · 8–10 reps');
+});
+
+test('a workout line can have its own how to do it, part by part', () => {
+  const usual = 'Technique: Knee and hand on the bench.\nTempo: Pull 1s · squeeze 1s · 2s down\nAttention: Trace your elbow.';
+
+  // Nothing of its own: the client reads the exercise's usual text
+  assert.deepEqual(howToForLine(usual, null), howToFields(usual));
+  assert.deepEqual(howToForLine(usual, undefined), howToFields(usual));
+  assert.deepEqual(howToForLine(usual, '  '), howToFields(usual));
+
+  // Only the tempo is its own: technique and attention still follow the exercise
+  assert.deepEqual(howToForLine(usual, 'Tempo: 4s down · hold 1s at the bottom · fast up'), {
+    technique: 'Knee and hand on the bench.',
+    tempo: '4s down · hold 1s at the bottom · fast up',
+    attention: 'Trace your elbow.',
+  });
+
+  // The exercise has no text at all: the line's own parts still show
+  assert.deepEqual(howToForLine(null, 'Technique: Go light here.'), { technique: 'Go light here.', tempo: '', attention: '' });
+});
+
+test('only the parts the coach changed are kept as the line\'s own', () => {
+  const usual = { technique: 'Knee and hand on the bench.', tempo: 'Pull 1s · squeeze 1s · 2s down', attention: 'Trace your elbow.' };
+  const untouched = { technique: null, tempo: null, attention: null };
+
+  assert.equal(ownHowToText(untouched, usual), '');
+  assert.equal(ownHowToText({ ...untouched, tempo: 'Pull 1s · squeeze 1s · 4s down' }, usual), 'Tempo: Pull 1s · squeeze 1s · 4s down');
+  // A lone technique is still labelled, so it can't be mistaken for anything else
+  assert.equal(ownHowToText({ ...untouched, technique: 'Reps are per side.\nKnee and hand on the bench.' }, usual), 'Technique: Reps are per side.\nKnee and hand on the bench.');
+  // Typed back to the usual words (spaces aside), or emptied: it follows the exercise again
+  assert.equal(ownHowToText({ technique: '  Knee and hand on the bench.  ', tempo: '', attention: '   ' }, usual), '');
+  // All three changed
+  const all = ownHowToText({ technique: 'A', tempo: 'B', attention: 'C' }, usual);
+  assert.equal(all, 'Technique: A\nTempo: B\nAttention: C');
+  // What is saved reads back as the same parts
+  assert.deepEqual(howToFields(all), { technique: 'A', tempo: 'B', attention: 'C' });
+  assert.deepEqual(howToForLine(howToText(usual), all), { technique: 'A', tempo: 'B', attention: 'C' });
 });

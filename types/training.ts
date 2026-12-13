@@ -49,7 +49,13 @@ export interface WorkoutBlock {
   exercise_id: string;
   name: string;
   kind: ExerciseKind;
+  /** Coach notes are gone: never shown, and saved as null. A line saved while
+   *  there were notes may still hold one until it is next saved. */
   notes?: string | null;
+  /** This line's own How to do it: the parts (technique, tempo, attention)
+   *  the coach changed for this workout, as labelled lines. Absent = the
+   *  exercise's usual text from the library. */
+  how_to?: string | null;
   tempo?: Tempo | null;
   sets: SetTarget[];
   /** Only on a day's workout: the client added this exercise themself. The

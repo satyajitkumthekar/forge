@@ -2,9 +2,11 @@
  * WorkoutBuilder - build or change a workout, full screen: its name, the
  * instructions shown before starting, then its exercises, each with its
  * sets ("3 sets × 8-12 reps @ 60 kg", or one line per set for a pyramid),
- * an optional tempo (up, pause at the top, down, pause at the bottom) and a
- * note. "Superset" ticks two or more exercises and groups them (they move
- * next to each other); "Drop set" marks the sets of an exercise that are one.
+ * an optional tempo (up, pause at the top, down, pause at the bottom) and
+ * its How to do it, which can be changed for this one workout (there are no
+ * coach notes: the How to do it is the note). "Superset" ticks two or more
+ * exercises and groups them (they move next to each other); "Drop set" marks
+ * the sets of an exercise that are one.
  *
  * What it changes depends on the target:
  *   template  a library workout (or your own copy of another coach's)
@@ -19,7 +21,7 @@
  * exercises as rows split by hairlines, rare actions in a ⋯ menu.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Card from '@/components/ui/Card';
 import OverflowMenu from '@/components/ui/OverflowMenu';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
@@ -33,7 +35,19 @@ import type { Exercise, ExerciseKind, SetTarget, TrainingSession, Workout, Worko
 import Portal from '../Portal';
 import { newUuid } from '@/utils/training-habits';
 import { tokens } from '@/lib/design-tokens';
-import { dropSetNumbers, dropSetWhere, restText, supersetPlaces, tidySupersets, type SupersetPlace } from '@/utils/training-workout';
+import {
+  dropSetNumbers,
+  dropSetWhere,
+  HOW_TO_MAX,
+  howToFields,
+  ownHowToText,
+  restText,
+  supersetPlaces,
+  tempoSentence,
+  tidySupersets,
+  type HowToPart,
+  type SupersetPlace,
+} from '@/utils/training-workout';
 import {
   allSetsSame,
   blockSummary,
@@ -103,13 +117,24 @@ interface TempoDraft {
   bottom: string;
 }
 
+type OwnHowTo = Record<HowToPart, string | null>;
+const USUAL_HOW_TO: OwnHowTo = { technique: null, tempo: null, attention: null };
+const NO_HOW_TO: Record<HowToPart, string> = { technique: '', tempo: '', attention: '' };
+
+/** The parts a saved line already has of its own */
+const ownHowToDraft = (b: WorkoutBlock): OwnHowTo => {
+  const own = howToFields(b.how_to);
+  return { technique: own.technique || null, tempo: own.tempo || null, attention: own.attention || null };
+};
+
 interface BlockDraft {
   key: string;
   exercise_id: string;
   name: string;
   kind: ExerciseKind;
-  notes: string;
-  notesOpen: boolean;
+  /** This line's own How to do it, part by part: null follows the exercise's usual text */
+  howTo: OwnHowTo;
+  howToOpen: boolean;
   tempo: TempoDraft | null;
   vary: boolean;
   count: string;
@@ -137,8 +162,8 @@ const toDraft = (b: WorkoutBlock): BlockDraft => ({
   exercise_id: b.exercise_id,
   name: b.name,
   kind: b.kind,
-  notes: b.notes ?? '',
-  notesOpen: !!b.notes,
+  howTo: ownHowToDraft(b),
+  howToOpen: false,
   tempo: b.tempo ? { up: String(b.tempo.up), top: String(b.tempo.top), down: String(b.tempo.down), bottom: String(b.tempo.bottom) } : null,
   vary: b.sets.length > 1 && !allSetsSame(b.sets),
   count: String(b.sets.length || 3),
@@ -155,8 +180,8 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   exercise_id: e.id,
   name: e.name,
   kind: e.kind,
-  notes: '',
-  notesOpen: false,
+  howTo: USUAL_HOW_TO,
+  howToOpen: false,
   tempo: null,
   vary: false,
   count: '3',
@@ -207,7 +232,7 @@ function parseTempoPart(raw: string, allowX: boolean): number | 'X' | null {
   return n != null && n <= LIMITS.tempoMax ? n : null;
 }
 
-function toBlock(d: BlockDraft): Parsed<WorkoutBlock> {
+function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO): Parsed<WorkoutBlock> {
   let sets: SetTarget[];
   if (d.vary) {
     if (d.sets.length < 1 || d.sets.length > LIMITS.setsMax) return { ok: false, error: `${d.name}: give it 1 to 20 sets.` };
@@ -235,8 +260,9 @@ function toBlock(d: BlockDraft): Parsed<WorkoutBlock> {
     }
     tempo = { up, top: top as number, down: down as number, bottom: bottom as number };
   }
-  const notes = d.notes.trim();
-  if (notes.length > LIMITS.notesMax) return { ok: false, error: `${d.name}: notes can be up to 500 characters.` };
+  // Only the parts that differ from what the client would read anyway are the line's own
+  const howTo = ownHowToText(d.howTo, { ...usual, tempo: tempo ? tempoSentence(tempo) : usual.tempo });
+  if (howTo.length > LIMITS.instructionsMax) return { ok: false, error: `${d.name}: How to do it can be up to 2,000 characters.` };
   const drops = d.kind === 'weight_reps' ? dropSetNumbers({ sets, drop_sets: d.dropSets }) : [];
   let rest: number | null = null;
   if (d.rest != null) {
@@ -250,7 +276,8 @@ function toBlock(d: BlockDraft): Parsed<WorkoutBlock> {
       exercise_id: d.exercise_id,
       name: d.name,
       kind: d.kind,
-      notes: notes || null,
+      notes: null,
+      ...(howTo ? { how_to: howTo } : {}),
       tempo,
       sets,
       ...(d.superset ? { superset: d.superset } : {}),
@@ -300,16 +327,20 @@ export default function WorkoutBuilder({
     if (givenExercises) setExercises(givenExercises);
   }, [givenExercises]);
 
+  // The library is fetched when it's first needed: to pick an exercise, or to show one's usual How to do it
+  const howToOpen = blocks.some((b) => b.howToOpen);
   useEffect(() => {
-    if (exercises || !pickerOpen) return;
+    if (exercises || (!pickerOpen && !howToOpen)) return;
     db.training
       .listExercises()
       .then(setExercises)
       .catch((err) => {
         toast.error(trainingErrorMessage(err, "Couldn't load the exercise library."));
         setPickerOpen(false);
+        setBlocks((prev) => prev.map((b) => (b.howToOpen ? { ...b, howToOpen: false } : b)));
       });
-  }, [pickerOpen, exercises]);
+  }, [pickerOpen, howToOpen, exercises]);
+  const usualHowTo = useMemo(() => (exercises ? new Map(exercises.map((e) => [e.id, howToFields(e.instructions)])) : null), [exercises]);
 
   const edit = (fn: () => void) => {
     fn();
@@ -317,8 +348,12 @@ export default function WorkoutBuilder({
     setError(null);
   };
 
-  const updateBlock = (index: number, patch: Partial<BlockDraft>) =>
-    edit(() => setBlocks((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b))));
+  const updateBlock = (index: number, patch: Partial<BlockDraft>) => {
+    const apply = () => setBlocks((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+    // Opening or hiding How to do it is only looking: it isn't a change to save
+    if (Object.keys(patch).every((key) => key === 'howToOpen')) apply();
+    else edit(apply);
+  };
 
   const moveBlock = (index: number, by: number) =>
     edit(() =>
@@ -357,7 +392,7 @@ export default function WorkoutBuilder({
   const collect = (): Parsed<Collected> => {
     const parsed: WorkoutBlock[] = [];
     for (const draft of blocks) {
-      const result = toBlock(draft);
+      const result = toBlock(draft, usualHowTo?.get(draft.exercise_id));
       if (!result.ok) return result;
       parsed.push(result.value);
     }
@@ -569,6 +604,7 @@ export default function WorkoutBuilder({
                       last={index === blocks.length - 1}
                       clientName={clientName}
                       place={places.get(block.key)}
+                      usual={usualHowTo ? usualHowTo.get(block.exercise_id) ?? NO_HOW_TO : null}
                       picking={picking ? picking.includes(block.key) : null}
                       onPick={() => setPicking((prev) => (prev ? (prev.includes(block.key) ? prev.filter((k) => k !== block.key) : [...prev, block.key]) : prev))}
                       onUngroup={() => ungroup(places.get(block.key)?.keys ?? [])}
@@ -700,6 +736,8 @@ interface BlockEditorProps {
   clientName: string | null;
   /** Its superset, when it's in one */
   place?: SupersetPlace;
+  /** The exercise's usual How to do it from the library; null while it loads */
+  usual: Record<HowToPart, string> | null;
   /** While a superset is being made: whether this one is ticked (null otherwise) */
   picking: boolean | null;
   onPick: () => void;
@@ -712,8 +750,13 @@ interface BlockEditorProps {
 /** The ink bar down the left of a superset's exercises */
 const SupersetBar = () => <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />;
 
-function BlockEditor({ block, index, last, clientName, place, picking, onPick, onUngroup, onChange, onMove, onRemove }: BlockEditorProps) {
+function BlockEditor({ block, index, last, clientName, place, usual, picking, onPick, onUngroup, onChange, onMove, onRemove }: BlockEditorProps) {
   const preview = toBlock(block);
+  // What the client reads when the coach changes nothing: tempo boxes on this line come before the exercise's usual tempo
+  const base = usual && { ...usual, tempo: preview.ok && preview.value.tempo ? tempoSentence(preview.value.tempo) : usual.tempo };
+  const ownParts = (Object.keys(block.howTo) as HowToPart[]).filter((part) => (block.howTo[part] ?? '').trim().length > 0);
+  // Typed back to exactly the usual words: the line follows the exercise again
+  const setHowTo = (part: HowToPart, text: string) => onChange({ howTo: { ...block.howTo, [part]: base && text === base[part] ? null : text } });
   const setsFromCount = () => {
     const n = Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
     return Array.from({ length: n }, () => ({ ...block.uniform }));
@@ -852,15 +895,46 @@ function BlockEditor({ block, index, last, clientName, place, picking, onPick, o
           </div>
         )}
 
-        {block.notesOpen && (
-          <TextArea
-            id={`note-${block.key}`}
-            value={block.notes}
-            onChange={(v) => onChange({ notes: v })}
-            max={LIMITS.notesMax}
-            rows={2}
-            placeholder="Note for this exercise, e.g. Pause 1 second on the chest."
-          />
+        {block.howToOpen && (
+          <div className="space-y-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-xs text-ink-muted">How to do it, as {clientName ?? 'the client'} reads it. A change here is for this workout only.</span>
+              <button type="button" onClick={() => onChange({ howToOpen: false })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink shrink-0">
+                Hide
+              </button>
+            </div>
+            {base ? (
+              <>
+                <TextArea
+                  id={`how-technique-${block.key}`}
+                  label="Technique"
+                  value={block.howTo.technique ?? base.technique}
+                  onChange={(v) => setHowTo('technique', v)}
+                  max={HOW_TO_MAX.technique}
+                  rows={3}
+                />
+                <TextArea
+                  id={`how-tempo-${block.key}`}
+                  label="Tempo"
+                  value={block.howTo.tempo ?? base.tempo}
+                  onChange={(v) => setHowTo('tempo', v)}
+                  max={HOW_TO_MAX.tempo}
+                  rows={1}
+                />
+                <TextArea
+                  id={`how-attention-${block.key}`}
+                  label="Attention"
+                  value={block.howTo.attention ?? base.attention}
+                  onChange={(v) => setHowTo('attention', v)}
+                  max={HOW_TO_MAX.attention}
+                  rows={3}
+                />
+                {ownParts.length > 0 && <QuietButton onPress={() => onChange({ howTo: USUAL_HOW_TO })}>Use the usual text</QuietButton>}
+              </>
+            ) : (
+              <p className="text-xs text-ink-muted">Loading…</p>
+            )}
+          </div>
         )}
 
         {block.rest != null && (
@@ -914,7 +988,9 @@ function BlockEditor({ block, index, last, clientName, place, picking, onPick, o
           </QuietButton>
           {!block.tempo && <QuietButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>Add tempo</QuietButton>}
           {block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
-          {!block.notesOpen && <QuietButton onPress={() => onChange({ notesOpen: true })}>Add a note</QuietButton>}
+          {!block.howToOpen && (
+            <QuietButton onPress={() => onChange({ howToOpen: true })}>{ownParts.length > 0 ? 'How to do it (changed)' : 'How to do it'}</QuietButton>
+          )}
           {block.kind === 'weight_reps' && (
             <QuietButton onPress={() => onChange({ dropSets: dropOn ? [] : [setCount] })}>{dropOn ? 'Remove drop set' : 'Drop set'}</QuietButton>
           )}

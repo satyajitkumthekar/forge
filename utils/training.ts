@@ -542,6 +542,7 @@ export function workoutProblem(name: string, blocks: WorkoutBlock[]): string | n
   for (const block of blocks) {
     if (block.sets.length < 1 || block.sets.length > LIMITS.setsMax) return `${block.name}: give it 1 to 20 sets.`;
     if ((block.notes ?? '').length > LIMITS.notesMax) return `${block.name}: notes can be up to 500 characters.`;
+    if ((block.how_to ?? '').length > LIMITS.instructionsMax) return `${block.name}: How to do it can be up to 2,000 characters.`;
     for (const set of block.sets) {
       if (!inRange(set.reps_min, 0, LIMITS.repsMax) || !inRange(set.reps_max, 0, LIMITS.repsMax)) return `${block.name}: reps go up to 1000.`;
       if (set.reps_min != null && set.reps_max != null && set.reps_max < set.reps_min) return `${block.name}: a rep range goes from the lower number to the higher one.`;
