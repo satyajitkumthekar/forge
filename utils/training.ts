@@ -620,3 +620,22 @@ export function trainingErrorMessage(err: unknown, fallback = "That didn't save.
   if (e.code === 'P0001' && message) return message;
   return fallback;
 }
+
+// ============================================
+// Who sees the Program part
+// ============================================
+
+/** 'checking' until the app has heard back about this person */
+export type ProgramAccess = 'yes' | 'no' | 'checking';
+
+/**
+ * Whether this person may open the Program part. The owner shows it client
+ * by client from the user table in Admin (user_profiles.program_enabled, off
+ * by default); staff always see their own. `checked` is false until the
+ * account type and the switch have both answered, so a first open on a new
+ * phone waits instead of turning the person away.
+ */
+export function programAccess(flags: { staff: boolean; enabled: boolean; checked: boolean }): ProgramAccess {
+  if (flags.staff || flags.enabled) return 'yes';
+  return flags.checked ? 'no' : 'checking';
+}

@@ -3,8 +3,9 @@
  * Native headers are disabled; each visible screen renders its own header
  * on the page (Settings lives there, not in headerRight).
  *
- * The bar is Track | Train | Admin. Train shows only for someone with
- * training, Admin only for admins and coaches ("Clients" for a coach). When
+ * The bar is Track | Program | Admin. Program shows only for someone with
+ * training whom the owner has switched it on for (staff always see their
+ * own), Admin only for admins and coaches ("Clients" for a coach). When
  * Track would be the only tab, the bar is hidden: nothing to switch to.
  * Meals is not a tab: Track's Meals button opens it as a full page with a
  * back arrow, so the bar hides there too.
@@ -15,13 +16,17 @@ import { Tabs } from 'expo-router';
 import { tokens } from '@/lib/design-tokens';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
-import { TabBarShownContext } from '@/utils/tab-bar';
+import { ProgramAccessContext, TabBarShownContext } from '@/utils/tab-bar';
+import { programAccess } from '@/utils/training';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-// Account type and training change rarely. Both are cached per person so
-// the bar never pops in or out after a round-trip on open, and both are
-// checked again on every open, so a change shows the next time.
+// Account type, training and the Program switch change rarely. All three
+// are cached per person so the bar never pops in or out after a round-trip
+// on open, and all are checked again on every open, so a change shows the
+// next time. Coming back to an app left open counts as opening it for the
+// Program tab: a switch the owner flipped meanwhile shows without a reload.
 const TAB_FLAGS_TTL = 30 * 24 * 60 * 60 * 1000;
+const RECHECK_AFTER = 60 * 1000;
 
 // Thin outline icons, one family: the chosen tab's lines are a touch heavier
 const line = (color: string, focused: boolean) => ({
@@ -61,6 +66,11 @@ export default function TabLayout() {
     () => getCached<string>(CACHE_KEYS.accountType)
   );
 
+  // True once the account type and the Program switch have each answered
+  // (or failed) on this open
+  const [typeChecked, setTypeChecked] = useState(false);
+  const [switchChecked, setSwitchChecked] = useState(false);
+
   // Check the account tier (cache-first, revalidate in background)
   useEffect(() => {
     const checkAccountType = async () => {
@@ -70,34 +80,71 @@ export default function TabLayout() {
         setAccountType(status.account_type);
       } catch (err) {
         console.error('Error checking account type:', err);
+      } finally {
+        setTypeChecked(true);
       }
     };
 
     checkAccountType();
   }, []);
 
-  // The Train tab only appears for someone who has (or had) a program or a
-  // workout. Cached so it doesn't pop in late; checked again on every open,
-  // so a newly assigned program shows the tab next time the app opens.
+  // The Program tab only appears for someone who has (or had) a program or
+  // a workout. Cached so it doesn't pop in late; checked again on every
+  // open, so a newly assigned program shows the tab next time the app opens.
   const [hasTraining, setHasTraining] = useState<boolean>(
     () => getCached<boolean>(CACHE_KEYS.hasTraining) === true
   );
 
+  // The owner shows the Program part client by client; off by default.
+  // Cached and checked again the same way.
+  const [programEnabled, setProgramEnabled] = useState<boolean>(
+    () => getCached<boolean>(CACHE_KEYS.programEnabled) === true
+  );
+
   useEffect(() => {
-    db.training
-      .hasTraining()
-      .then((value) => {
-        setCached(CACHE_KEYS.hasTraining, value, TAB_FLAGS_TTL);
-        setHasTraining(value);
-      })
-      .catch((err) => console.error('Error checking training:', err));
+    let lastCheck = 0;
+
+    const check = () => {
+      lastCheck = Date.now();
+      db.training
+        .hasTraining()
+        .then((value) => {
+          setCached(CACHE_KEYS.hasTraining, value, TAB_FLAGS_TTL);
+          setHasTraining(value);
+        })
+        .catch((err) => console.error('Error checking training:', err));
+      db.access
+        .getProgramEnabled()
+        .then((value) => {
+          setCached(CACHE_KEYS.programEnabled, value, TAB_FLAGS_TTL);
+          setProgramEnabled(value);
+        })
+        // Keep the last known answer; the next open asks again
+        .catch((err) => console.error('Error checking the Program switch:', err))
+        .finally(() => setSwitchChecked(true));
+    };
+
+    check();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheck > RECHECK_AFTER) check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
   const isStaff = accountType === 'admin' || accountType === 'coach';
+  const access = programAccess({
+    staff: isStaff,
+    enabled: programEnabled,
+    checked: typeChecked && switchChecked,
+  });
+  const showProgram = hasTraining && access === 'yes';
   // Track alone needs no bar
-  const showBar = hasTraining || isStaff;
+  const showBar = showProgram || isStaff;
 
   return (
+    <ProgramAccessContext.Provider value={access}>
     <TabBarShownContext.Provider value={showBar}>
       <Tabs
         screenOptions={{
@@ -144,7 +191,7 @@ export default function TabLayout() {
           options={{
             title: 'Program',
             tabBarIcon: ({ color, focused }) => <TrainIcon color={color} focused={focused} />,
-            href: hasTraining ? undefined : null,
+            href: showProgram ? undefined : null,
           }}
         />
         <Tabs.Screen
@@ -165,5 +212,6 @@ export default function TabLayout() {
         />
       </Tabs>
     </TabBarShownContext.Provider>
+    </ProgramAccessContext.Provider>
   );
 }

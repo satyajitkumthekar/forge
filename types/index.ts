@@ -181,6 +181,8 @@ export interface UserMetric {
   show_fat?: boolean;
   /** Staff have switched on meal photos for this client */
   meal_photos_enabled?: boolean;
+  /** The owner shows the Program part (training) to this client */
+  program_enabled?: boolean;
   access_granted: boolean;
   signed_up_at: string | null;
   /** The coach this client is assigned to; null = the admin's own client */

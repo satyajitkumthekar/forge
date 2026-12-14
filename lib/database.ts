@@ -654,6 +654,24 @@ export const db = {
       if (error) throw error;
       return data?.meal_photos_enabled === true;
     },
+
+    /**
+     * Whether the owner shows the Program part (training) to the signed-in
+     * client. Off by default.
+     */
+    getProgramEnabled: async (): Promise<boolean> => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('program_enabled')
+        .eq('user_id', user.id)
+        .single();
+
+      if (error) throw error;
+      return data?.program_enabled === true;
+    },
   },
 
   // ============================================
@@ -754,11 +772,24 @@ export const db = {
      * Get user metrics (admin only)
      */
     getUserMetrics: async (): Promise<UserMetric[]> => {
-      const { data, error } = await supabase
-        .rpc('get_user_metrics');
+      // The Program switch is a field on the profile, read alongside. An
+      // admin can read every profile; a coach reads only their own and has
+      // no switch to show.
+      const [metrics, switches] = await Promise.all([
+        supabase.rpc('get_user_metrics'),
+        supabase.from('user_profiles').select('user_id, program_enabled'),
+      ]);
 
-      if (error) throw error;
-      return data;
+      if (metrics.error) throw metrics.error;
+      if (switches.error) throw switches.error;
+
+      const shown = new Set(
+        (switches.data ?? []).filter((row) => row.program_enabled === true).map((row) => row.user_id)
+      );
+      return ((metrics.data ?? []) as UserMetric[]).map((row) => ({
+        ...row,
+        program_enabled: shown.has(row.user_id),
+      }));
     },
 
     /**
@@ -852,6 +883,22 @@ export const db = {
         });
 
       if (error) throw error;
+    },
+
+    /**
+     * Show or hide the Program part (training) for one client (admin only).
+     * Only an admin may change a profile, so anyone else changes no row:
+     * that counts as a failure here, never a silent nothing.
+     */
+    setProgramEnabled: async (userId: string, enabled: boolean): Promise<void> => {
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .update({ program_enabled: enabled })
+        .eq('user_id', userId)
+        .select('user_id');
+
+      if (error) throw error;
+      if (!data || data.length !== 1) throw new Error('The Program switch was not saved');
     },
 
     /**

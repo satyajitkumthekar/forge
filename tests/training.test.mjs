@@ -23,6 +23,7 @@ import {
   newBests,
   parseDecimal,
   parseWhole,
+  programAccess,
   programOn,
   programProblem,
   programSummary,
@@ -288,4 +289,18 @@ test('one name per library: capitals and extra spaces do not make a name new', (
   );
   assert.equal(nameTakenProblem('program', 'Push', []), null);
   assert.equal(trainingErrorMessage(Object.assign(new Error('Taken'), { code: 'P0001' })), 'Taken');
+});
+
+test('who may open the Program part: staff always, a client only once the owner switches it on', () => {
+  // Off by default: a client is turned away once the app has heard back
+  assert.equal(programAccess({ staff: false, enabled: false, checked: true }), 'no');
+  // Switched on for this client
+  assert.equal(programAccess({ staff: false, enabled: true, checked: true }), 'yes');
+  // Staff see their own whatever the switch says
+  assert.equal(programAccess({ staff: true, enabled: false, checked: true }), 'yes');
+  // A remembered yes shows at once; anything else waits for the answer
+  // instead of turning the person away on a guess
+  assert.equal(programAccess({ staff: false, enabled: true, checked: false }), 'yes');
+  assert.equal(programAccess({ staff: true, enabled: false, checked: false }), 'yes');
+  assert.equal(programAccess({ staff: false, enabled: false, checked: false }), 'checking');
 });

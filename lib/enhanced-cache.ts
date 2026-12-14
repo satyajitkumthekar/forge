@@ -231,6 +231,7 @@ export const CACHE_KEYS = {
   macroVisibility: 'macro_visibility',
   mealPhotosEnabled: 'meal_photos_enabled',
   hasTraining: 'has_training',
+  programEnabled: 'program_enabled',
   trainingWeek: (weekStart: string) => `training_week_${weekStart}`,
   weighIns: 'weigh_ins',
   cookbookPdf: 'cookbook_pdf',

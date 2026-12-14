@@ -31,6 +31,8 @@ interface UserActivityTableProps {
   /** Switches being saved right now, as `${userId}:${macro}` */
   updatingMacroVisibility: Set<string>;
   updatingMealPhotos: string | null;
+  /** The client whose Program switch is being saved right now */
+  updatingProgram: string | null;
   updatingAccess: string | null;
   updatingCoach: string | null;
   updatingMacros: string | null;
@@ -39,6 +41,8 @@ interface UserActivityTableProps {
   /** Flip one of the four numbers (calories, protein, carbs, fat) for a client */
   onMacroVisibilityToggle: (user: UserMetric, macro: MacroKey) => void;
   onMealPhotosToggle: (userId: string, currentValue: boolean) => void;
+  /** Show or hide the Program part (training) for a client (admin only) */
+  onProgramToggle: (user: UserMetric) => void;
   onAccessToggle: (userId: string, currentValue: boolean) => void;
   onCoachAssign: (userId: string, coachId: string | null) => void;
   onDeleteUser: (user: UserMetric) => void;
@@ -68,6 +72,7 @@ export default function UserActivityTable({
   updatingClient,
   updatingMacroVisibility,
   updatingMealPhotos,
+  updatingProgram,
   updatingAccess,
   updatingCoach,
   updatingMacros,
@@ -75,6 +80,7 @@ export default function UserActivityTable({
   onClientToggle,
   onMacroVisibilityToggle,
   onMealPhotosToggle,
+  onProgramToggle,
   onAccessToggle,
   onCoachAssign,
   onDeleteUser,
@@ -131,6 +137,7 @@ export default function UserActivityTable({
                   {isAdminViewer && <th className={headerCellClass}>Client</th>}
                   <th className={headerCellClass}>Shown to client</th>
                   <th className={headerCellClass}>Photos</th>
+                  {isAdminViewer && <th className={headerCellClass}>Program</th>}
                   {isAdminViewer && <th className={headerCellClass}>Access</th>}
                   {isAdminViewer && <th className={headerCellClass}>Coach</th>}
                   <th className={headerCellClass}>Maintenance cal</th>
@@ -234,6 +241,28 @@ export default function UserActivityTable({
                         {updatingMealPhotos === user.user_id ? '...' : user.meal_photos_enabled ? 'ON' : 'OFF'}
                       </button>
                     </td>
+                    {isAdminViewer && (
+                      <td className="px-4 py-3">
+                        {/* Program: ON shows this client the Program tab (their training). Off by default. */}
+                        <button
+                          onClick={() => onProgramToggle(user)}
+                          disabled={updatingProgram === user.user_id}
+                          aria-pressed={user.program_enabled === true}
+                          title={
+                            user.program_enabled
+                              ? 'This client can see the Program tab. Tap to hide it.'
+                              : 'Program is hidden from this client. Tap to show it.'
+                          }
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                            user.program_enabled
+                              ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
+                              : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
+                          } ${updatingProgram === user.user_id ? 'cursor-wait' : 'cursor-pointer'}`}
+                        >
+                          {user.program_enabled ? 'ON' : 'OFF'}
+                        </button>
+                      </td>
+                    )}
                     {isAdminViewer && (
                       <td className="px-4 py-3">
                         {/* The doorman toggle: OUT sends them to the holding screen */}

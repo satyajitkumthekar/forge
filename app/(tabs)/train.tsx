@@ -1,8 +1,10 @@
 /**
  * Program (the tab once called Train) - the client's training: Today, Week
  * and Progress.
- * Shown as a tab only to clients who have (or had) a program; Track stays
- * the first screen. The coach plans the program; clients log it, move or
+ * Shown as a tab only to clients who have (or had) a program and whom the
+ * owner has switched it on for; anyone else who types this page's address is
+ * sent back to Track. Track stays the first screen.
+ * The coach plans the program; clients log it, move or
  * remove its workouts, add their own (from scratch, from the program or one
  * they saved), add exercises, and tick cardio and habits.
  * Every save happens on the spot and a failure says so; nothing is queued
@@ -10,7 +12,7 @@
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Link, useFocusEffect } from 'expo-router';
+import { Link, Redirect, useFocusEffect } from 'expo-router';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -26,6 +28,7 @@ import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
+import { useProgramAccess } from '@/utils/tab-bar';
 import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
 import { addDays, dayShort, relativeDay, trainingErrorMessage, weekStartOf } from '@/utils/training';
 import type { DueHabit } from '@/utils/training-habits';
@@ -42,7 +45,15 @@ const dayWord = (date: string, today: string) => {
   return rel === 'Today' ? 'today' : rel === 'Tomorrow' ? 'tomorrow' : dayShort(date);
 };
 
+/** The door: nothing of the Program part loads until this person may see it */
 export default function TrainScreen() {
+  const access = useProgramAccess();
+  if (access === 'no') return <Redirect href="/(tabs)" />;
+  if (access === 'checking') return <div className="h-full bg-paper" />;
+  return <ProgramScreen />;
+}
+
+function ProgramScreen() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
 

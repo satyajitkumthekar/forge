@@ -58,6 +58,7 @@ export default function AnalyticsScreen() {
   // Number switches being saved right now, as `${userId}:${macro}`
   const [updatingMacroVisibility, setUpdatingMacroVisibility] = useState<Set<string>>(new Set());
   const [updatingMealPhotos, setUpdatingMealPhotos] = useState<string | null>(null);
+  const [updatingProgram, setUpdatingProgram] = useState<string | null>(null);
   const [updatingMacros, setUpdatingMacros] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [userSelectorOpen, setUserSelectorOpen] = useState(false);
@@ -448,6 +449,39 @@ export default function AnalyticsScreen() {
       toast.error('Could not update. Please try again.');
     } finally {
       setUpdatingMealPhotos(null);
+    }
+  };
+
+  // The Program switch: whether this client sees the Program tab at all.
+  // Off for everyone until the owner turns it on. Like the number switches,
+  // the button flips the moment it is tapped and goes back if the save
+  // fails; the client sees the change the next time they open the app.
+  const handleProgramToggle = async (user: UserMetric) => {
+    const next = user.program_enabled !== true;
+
+    const setSwitch = (shown: boolean) => {
+      const patch = (list: UserMetric[]) =>
+        list.map((row) => (row.user_id === user.user_id ? { ...row, program_enabled: shown } : row));
+      setUserMetrics(patch);
+      const cached = getCached<{ users: UserMetric[] }>(CACHE_KEYS.analytics);
+      if (cached) {
+        setCached(CACHE_KEYS.analytics, { ...cached, users: patch(cached.users) }, ANALYTICS_CACHE_TTL);
+      }
+    };
+
+    setUpdatingProgram(user.user_id);
+    setSwitch(next);
+    try {
+      await db.analytics.setProgramEnabled(user.user_id, next);
+
+      const who = user.full_name?.trim().split(/\s+/)[0] || 'this client';
+      toast.success(`Program is now ${next ? 'shown to' : 'hidden from'} ${who}.`);
+    } catch (err) {
+      console.error('Error updating the Program switch:', err);
+      setSwitch(!next);
+      toast.error('Could not update. Please try again.');
+    } finally {
+      setUpdatingProgram(null);
     }
   };
 
@@ -1020,6 +1054,7 @@ export default function AnalyticsScreen() {
               updatingClient={updatingClient}
               updatingMacroVisibility={updatingMacroVisibility}
               updatingMealPhotos={updatingMealPhotos}
+              updatingProgram={updatingProgram}
               updatingAccess={updatingAccess}
               updatingCoach={updatingCoach}
               updatingMacros={updatingMacros}
@@ -1027,6 +1062,7 @@ export default function AnalyticsScreen() {
               onClientToggle={handleClientToggle}
               onMacroVisibilityToggle={handleMacroVisibilityToggle}
               onMealPhotosToggle={handleMealPhotosToggle}
+              onProgramToggle={handleProgramToggle}
               onAccessToggle={handleAccessToggle}
               onCoachAssign={handleCoachAssign}
               onDeleteUser={(user) => setDeleteTarget(user)}

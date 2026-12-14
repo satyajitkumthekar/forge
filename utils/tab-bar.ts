@@ -6,7 +6,17 @@
  */
 
 import { createContext, useContext } from 'react';
+import type { ProgramAccess } from '@/utils/training';
 
 export const TabBarShownContext = createContext(true);
 
 export const useTabBarShown = () => useContext(TabBarShownContext);
+
+/**
+ * Whether this person may open the Program part (see programAccess). The
+ * tab layout works it out once; the Program page reads it here, so typing
+ * the page's address gets no further than the tab does.
+ */
+export const ProgramAccessContext = createContext<ProgramAccess>('checking');
+
+export const useProgramAccess = () => useContext(ProgramAccessContext);
