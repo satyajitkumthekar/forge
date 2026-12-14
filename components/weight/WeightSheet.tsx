@@ -1,28 +1,34 @@
 /**
  * WeightSheet - log, change or remove the weigh-in for the day on screen.
- * One big number box (kg, one decimal; "72,4" works too), the last weigh-in
- * underneath, and the last 30 days as a line with one sentence on the change.
+ * One big number box (one decimal; "72,4" works too) with the kg | lbs switch
+ * under it, the last weigh-in, and the last 30 days as a line with one
+ * sentence on the change. Whichever unit is on screen, kilograms are saved.
  * Saving keeps the sheet open until the server answers; a failure shows here
  * and nothing is kept back to retry later.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Sheet from '@/components/training/Sheet';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import TrendChart from '@/components/training/TrendChart';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import UnitToggle from '@/components/ui/UnitToggle';
 import { toast } from '@/lib/toast';
+import { useWeightUnit } from '@/lib/weight-unit';
 import { dayShort, relativeDay } from '@/utils/training';
 import {
   changeOver,
   changeSentence,
   chartPoints,
   formatKg,
+  formatWeight,
   lastBefore,
   parseWeight,
+  typedBodyKg,
   weighInOn,
   weightProblem,
+  weightWords,
   windowed,
   type WeighIn,
 } from '@/utils/weight';
@@ -54,6 +60,7 @@ export default function WeightSheet({
   onRemove,
   onClose,
 }: WeightSheetProps) {
+  const unit = useWeightUnit();
   const existing = points ? weighInOn(points, date) : null;
   const previous = points ? lastBefore(points, date) : null;
 
@@ -66,7 +73,7 @@ export default function WeightSheet({
   // Fresh each time it opens: the day's number if there is one
   useEffect(() => {
     if (!open) return;
-    setValue(existing ? formatKg(existing.kg) : '');
+    setValue(existing ? formatWeight(existing.kg, unit) : '');
     setProblem(null);
     setSaveError(null);
     setBusy(false);
@@ -75,21 +82,37 @@ export default function WeightSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, date]);
 
+  // Switching kg | lbs with a number in the box: the same weight, in the new unit
+  const shownIn = useRef(unit);
+  useEffect(() => {
+    const from = shownIn.current;
+    shownIn.current = unit;
+    if (from === unit) return;
+    setProblem(null);
+    setValue((current) => {
+      const typed = parseWeight(current);
+      if (typed === null) return current;
+      return formatWeight(typedBodyKg(typed, from, existing?.kg ?? null), unit);
+    });
+    // Only when the unit is switched
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit]);
+
   const month = useMemo(() => (points ? windowed(points, date, 30) : []), [points, date]);
   const change = useMemo(() => changeOver(month, 30), [month]);
 
   const save = async () => {
-    const issue = weightProblem(value);
+    const issue = weightProblem(value, unit);
     if (issue) {
       setProblem(issue);
       return;
     }
-    const kg = parseWeight(value)!;
+    const kg = typedBodyKg(parseWeight(value)!, unit, existing?.kg ?? null);
     setBusy(true);
     setSaveError(null);
     try {
       await onSave(date, kg);
-      toast.success(`Saved ${formatKg(kg)} kg`);
+      toast.success(`Saved ${weightWords(kg, unit)}`);
       setBusy(false);
       onClose();
     } catch (err) {
@@ -181,29 +204,33 @@ export default function WeightSheet({
                 enterKeyHint="done"
                 autoComplete="off"
                 autoFocus
-                placeholder={previous ? formatKg(previous.kg) : ''}
-                aria-label={`Weight in kilograms for ${dayLabel}`}
+                placeholder={previous ? formatWeight(previous.kg, unit) : ''}
+                aria-label={`Weight in ${unit === 'lbs' ? 'pounds' : 'kilograms'} for ${dayLabel}`}
                 aria-invalid={problem ? true : undefined}
                 disabled={busy}
                 className={`w-40 h-16 text-center text-4xl font-semibold tracking-tight tabular-nums text-ink bg-paper-inset rounded-card border outline-none transition duration-150 placeholder:text-ink-faint focus:bg-paper-raised ${
                   problem ? 'border-danger' : 'border-line focus:border-ink-muted'
                 }`}
               />
-              <span className="pb-3 text-base font-medium text-ink-muted">kg</span>
+              <span className="pb-3 w-7 text-base font-medium text-ink-muted">{unit}</span>
             </form>
+
+            <div className="flex justify-center mt-3">
+              <UnitToggle />
+            </div>
 
             <p className={`text-center text-xs mt-3 ${problem ? 'text-danger' : 'text-ink-muted'}`} role={problem ? 'alert' : undefined}>
               {problem ??
-                (previous ? `Last weigh-in: ${formatKg(previous.kg)} kg on ${dayShort(previous.date)}` : 'Your first weigh-in')}
+                (previous ? `Last weigh-in: ${weightWords(previous.kg, unit)} on ${dayShort(previous.date)}` : 'Your first weigh-in')}
             </p>
 
             {month.length >= 2 && (
               <div className="mt-6 animate-fade-in">
                 <div className="flex items-baseline justify-between gap-3 mb-2">
                   <div className="text-[13px] font-semibold text-ink">Last 30 days</div>
-                  {change && <div className="text-xs font-medium text-ink-soft">{changeSentence(change)}</div>}
+                  {change && <div className="text-xs font-medium text-ink-soft">{changeSentence(change, unit)}</div>}
                 </div>
-                <TrendChart points={chartPoints(month)} byDate height={110} unit="kg" formatValue={formatKg} />
+                <TrendChart points={chartPoints(month, unit)} byDate height={110} unit={unit} formatValue={formatKg} />
               </div>
             )}
 
@@ -218,7 +245,7 @@ export default function WeightSheet({
 
       <ConfirmDialog
         open={confirmRemove}
-        title={existing ? `Remove ${formatKg(existing.kg)} kg from ${removeWhen}?` : 'Remove this weigh-in?'}
+        title={existing ? `Remove ${weightWords(existing.kg, unit)} from ${removeWhen}?` : 'Remove this weigh-in?'}
         message="You can log it again any time."
         confirmLabel="Remove"
         destructive

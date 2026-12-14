@@ -11,6 +11,7 @@
  * repeated here for that reason; they follow the same rules.
  */
 
+import type { WeightUnit } from './units';
 import type {
   ClientProgram,
   ClientWorkout,
@@ -60,6 +61,11 @@ const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const formatKg = (n: number): string => String(Math.round(n * 100) / 100);
+
+/** A lifted weight in the unit on screen: "61.25" in kg, "135" in lbs (the
+ *  same sum as utils/units.ts; a test keeps the two in step) */
+const weightText = (kg: number, unit: WeightUnit): string =>
+  unit === 'lbs' ? String(Math.round(kg * 2.2046226218 * 10) / 10) : formatKg(kg);
 
 /** The Walking exercise, however it is described (the same rule as
  *  utils/training.ts; a test keeps the two in step) */
@@ -128,20 +134,20 @@ export const dayMonthOf = (ymd: string, today: string): string => {
 // ============================================
 
 /** "100 kg × 5", "12 reps", "45s" */
-export function setText(kind: ExerciseKind, set: SetNumbers): string {
+export function setText(kind: ExerciseKind, set: SetNumbers, unit: WeightUnit = 'kg'): string {
   if (kind === 'time') return set.seconds != null ? formatSeconds(set.seconds) : '';
   const reps = set.reps ?? 0;
   const weight = set.weight_kg == null ? 0 : Number(set.weight_kg);
-  if (kind === 'weight_reps' && weight > 0) return `${formatKg(weight)} kg × ${reps}`;
+  if (kind === 'weight_reps' && weight > 0) return `${weightText(weight, unit)} ${unit} × ${reps}`;
   return plural(reps, 'rep');
 }
 
 /** "100 × 5", "12 reps", "45s": the short form for "Last time" and the picker */
-export function shortSetText(kind: ExerciseKind, set: SetNumbers): string {
+export function shortSetText(kind: ExerciseKind, set: SetNumbers, unit: WeightUnit = 'kg'): string {
   if (kind === 'time') return set.seconds != null ? formatSeconds(set.seconds) : '';
   const reps = set.reps ?? 0;
   const weight = set.weight_kg == null ? 0 : Number(set.weight_kg);
-  if (kind === 'weight_reps' && weight > 0) return `${formatKg(weight)} × ${reps}`;
+  if (kind === 'weight_reps' && weight > 0) return `${weightText(weight, unit)} × ${reps}`;
   return plural(reps, 'rep');
 }
 
@@ -173,7 +179,8 @@ export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${
  * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
  */
 export function planLine(
-  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null }
+  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null },
+  unit: WeightUnit = 'kg'
 ): string {
   // A walk is its words, with no sets to count
   if (isTextOnly(block)) return lineText(block);
@@ -189,8 +196,8 @@ export function planLine(
     if (reps) bits.push(reps);
     if (block.kind === 'weight_reps') {
       const kg = targetPart(
-        block.sets.map((s) => (s.weight_kg != null ? formatKg(Number(s.weight_kg)) : null)),
-        (joined) => `${joined} kg`
+        block.sets.map((s) => (s.weight_kg != null ? weightText(Number(s.weight_kg), unit) : null)),
+        (joined) => `${joined} ${unit}`
       );
       if (kg) bits.push(kg);
     }
@@ -298,10 +305,11 @@ export function tempoSentence(t: Tempo): string {
 export function bestLine(
   kind: ExerciseKind,
   best: (SetNumbers & { date: string }) | null | undefined,
-  today: string
+  today: string,
+  unit: WeightUnit = 'kg'
 ): string {
   if (!best) return 'First time doing this one';
-  const text = setText(kind, best);
+  const text = setText(kind, best, unit);
   return text ? `Best set ${text} on ${dayMonthOf(best.date, today)}` : 'First time doing this one';
 }
 
@@ -374,13 +382,13 @@ export function nextUnfinished(
 }
 
 /** A finished exercise, folded: "Top set 100 kg × 5 · 4 of 4 sets" */
-export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string {
+export function finishedLine(block: Block, sets: LoggedSet[], extra = 0, unit: WeightUnit = 'kg'): string {
   if (isTextOnly(block)) return 'Done';
   const mine = sets.filter((s) => s.block_key === block.key);
   const { logged, rows } = blockProgress(block, sets, extra);
   const count = `${logged} of ${plural(rows, 'set')}`;
   const top = topSet(block.kind, mine);
-  const text = top ? setText(block.kind, top) : '';
+  const text = top ? setText(block.kind, top, unit) : '';
   return text ? `Top set ${text} · ${count}` : count;
 }
 
@@ -388,10 +396,11 @@ export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string
 export function foldedLine(
   block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null },
   sets: LoggedSet[],
-  extra = 0
+  extra = 0,
+  unit: WeightUnit = 'kg'
 ): string {
   const { logged, rows } = blockProgress(block, sets, extra);
-  const plan = planLine(block);
+  const plan = planLine(block, unit);
   if (isTextOnly(block)) return plan;
   return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;
 }
@@ -626,12 +635,15 @@ export const PICKER_PARTS = ['Legs', 'Glutes', 'Back', 'Chest', 'Shoulders', 'Ar
  * "last time 100 × 5" per exercise id: the top set of the latest workout
  * that logged it (training_progress lists each exercise's workouts oldest first).
  */
-export function lastTimeLabels(exercises: Pick<ProgressExercise, 'exercise_id' | 'kind' | 'sessions'>[]): Record<string, string> {
+export function lastTimeLabels(
+  exercises: Pick<ProgressExercise, 'exercise_id' | 'kind' | 'sessions'>[],
+  unit: WeightUnit = 'kg'
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const exercise of exercises) {
     for (let i = exercise.sessions.length - 1; i >= 0; i--) {
       const top = topSet(exercise.kind, exercise.sessions[i].sets);
-      const text = top ? shortSetText(exercise.kind, top) : '';
+      const text = top ? shortSetText(exercise.kind, top, unit) : '';
       if (text) {
         out[exercise.exercise_id] = `last time ${text}`;
         break;

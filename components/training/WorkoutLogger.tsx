@@ -25,15 +25,25 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import OverflowMenu, { type OverflowMenuItem } from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
+import UnitToggle from '@/components/ui/UnitToggle';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import ExercisePickerSheet, { type PickOutcome } from '@/components/training/admin/ExercisePickerSheet';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
-import type { ClientProgram, Exercise, ExerciseHistory, LoggedSet, SetTarget, TrainingSession, WorkoutBlock } from '@/types/training';
+import { useWeightUnit } from '@/lib/weight-unit';
+import type {
+  ClientProgram,
+  Exercise,
+  ExerciseHistory,
+  LoggedSet,
+  ProgressExercise,
+  SetTarget,
+  TrainingSession,
+  WorkoutBlock,
+} from '@/types/training';
 import Portal from './Portal';
 import {
   dayShort,
-  formatKg,
   lastTimeFor,
   newBests,
   parseDecimal,
@@ -76,6 +86,7 @@ import {
   tempoSentence,
 } from '@/utils/training-workout';
 import { tokens } from '@/lib/design-tokens';
+import { liftKg, liftText, sameLift, type WeightUnit } from '@/utils/units';
 
 interface WorkoutLoggerProps {
   sessionId: string;
@@ -90,6 +101,7 @@ interface WorkoutLoggerProps {
   onMove?: (session: TrainingSession) => void;
 }
 
+/** What the boxes hold. `kg` is the weight box as typed, in the unit on screen (kg or lbs). */
 type Typed = { reps: string; kg: string; seconds: string };
 type Tab = 'sets' | 'how';
 
@@ -100,19 +112,19 @@ const LIBRARY_TTL_MS = 10 * 60 * 1000;
 
 const rowKey = (blockKey: string, index: number) => `${blockKey}:${index}`;
 
-const toTyped = (set: LoggedSet): Typed => ({
+const toTyped = (set: LoggedSet, unit: WeightUnit): Typed => ({
   reps: set.reps != null ? String(set.reps) : '',
-  kg: set.weight_kg != null ? formatKg(Number(set.weight_kg)) : '',
+  kg: set.weight_kg != null ? liftText(Number(set.weight_kg), unit) : '',
   seconds: set.seconds != null ? String(set.seconds) : '',
 });
 
 /** Whether the boxes still say exactly what was saved */
-function matchesLogged(kind: WorkoutBlock['kind'], typed: Typed, set: LoggedSet): boolean {
+function matchesLogged(kind: WorkoutBlock['kind'], typed: Typed, set: LoggedSet, unit: WeightUnit): boolean {
   if (kind === 'time') return parseWhole(typed.seconds) === set.seconds;
   const repsSame = parseWhole(typed.reps) === set.reps;
   if (kind === 'reps') return repsSame;
-  const kg = typed.kg.trim() === '' ? null : parseDecimal(typed.kg);
-  return repsSame && kg === (set.weight_kg == null ? null : Number(set.weight_kg));
+  const weight = typed.kg.trim() === '' ? null : parseDecimal(typed.kg);
+  return repsSame && sameLift(weight, set.weight_kg == null ? null : Number(set.weight_kg), unit);
 }
 
 const hasTyped = (t: Typed | undefined) => !!t && (t.reps.trim() !== '' || t.kg.trim() !== '' || t.seconds.trim() !== '');
@@ -163,7 +175,13 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [fallback, setFallback] = useState<Record<string, ExerciseInfo>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [lastTimes, setLastTimes] = useState<Record<string, string> | undefined>(undefined);
+  const unit = useWeightUnit();
+  /** What the Add exercise list says about last time, once it has loaded */
+  const [lastTimeExercises, setLastTimeExercises] = useState<ProgressExercise[] | undefined>(undefined);
+  const lastTimes = useMemo(
+    () => (lastTimeExercises ? lastTimeLabels(lastTimeExercises, unit) : undefined),
+    [lastTimeExercises, unit]
+  );
   const [removingBlock, setRemovingBlock] = useState<string | null>(null);
   const [pastChoice, setPastChoice] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -179,9 +197,13 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const blockEls = useRef(new Map<string, HTMLDivElement>());
   const askedNotes = useRef(new Set<string>());
 
+  // The unit as it is right now, for a load that answers after it was switched
+  const unitNow = useRef(unit);
+  unitNow.current = unit;
+
   const seedTyped = (s: TrainingSession) => {
     const next: Record<string, Typed> = {};
-    for (const set of s.sets) next[rowKey(set.block_key, set.set_index)] = toTyped(set);
+    for (const set of s.sets) next[rowKey(set.block_key, set.set_index)] = toTyped(set, unitNow.current);
     setTyped(next);
   };
 
@@ -226,7 +248,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       lastTimesAsked.current = true;
       db.training
         .progress(userId, today)
-        .then((p) => setLastTimes(lastTimeLabels(p.exercises)))
+        .then((p) => setLastTimeExercises(p.exercises))
         .catch(() => {
           lastTimesAsked.current = false;
         });
@@ -298,6 +320,25 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     return map;
   }, [session]);
 
+  // Switching kg | lbs: every weight box keeps its weight and shows it in the
+  // new unit. A box that still shows its saved set goes back to that exact weight.
+  const shownIn = useRef(unit);
+  useEffect(() => {
+    const from = shownIn.current;
+    shownIn.current = unit;
+    if (from === unit) return;
+    setTyped((prev) => {
+      const next: Record<string, Typed> = {};
+      for (const [key, t] of Object.entries(prev)) {
+        const weight = t.kg.trim() === '' ? null : parseDecimal(t.kg);
+        next[key] = weight == null ? t : { ...t, kg: liftText(liftKg(weight, from, [logged.get(key)?.weight_kg]), unit) };
+      }
+      return next;
+    });
+    // Only when the unit is switched
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit]);
+
   const libraryById = useMemo(() => new Map((library ?? []).map((e) => [e.id, e])), [library]);
 
   // Supersets: their exercises open and fold together
@@ -365,7 +406,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         const key = rowKey(block.key, i);
         const set = logged.get(key);
         const t = typed[key];
-        if (set ? t && !matchesLogged(block.kind, t, set) : hasTyped(t)) n++;
+        if (set ? t && !matchesLogged(block.kind, t, set, unit) : hasTyped(t)) n++;
       }
     }
     return n;
@@ -447,7 +488,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const textOnly = isTextOnly(block);
 
     // A ticked set with unchanged numbers: untick it (the numbers stay in the boxes)
-    if (existing && (textOnly || matchesLogged(block.kind, current, existing))) {
+    if (existing && (textOnly || matchesLogged(block.kind, current, existing, unit))) {
       markSaving(key, true);
       setRowError(key, null);
       try {
@@ -474,7 +515,11 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     // A walk has nothing to type: its tick saves the time it was given, if any
     const resolved = textOnly
       ? ({ ok: true, set: { reps: null, weight_kg: null, seconds: targetFor(block, index)?.seconds || TEXT_ONLY_SECONDS } } as const)
-      : resolveSetEntry(block.kind, targetFor(block, index), current);
+      : // Typed back unchanged, the saved weight or last time's stays exactly what it was
+        resolveSetEntry(block.kind, targetFor(block, index), current, unit, [
+          existing?.weight_kg,
+          lastTimeFor(session.history[block.exercise_id]?.last, index)?.weight_kg,
+        ]);
     if (!resolved.ok) {
       setRowError(key, resolved.error);
       return;
@@ -485,7 +530,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     try {
       const saved = await db.training.logSet(session.id, block.key, index, resolved.set, today);
       changed.current = true;
-      setTyped((prev) => ({ ...prev, [key]: toTyped(saved) }));
+      setTyped((prev) => ({ ...prev, [key]: toTyped(saved, unitNow.current) }));
       setSession((s) => {
         if (!s) return s;
         const sets = s.sets.filter((x) => !(x.block_key === block.key && x.set_index === index));
@@ -679,12 +724,15 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const count = rowCount(block, session.sets, extra[block.key] ?? 0);
     return (
       <>
-        <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today)}</div>
+        <div className="flex items-center justify-between gap-3 mt-3 min-h-[28px]">
+          <div className="text-xs text-ink-muted tabular-nums">{bestLine(block.kind, history?.best, today, unit)}</div>
+          {block.kind === 'weight_reps' && <UnitToggle />}
+        </div>
 
         <div className={`grid ${gridCols(block.kind)} gap-2 items-center mt-3 text-[11px] text-ink-muted`}>
           <span>Set</span>
           <span>Last time</span>
-          {block.kind === 'weight_reps' && <span className="text-center">kg</span>}
+          {block.kind === 'weight_reps' && <span className="text-center">{unit}</span>}
           <span className="text-center">{block.kind === 'time' ? 'Seconds' : 'Reps'}</span>
           <span className="sr-only">Tick</span>
         </div>
@@ -699,10 +747,11 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               kind={block.kind}
               index={i}
               target={targetFor(block, i)}
-              last={last ? shortSetText(block.kind, last) : null}
+              last={last ? shortSetText(block.kind, last, unit) : null}
+              unit={unit}
               typed={t}
               logged={!!set}
-              dirty={!!set && !matchesLogged(block.kind, t, set)}
+              dirty={!!set && !matchesLogged(block.kind, t, set, unit)}
               saving={saving.has(key)}
               error={rowErrors[key] ?? null}
               disabled={readOnly}
@@ -849,7 +898,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <div className="flex items-start gap-2">
           <button type="button" onClick={() => toggleBlock(block.key)} aria-expanded className="min-w-0 flex-1 text-left">
             <span className="block text-[15px] font-semibold text-ink break-words">{block.name}</span>
-            <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(block)}</span>
+            <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(block, unit)}</span>
           </button>
           {!locked && canRemoveBlock(session, block) && (
             <OverflowMenu
@@ -905,7 +954,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{block.name}</span>
           <span className="block text-xs text-ink-muted tabular-nums mt-px">
-            {finished ? finishedLine(block, session.sets, x) : foldedLine(block, session.sets, x)}
+            {finished ? finishedLine(block, session.sets, x, unit) : foldedLine(block, session.sets, x, unit)}
           </span>
         </span>
       </button>
@@ -1005,7 +1054,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             {summary.bests.map((best) => (
               <div key={best.name} className="flex items-baseline justify-between gap-3">
                 <span className="text-sm text-ink">{best.name}</span>
-                <span className="text-sm font-medium text-ink tabular-nums">{setText(best.kind, best.set)}</span>
+                <span className="text-sm font-medium text-ink tabular-nums">{setText(best.kind, best.set, unit)}</span>
               </div>
             ))}
           </div>
@@ -1240,6 +1289,8 @@ interface SetRowProps {
   index: number;
   target: SetTarget | undefined;
   last: string | null;
+  /** The unit the weight box is typed in */
+  unit: WeightUnit;
   typed: Typed;
   logged: boolean;
   dirty: boolean;
@@ -1252,11 +1303,11 @@ interface SetRowProps {
   onTick: () => void;
 }
 
-function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error, disabled, drop = false, onChange, onTick }: SetRowProps) {
+function SetRow({ kind, index, target, last, unit, typed, logged, dirty, saving, error, disabled, drop = false, onChange, onTick }: SetRowProps) {
   // A blank box means "as targeted", so the target is the hint
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
   const repsHint = range != null ? String(range) : 'reps';
-  const kgHint = target?.weight_kg != null ? formatKg(target.weight_kg) : 'kg';
+  const kgHint = target?.weight_kg != null ? liftText(Number(target.weight_kg), unit) : unit;
   const secondsHint = target?.seconds != null ? String(target.seconds) : 'sec';
   const box = `h-10 w-full px-1 rounded-[10px] border bg-paper text-center text-[15px] font-medium text-ink tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted transition-colors duration-150 disabled:bg-paper-inset disabled:text-ink-muted ${
     error ? 'border-danger' : 'border-line'
@@ -1289,7 +1340,7 @@ function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error
             value={typed.kg}
             disabled={disabled}
             onChange={(e) => onChange({ kg: e.target.value })}
-            aria-label={`Set ${index + 1} kg`}
+            aria-label={`Set ${index + 1} ${unit}`}
           />
         )}
         {kind !== 'time' ? (

@@ -9,6 +9,7 @@
  * supabase/migrations/20261209_training.sql: keep the two in step.
  */
 
+import type { WeightUnit } from './units';
 import type {
   ClientProgram,
   ExerciseKind,
@@ -272,6 +273,26 @@ export function parseWhole(input: string): number | null {
 /** 62.5 -> "62.5", 60 -> "60", 61.25 -> "61.25" */
 export const formatKg = (n: number): string => String(Math.round(n * 100) / 100);
 
+/** A lifted weight in the unit on screen: "61.25" in kg, "135" in lbs (the
+ *  same sum as utils/units.ts; a test keeps the two in step) */
+export const weightText = (kg: number, unit: WeightUnit = 'kg'): string =>
+  unit === 'lbs' ? String(Math.round(kg * 2.2046226218 * 10) / 10) : formatKg(kg);
+
+/**
+ * A typed weight back to kilograms (two decimals, as the server keeps it).
+ * One that reads the same as a weight already known (the saved set, the
+ * target) keeps that exact weight, so seeing a weight in lbs and saving again
+ * never shifts it. In kg nothing is changed. (utils/units.ts liftKg.)
+ */
+export function typedWeightKg(typed: number, unit: WeightUnit = 'kg', known: Array<number | null | undefined> = []): number {
+  if (unit === 'kg') return typed;
+  const shown = Math.round(typed * 10) / 10;
+  for (const kg of known) {
+    if (kg != null && Math.round(Number(kg) * 2.2046226218 * 10) / 10 === shown) return Number(kg);
+  }
+  return Math.round((typed / 2.2046226218) * 100) / 100;
+}
+
 /** 45 -> "45s", 90 -> "1:30", 3600 -> "60:00" */
 export const formatSeconds = (s: number): string =>
   s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
@@ -302,20 +323,20 @@ export function singleReps(t: SetTarget): number | null {
 }
 
 /** "8-10 reps @ 60 kg", "8 reps", "60 kg", "45s", or "" for no target */
-export function targetText(kind: ExerciseKind, t: SetTarget): string {
+export function targetText(kind: ExerciseKind, t: SetTarget, unit: WeightUnit = 'kg'): string {
   if (kind === 'time') return t.seconds != null ? formatSeconds(t.seconds) : '';
   const reps = repsText(t);
   const bits: string[] = [];
   if (reps) bits.push(`${reps} reps`);
-  if (kind === 'weight_reps' && t.weight_kg != null) bits.push(reps ? `@ ${formatKg(t.weight_kg)} kg` : `${formatKg(t.weight_kg)} kg`);
+  if (kind === 'weight_reps' && t.weight_kg != null) bits.push(reps ? `@ ${weightText(t.weight_kg, unit)} ${unit}` : `${weightText(t.weight_kg, unit)} ${unit}`);
   return bits.join(' ');
 }
 
 /** "12 @ 50", "8-10", "45s": the compact form used when sets differ */
-function shortTarget(kind: ExerciseKind, t: SetTarget): string {
+function shortTarget(kind: ExerciseKind, t: SetTarget, unit: WeightUnit): string {
   if (kind === 'time') return t.seconds != null ? formatSeconds(t.seconds) : 'open';
   const reps = repsText(t) ?? 'open';
-  if (kind === 'weight_reps' && t.weight_kg != null) return `${reps} @ ${formatKg(t.weight_kg)}`;
+  if (kind === 'weight_reps' && t.weight_kg != null) return `${reps} @ ${weightText(t.weight_kg, unit)}`;
   return reps;
 }
 
@@ -362,22 +383,26 @@ export function lineText(block: Pick<WorkoutBlock, 'sets'> & { text?: string | n
 type SummaryBlock = Pick<WorkoutBlock, 'kind' | 'sets'> & { name?: string | null; text?: string | null };
 
 /** "3 sets × 8-10 reps @ 60 kg"; pyramids: "3 sets: 12 @ 50, 10 @ 55, 8 @ 60"; a text-only line: its words */
-export function blockSummary(block: SummaryBlock): string {
+export function blockSummary(block: SummaryBlock, unit: WeightUnit = 'kg'): string {
   if (isTextOnly(block)) return lineText(block);
   const n = block.sets.length;
   if (n === 0) return 'No sets';
   if (allSetsSame(block.sets)) {
-    const target = targetText(block.kind, block.sets[0]);
+    const target = targetText(block.kind, block.sets[0], unit);
     return target ? `${plural(n, 'set')} × ${target}` : plural(n, 'set');
   }
-  const unit = block.kind === 'weight_reps' && block.sets.some((s) => s.weight_kg != null) ? ' kg' : '';
-  return `${plural(n, 'set')}: ${block.sets.map((s) => shortTarget(block.kind, s)).join(', ')}${unit}`;
+  const after = block.kind === 'weight_reps' && block.sets.some((s) => s.weight_kg != null) ? ` ${unit}` : '';
+  return `${plural(n, 'set')}: ${block.sets.map((s) => shortTarget(block.kind, s, unit)).join(', ')}${after}`;
 }
 
 /** "62.5 × 8", "10 reps", "45s" */
-export function formatSet(kind: ExerciseKind, set: { reps: number | null; weight_kg: number | null; seconds: number | null }): string {
+export function formatSet(
+  kind: ExerciseKind,
+  set: { reps: number | null; weight_kg: number | null; seconds: number | null },
+  unit: WeightUnit = 'kg'
+): string {
   if (kind === 'time') return set.seconds != null ? formatSeconds(set.seconds) : '';
-  if (kind === 'weight_reps' && set.weight_kg != null && set.weight_kg > 0) return `${formatKg(set.weight_kg)} × ${set.reps ?? 0}`;
+  if (kind === 'weight_reps' && set.weight_kg != null && set.weight_kg > 0) return `${weightText(set.weight_kg, unit)} × ${set.reps ?? 0}`;
   return `${set.reps ?? 0} reps`;
 }
 
@@ -501,7 +526,11 @@ export type SetEntry = { reps: number | null; weight_kg: number | null; seconds:
 export function resolveSetEntry(
   kind: ExerciseKind,
   target: SetTarget | undefined,
-  typed: { reps: string; kg: string; seconds: string }
+  /** `kg` is the weight box as typed, in the unit on screen */
+  typed: { reps: string; kg: string; seconds: string },
+  unit: WeightUnit = 'kg',
+  /** The weight the box may already be showing (the saved set) */
+  known: Array<number | null | undefined> = []
 ): { ok: true; set: SetEntry } | { ok: false; error: string } {
   const t = target ?? {};
   if (kind === 'time') {
@@ -522,9 +551,10 @@ export function resolveSetEntry(
   if (kind === 'reps') return { ok: true, set: { reps, weight_kg: null, seconds: null } };
 
   const rawKg = typed.kg.trim();
-  const weight = rawKg ? parseDecimal(rawKg) : t.weight_kg ?? null;
-  if (rawKg && weight == null) return { ok: false, error: 'Weight should be a number, like 62.5.' };
-  if (weight != null && weight > LIMITS.weightMax) return { ok: false, error: 'Weight goes up to 1000 kg.' };
+  const shown = rawKg ? parseDecimal(rawKg) : null;
+  if (rawKg && shown == null) return { ok: false, error: `Weight should be a number, like ${unit === 'lbs' ? '135' : '62.5'}.` };
+  const weight = shown != null ? typedWeightKg(shown, unit, [...known, t.weight_kg]) : t.weight_kg ?? null;
+  if (weight != null && weight > LIMITS.weightMax) return { ok: false, error: `Weight goes up to ${unit === 'lbs' ? '2200 lbs' : '1000 kg'}.` };
   return { ok: true, set: { reps, weight_kg: weight, seconds: null } };
 }
 

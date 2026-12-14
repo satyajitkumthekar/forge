@@ -41,7 +41,8 @@ import {
   type ExerciseSummary,
   type StatTile,
 } from '@/utils/training-progress';
-import { changeInDays, changeOver, chartPoints, formatKg, windowed } from '@/utils/weight';
+import { useWeightUnit } from '@/lib/weight-unit';
+import { changeInDays, changeOver, chartPoints, formatKg, weightWords, windowed } from '@/utils/weight';
 
 interface ProgressViewProps {
   userId: string;
@@ -96,6 +97,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const [filter, setFilter] = useState<Filter | null>(null);
   const [open, setOpen] = useState<{ exercise: ProgressExercise; period: DateWindow } | null>(null);
   const weight = useBodyWeight(userId, today, refreshKey);
+  const unit = useWeightUnit();
   const request = useRef(0);
   // The coach's picker: the client's programs that have started, latest first
   const [programs, setPrograms] = useState<ClientProgram[]>([]);
@@ -271,7 +273,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
         ) : (
           <Card className="overflow-hidden divide-y divide-line-divider">
             {rows.map(({ exercise, summary }) => {
-              const change = changeLabel(summary, view === 'program');
+              const change = changeLabel(summary, view === 'program', unit);
               const when = relativeDay(summary.latest.session.date, today);
               return (
                 <button
@@ -290,7 +292,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
                   </span>
                   {who === 'coach' && <Sparkline values={sparkValues(exercise, summary)} />}
                   <span className="text-sm font-medium text-ink tabular-nums whitespace-nowrap text-right" style={who === 'coach' ? { minWidth: 76 } : undefined}>
-                    {setShort(exercise.kind, summary.latest.top)}
+                    {setShort(exercise.kind, summary.latest.top, unit)}
                   </span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="text-ink-faint shrink-0" aria-hidden>
                     <path d="M9 18l6-6-6-6" />
@@ -370,6 +372,7 @@ function Tile({ tile, index }: { tile: StatTile; index: number }) {
 
 /** The coach's body weight card: the latest weigh-in, its 30-day change and the last 90 days as a line */
 function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeight>; today: string }) {
+  const unit = useWeightUnit();
   const trend = weight.trend;
   const points = trend ? windowed(trend.points, today, CHART_DAYS) : [];
   const change = trend ? changeOver(windowed(trend.points, trend.latest.date, 30), 30) : null;
@@ -378,7 +381,7 @@ function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeigh
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-[13px] font-semibold text-ink">Body weight</h3>
         {trend && (
-          <span className="text-xs text-ink-muted tabular-nums">{change ? changeInDays(change, 30) : `${formatKg(trend.latest.kg)} kg`}</span>
+          <span className="text-xs text-ink-muted tabular-nums">{change ? changeInDays(change, 30, unit) : weightWords(trend.latest.kg, unit)}</span>
         )}
       </div>
       {!weight.loaded ? (
@@ -389,7 +392,7 @@ function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeigh
         </button>
       ) : points.length >= 2 ? (
         <div className="mt-3">
-          <TrendChart points={chartPoints(points)} byDate height={110} unit="kg" formatValue={formatKg} />
+          <TrendChart points={chartPoints(points, unit)} byDate height={110} unit={unit} formatValue={formatKg} />
         </div>
       ) : (
         <p className="text-xs text-ink-muted mt-2">{trend ? 'One weigh-in in the last 90 days.' : 'No weigh-ins yet.'}</p>
@@ -399,6 +402,7 @@ function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeigh
 }
 
 function WeightTile({ index, weight }: { index: number; weight: ReturnType<typeof useBodyWeight> }) {
+  const unit = useWeightUnit();
   const edges = `min-w-0 px-3.5 pt-[13px] pb-3 ${tileEdges(index)}`;
   if (!weight.loaded) {
     return (
@@ -433,8 +437,8 @@ function WeightTile({ index, weight }: { index: number; weight: ReturnType<typeo
     <Tile
       tile={{
         label: 'Body weight',
-        value: `${formatKg(trend.latest.kg)} kg`,
-        sub: change ? changeInDays(change, 30) : `on ${dayShort(trend.latest.date)}`,
+        value: weightWords(trend.latest.kg, unit),
+        sub: change ? changeInDays(change, 30, unit) : `on ${dayShort(trend.latest.date)}`,
       }}
       index={index}
     />

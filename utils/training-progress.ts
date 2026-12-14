@@ -17,6 +17,7 @@
  * text and shifted on UTC midnights.
  */
 
+import type { WeightUnit } from './units';
 import type {
   ExerciseKind,
   HistorySet,
@@ -66,6 +67,13 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n === 
 /** 62.5 -> "62.5", 60 -> "60", 61.25 -> "61.25" */
 const kgText = (n: number): string => String(Math.round(n * 100) / 100);
 
+/** A lifted weight as the number on screen: 61.25 in kg, 135 in lbs (the same
+ *  sum as utils/units.ts; a test keeps the two in step) */
+export const weightValue = (kg: number, unit: WeightUnit = 'kg'): number =>
+  unit === 'lbs' ? Math.round(kg * 2.2046226218 * 10) / 10 : Math.round(kg * 100) / 100;
+
+const weightText = (kg: number, unit: WeightUnit): string => (unit === 'lbs' ? String(weightValue(kg, unit)) : kgText(kg));
+
 /** 45 -> "45s", 90 -> "1:30" */
 export const secondsText = (s: number): string => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${pad(s % 60)}`);
 
@@ -104,30 +112,30 @@ export function setValue(kind: ExerciseKind, set: SetNumbers): { value: number; 
 }
 
 /** A set in full, for the exercise page: "100 kg × 5", "12 reps", "45s" */
-export function setLong(kind: ExerciseKind, set: SetNumbers): string {
+export function setLong(kind: ExerciseKind, set: SetNumbers, unit: WeightUnit = 'kg'): string {
   if (kind === 'time') return set.seconds != null ? secondsText(set.seconds) : '';
-  if (kind === 'weight_reps' && hasWeight(set)) return `${kgText(set.weight_kg as number)} kg × ${set.reps ?? 0}`;
+  if (kind === 'weight_reps' && hasWeight(set)) return `${weightText(set.weight_kg as number, unit)} ${unit} × ${set.reps ?? 0}`;
   return plural(set.reps ?? 0, 'rep');
 }
 
 /** A set in a list: "100 × 5", "12 reps", "45s" */
-export function setShort(kind: ExerciseKind, set: SetNumbers): string {
-  if (kind === 'weight_reps' && hasWeight(set)) return `${kgText(set.weight_kg as number)} × ${set.reps ?? 0}`;
-  return setLong(kind, set);
+export function setShort(kind: ExerciseKind, set: SetNumbers, unit: WeightUnit = 'kg'): string {
+  if (kind === 'weight_reps' && hasWeight(set)) return `${weightText(set.weight_kg as number, unit)} × ${set.reps ?? 0}`;
+  return setLong(kind, set, unit);
 }
 
 /** A set in the admin row: "80×8", "12" (reps only), "60s" */
-export function setCompact(kind: ExerciseKind, set: SetNumbers): string {
+export function setCompact(kind: ExerciseKind, set: SetNumbers, unit: WeightUnit = 'kg'): string {
   if (kind === 'time') return set.seconds != null ? secondsText(set.seconds) : '';
-  if (kind === 'weight_reps' && hasWeight(set)) return `${kgText(set.weight_kg as number)}×${set.reps ?? 0}`;
+  if (kind === 'weight_reps' && hasWeight(set)) return `${weightText(set.weight_kg as number, unit)}×${set.reps ?? 0}`;
   return `${set.reps ?? 0}`;
 }
 
 /** A cell of the sets table: the number, then the rest in a lighter tone
  *  ("100" " × 5"). Reps-only cells are just the reps; timed ones the time. */
-export function setCell(kind: ExerciseKind, set: SetNumbers): { main: string; rest: string } {
+export function setCell(kind: ExerciseKind, set: SetNumbers, unit: WeightUnit = 'kg'): { main: string; rest: string } {
   if (kind === 'time') return { main: set.seconds != null ? secondsText(set.seconds) : '', rest: '' };
-  if (kind === 'weight_reps' && hasWeight(set)) return { main: kgText(set.weight_kg as number), rest: ` × ${set.reps ?? 0}` };
+  if (kind === 'weight_reps' && hasWeight(set)) return { main: weightText(set.weight_kg as number, unit), rest: ` × ${set.reps ?? 0}` };
   if (kind === 'weight_reps') return { main: `${set.reps ?? 0}`, rest: ' reps' };
   return { main: `${set.reps ?? 0}`, rest: '' };
 }
@@ -238,17 +246,34 @@ export function sparkValues(exercise: Pick<ProgressExercise, 'kind' | 'sessions'
   return values.length >= 2 ? values : [];
 }
 
-const amountText = (amount: number, unit: ValueUnit): string =>
-  unit === 'kg' ? `${kgText(amount)} kg` : unit === 's' ? `${amount}s` : plural(amount, 'rep');
+/** `amount` is already in the unit on screen (see shownChange) */
+const amountText = (amount: number, unit: ValueUnit, weightUnit: WeightUnit): string =>
+  unit === 'kg' ? `${kgText(amount)} ${weightUnit}` : unit === 's' ? `${amount}s` : plural(amount, 'rep');
+
+/**
+ * How far the top set moved, in the unit on screen. In lbs it is the gap
+ * between the two weights as they are shown, so the numbers add up.
+ */
+export function shownChange(summary: Pick<ExerciseSummary, 'workouts' | 'change' | 'unit'>, weightUnit: WeightUnit = 'kg'): number | null {
+  if (summary.change === null || summary.unit !== 'kg' || weightUnit === 'kg') return summary.change;
+  const first = summary.workouts[0];
+  const latest = summary.workouts[summary.workouts.length - 1];
+  return Math.round((weightValue(latest.value, weightUnit) - weightValue(first.value, weightUnit)) * 10) / 10;
+}
 
 /** For a row in Progress: "↑ 7.5 kg", "↓ 2 reps", "↑ 15s", "same as at the
  *  start", "first time" (one workout; "first time this program" when there
  *  were workouts before it), or "" when it can't be said */
-export function changeLabel(summary: Pick<ExerciseSummary, 'workouts' | 'change' | 'unit' | 'total'>, inProgram = false): string {
+export function changeLabel(
+  summary: Pick<ExerciseSummary, 'workouts' | 'change' | 'unit' | 'total'>,
+  inProgram = false,
+  weightUnit: WeightUnit = 'kg'
+): string {
   if (summary.workouts.length === 1) return inProgram && summary.total > 1 ? 'first time this program' : 'first time';
-  if (summary.change === null) return '';
-  if (summary.change === 0) return 'same as at the start';
-  return `${summary.change > 0 ? '↑' : '↓'} ${amountText(Math.abs(summary.change), summary.unit)}`;
+  const change = shownChange(summary, weightUnit);
+  if (change === null) return '';
+  if (change === 0) return 'same as at the start';
+  return `${change > 0 ? '↑' : '↓'} ${amountText(Math.abs(change), summary.unit, weightUnit)}`;
 }
 
 /**
@@ -258,21 +283,28 @@ export function changeLabel(summary: Pick<ExerciseSummary, 'workouts' | 'change'
  *   "Same as at the start · best ever", "First time this program"
  * inProgram: the window is the current program's dates.
  */
-export function exerciseNote(summary: ExerciseSummary, kind: ExerciseKind, inProgram: boolean, today: string): string {
+export function exerciseNote(
+  summary: ExerciseSummary,
+  kind: ExerciseKind,
+  inProgram: boolean,
+  today: string,
+  weightUnit: WeightUnit = 'kg'
+): string {
   const parts: string[] = [];
+  const change = shownChange(summary, weightUnit);
   if (summary.workouts.length === 1) {
     parts.push(inProgram && summary.total > 1 ? 'first time this program' : 'first time');
-  } else if (summary.change === 0) {
+  } else if (change === 0) {
     parts.push('same as at the start');
-  } else if (summary.change !== null) {
-    const amount = `${summary.change > 0 ? '↑' : '↓'} ${amountText(Math.abs(summary.change), summary.unit)}`;
+  } else if (change !== null) {
+    const amount = `${change > 0 ? '↑' : '↓'} ${amountText(Math.abs(change), summary.unit, weightUnit)}`;
     parts.push(inProgram ? `${amount} this program` : `${amount} since ${dayMonthLabel(summary.workouts[0].session.date, today)}`);
   }
   // A very first workout is trivially the best; say it only once there's history
   if (summary.latestIsBest) {
     if (summary.total > 1) parts.push('best ever');
   } else {
-    parts.push(`best ever ${setLong(kind, summary.best.top)} on ${dayLabel(summary.best.session.date, today)}`);
+    parts.push(`best ever ${setLong(kind, summary.best.top, weightUnit)} on ${dayLabel(summary.best.session.date, today)}`);
   }
   const text = parts.join(' · ');
   return text.charAt(0).toUpperCase() + text.slice(1);

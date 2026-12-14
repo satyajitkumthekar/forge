@@ -24,6 +24,8 @@ import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
 import { carbsFatLine, carbsFatTotalLine, summarizeCarbsFat } from '@/utils/macros';
 import { photosOf } from '@/utils/food-photos';
 import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
+import { useWeightUnit } from '@/lib/weight-unit';
+import { weightWords } from '@/utils/weight';
 
 interface DayTimelineProps {
   dayName: string;
@@ -65,6 +67,7 @@ export default function DayTimeline({
   isFuture = false,
 }: DayTimelineProps) {
   const [viewing, setViewing] = useState<{ path: string; created_at: string; number: number } | null>(null);
+  const unit = useWeightUnit();
   const totalCal = entries.reduce((sum, e) => sum + e.calories, 0);
   const totalPro = entries.reduce((sum, e) => sum + e.protein, 0);
 
@@ -96,7 +99,7 @@ export default function DayTimeline({
           {dayLabel}
           {isToday && <span className="font-normal text-ink-muted"> · today</span>}
         </span>
-        {weightKg != null && <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap">{weightKg.toFixed(1)} kg</span>}
+        {weightKg != null && <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap">{weightWords(weightKg, unit)}</span>}
       </div>
 
       {hasFood ? (

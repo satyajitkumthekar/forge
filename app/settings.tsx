@@ -10,6 +10,7 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import UnitToggle from '@/components/ui/UnitToggle';
 import type { UserSettings, RateLimitStatus } from '@/types';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 
@@ -244,6 +245,15 @@ export default function SettingsScreen() {
           </div>
           </>
           )}
+
+          {/* Kilograms or pounds: applies at once, on this device, with nothing to save */}
+          <div className="pt-4 border-t border-line-divider flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-ink">Weights in</div>
+              <p className="text-xs text-ink-muted mt-0.5">Your weigh-ins and the weights in your workouts, on this device.</p>
+            </div>
+            <UnitToggle />
+          </div>
 
           {/* Sign out, at the foot of Settings */}
           <div className="pt-3 border-t border-line-divider">

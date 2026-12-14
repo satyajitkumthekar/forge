@@ -19,6 +19,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Portal from '@/components/training/Portal';
 import TrendChart from '@/components/training/TrendChart';
 import { db } from '@/lib/database';
+import { useWeightUnit } from '@/lib/weight-unit';
 import type { ProgressExercise } from '@/types/training';
 import {
   dayLabel,
@@ -30,6 +31,7 @@ import {
   setLong,
   setShort,
   setTable,
+  weightValue,
   type DateWindow,
 } from '@/utils/training-progress';
 
@@ -125,6 +127,7 @@ export function ExerciseHistoryHeader({
 }
 
 export default function ExerciseHistory({ exercise, period, today, surface, leading, trailing }: ExerciseHistoryProps) {
+  const unit = useWeightUnit();
   const summary = useMemo(() => exerciseSummary(exercise, period), [exercise, period]);
   const table = useMemo(() => setTable(exercise, period), [exercise, period]);
   const equipment = useEquipment(exercise.exercise_id);
@@ -138,8 +141,14 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
     [summary]
   );
   const points = useMemo(
-    () => charted.map((w) => ({ date: w.session.date, value: w.value, label: setShort(kind, w.top) })),
-    [charted, kind]
+    () =>
+      charted.map((w) => ({
+        date: w.session.date,
+        // A weight is drawn in the unit on screen; reps and seconds as they are
+        value: w.unit === 'kg' ? weightValue(w.value, unit) : w.value,
+        label: setShort(kind, w.top, unit),
+      })),
+    [charted, kind, unit]
   );
 
   const latestId = summary?.latest.session.session_id ?? null;
@@ -195,8 +204,8 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
       {header}
       <div className={`${body} animate-fade-in`}>
         <div className="text-xs text-ink-muted">Top set, {dayLabel(latest.session.date, today)}</div>
-        <div className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-ink mt-0.5">{setLong(kind, latest.top)}</div>
-        <div className="text-xs text-ink-soft mt-0.5">{exerciseNote(summary, kind, period !== null, today)}</div>
+        <div className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-ink mt-0.5">{setLong(kind, latest.top, unit)}</div>
+        <div className="text-xs text-ink-soft mt-0.5">{exerciseNote(summary, kind, period !== null, today, unit)}</div>
 
         {points.length > 1 && (
           <div className="mt-3.5">
@@ -268,7 +277,7 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
                         </span>
                       );
                     }
-                    const { main, rest } = setCell(kind, cell);
+                    const { main, rest } = setCell(kind, cell, unit);
                     return (
                       <span key={c} role="cell" className="text-[13px] whitespace-nowrap">
                         <span className={c === row.top ? 'font-semibold text-ink' : 'text-ink-soft'}>{main}</span>

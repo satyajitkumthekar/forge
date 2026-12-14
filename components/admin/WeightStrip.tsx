@@ -8,7 +8,8 @@ import React from 'react';
 import TrendChart from '@/components/training/TrendChart';
 import type { WeightTrend } from '@/lib/db-weight';
 import { dayShort } from '@/utils/training';
-import { changeInDays, changeOver, chartPoints, formatKg, windowed } from '@/utils/weight';
+import { useWeightUnit } from '@/lib/weight-unit';
+import { changeInDays, changeOver, chartPoints, weightWords, windowed } from '@/utils/weight';
 
 interface WeightStripProps {
   trend: WeightTrend | undefined;
@@ -19,6 +20,7 @@ interface WeightStripProps {
 }
 
 export default function WeightStrip({ trend, loading, failed, onRetry, today }: WeightStripProps) {
+  const unit = useWeightUnit();
   if (loading) {
     return (
       <span className="inline-flex items-center gap-3" aria-hidden>
@@ -48,12 +50,12 @@ export default function WeightStrip({ trend, loading, failed, onRetry, today }: 
   return (
     <span className="inline-flex items-center gap-3 animate-fade-in">
       <span className="text-xs text-ink-muted tabular-nums">
-        Weight {formatKg(latest.kg)} kg on {dayShort(latest.date)}
-        {change && ` · ${changeInDays(change, 30)}`}
+        Weight {weightWords(latest.kg, unit)} on {dayShort(latest.date)}
+        {change && ` · ${changeInDays(change, 30, unit)}`}
       </span>
       {quarter.length >= 2 && (
         <span title="Weigh-ins over the last 90 days">
-          <TrendChart points={chartPoints(quarter)} compact byDate tone="ink" dot={false} height={20} width={110} />
+          <TrendChart points={chartPoints(quarter, unit)} compact byDate tone="ink" dot={false} height={20} width={110} />
         </span>
       )}
     </span>

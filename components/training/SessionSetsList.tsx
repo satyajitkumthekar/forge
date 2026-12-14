@@ -11,6 +11,7 @@
 
 import React from 'react';
 import type { LoggedSet, TrainingSession, WorkoutBlock } from '@/types/training';
+import { useWeightUnit } from '@/lib/weight-unit';
 import { blockSummary, formatSet, isTextOnly } from '@/utils/training';
 import { dropSetNumbers, supersetPlaces } from '@/utils/training-workout';
 import { setCompact, topBeatLastTime } from '@/utils/training-progress';
@@ -49,6 +50,7 @@ function ExerciseName({
 }
 
 export default function SessionSetsList({ session, compact = false, onOpenExercise, clientName }: SessionSetsListProps) {
+  const unit = useWeightUnit();
   const blocks = session.blocks.map((block) => {
     const sets: LoggedSet[] = session.sets
       .filter((s) => s.block_key === block.key)
@@ -82,7 +84,7 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
               )}
             </div>
             <div className="text-[11px] leading-[1.4] text-ink-soft tabular-nums break-words">
-              {textOnly ? 'Done' : sets.map((set) => setCompact(block.kind, set)).join(' · ')}
+              {textOnly ? 'Done' : sets.map((set) => setCompact(block.kind, set, unit)).join(' · ')}
               {up && arrow}
             </div>
           </div>
@@ -105,7 +107,7 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
           </div>
           {sets.length > 0 ? (
             <div className="text-sm text-ink-soft tabular-nums break-words">
-              {textOnly ? 'Done' : sets.map((set) => formatSet(block.kind, set)).join(' · ')}
+              {textOnly ? 'Done' : sets.map((set) => formatSet(block.kind, set, unit)).join(' · ')}
               {up && arrow}
             </div>
           ) : (
@@ -113,7 +115,7 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
           )}
           {(!textOnly || blockSummary(block)) && (
             <div className="text-xs text-ink-muted tabular-nums break-words">
-              {textOnly ? blockSummary(block) : `Target ${blockSummary(block)}`}
+              {textOnly ? blockSummary(block) : `Target ${blockSummary(block, unit)}`}
               {dropSetNumbers(block).length ? ' · drop set' : ''}
               {places.has(block.key) ? ' · superset' : ''}
             </div>

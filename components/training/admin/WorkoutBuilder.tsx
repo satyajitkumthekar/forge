@@ -52,7 +52,6 @@ import {
   allSetsSame,
   blockSummary,
   dayShort,
-  formatKg,
   isTextOnly,
   LIMITS,
   lineText,
@@ -66,6 +65,8 @@ import {
   trainingErrorMessage,
   workoutProblem,
 } from '@/utils/training';
+import { getWeightUnit } from '@/lib/weight-unit';
+import { liftExample, liftKg, liftMaxWords, liftText, type WeightUnit } from '@/utils/units';
 
 export type BuilderTarget =
   | { kind: 'template'; workout: Workout | null; canEdit: boolean }
@@ -108,8 +109,11 @@ interface WorkoutBuilderProps {
 interface SetDraft {
   repsMin: string;
   repsMax: string;
+  /** The weight box as typed, in the unit on screen (kg or lbs) */
   kg: string;
   seconds: string;
+  /** The saved weight the box opened with: typed back unchanged, it stays exactly that */
+  kgWas?: number | null;
 }
 
 interface TempoDraft {
@@ -154,14 +158,15 @@ interface BlockDraft {
   text: string;
 }
 
-const toSetDraft = (t: SetTarget | undefined): SetDraft => ({
+const toSetDraft = (t: SetTarget | undefined, unit: WeightUnit): SetDraft => ({
   repsMin: t?.reps_min != null ? String(t.reps_min) : '',
   repsMax: t?.reps_max != null && t.reps_max !== t.reps_min ? String(t.reps_max) : '',
-  kg: t?.weight_kg != null ? formatKg(Number(t.weight_kg)) : '',
+  kg: t?.weight_kg != null ? liftText(Number(t.weight_kg), unit) : '',
   seconds: t?.seconds != null ? String(t.seconds) : '',
+  kgWas: t?.weight_kg != null ? Number(t.weight_kg) : null,
 });
 
-const toDraft = (b: WorkoutBlock): BlockDraft => ({
+const toDraft = (b: WorkoutBlock, unit: WeightUnit): BlockDraft => ({
   key: b.key,
   exercise_id: b.exercise_id,
   name: b.name,
@@ -171,8 +176,8 @@ const toDraft = (b: WorkoutBlock): BlockDraft => ({
   tempo: b.tempo ? { up: String(b.tempo.up), top: String(b.tempo.top), down: String(b.tempo.down), bottom: String(b.tempo.bottom) } : null,
   vary: b.sets.length > 1 && !allSetsSame(b.sets),
   count: String(b.sets.length || 3),
-  uniform: toSetDraft(b.sets[0]),
-  sets: b.sets.map(toSetDraft),
+  uniform: toSetDraft(b.sets[0], unit),
+  sets: b.sets.map((t) => toSetDraft(t, unit)),
   byClient: b.added_by_client === true,
   superset: b.superset ?? null,
   dropSets: dropSetNumbers(b),
@@ -201,7 +206,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-function parseSet(kind: ExerciseKind, d: SetDraft, label: string): Parsed<SetTarget> {
+function parseSet(kind: ExerciseKind, d: SetDraft, label: string, unit: WeightUnit): Parsed<SetTarget> {
   if (kind === 'time') {
     const raw = d.seconds.trim();
     if (!raw) return { ok: true, value: { seconds: null } };
@@ -223,9 +228,10 @@ function parseSet(kind: ExerciseKind, d: SetDraft, label: string): Parsed<SetTar
   if (min != null && max != null && max < min) return { ok: false, error: `${label}: a rep range goes from the lower number to the higher one.` };
   let kg: number | null = null;
   if (kind === 'weight_reps' && d.kg.trim()) {
-    kg = parseDecimal(d.kg);
-    if (kg == null) return { ok: false, error: `${label}: weight should be a number, like 62.5.` };
-    if (kg > LIMITS.weightMax) return { ok: false, error: `${label}: weight goes up to 1000 kg.` };
+    const typed = parseDecimal(d.kg);
+    if (typed == null) return { ok: false, error: `${label}: weight should be a number, like ${liftExample(unit)}.` };
+    kg = liftKg(typed, unit, [d.kgWas]);
+    if (kg > LIMITS.weightMax) return { ok: false, error: `${label}: weight goes up to ${liftMaxWords(unit)}.` };
   }
   return { ok: true, value: { reps_min: min, reps_max: max, weight_kg: kind === 'weight_reps' ? kg : null } };
 }
@@ -238,7 +244,7 @@ function parseTempoPart(raw: string, allowX: boolean): number | 'X' | null {
   return n != null && n <= LIMITS.tempoMax ? n : null;
 }
 
-function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO): Parsed<WorkoutBlock> {
+function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, unit: WeightUnit = 'kg'): Parsed<WorkoutBlock> {
   // A walk is just its words: one open set stands in for the sets it doesn't have
   if (isTextOnly(d)) {
     const text = d.text.trim();
@@ -266,14 +272,14 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO): P
     if (d.sets.length < 1 || d.sets.length > LIMITS.setsMax) return { ok: false, error: `${d.name}: give it 1 to 20 sets.` };
     sets = [];
     for (let i = 0; i < d.sets.length; i++) {
-      const parsed = parseSet(d.kind, d.sets[i], `${d.name}, set ${i + 1}`);
+      const parsed = parseSet(d.kind, d.sets[i], `${d.name}, set ${i + 1}`, unit);
       if (!parsed.ok) return parsed;
       sets.push(parsed.value);
     }
   } else {
     const count = parseWhole(d.count);
     if (count == null || count < 1 || count > LIMITS.setsMax) return { ok: false, error: `${d.name}: give it 1 to 20 sets.` };
-    const parsed = parseSet(d.kind, d.uniform, d.name);
+    const parsed = parseSet(d.kind, d.uniform, d.name, unit);
     if (!parsed.ok) return parsed;
     sets = Array.from({ length: count }, () => ({ ...parsed.value }));
   }
@@ -337,7 +343,10 @@ export default function WorkoutBuilder({
 
   const [name, setName] = useState(() => (asCopy ? `${source?.name} (copy)` : source?.name ?? ''));
   const [instructions, setInstructions] = useState(source?.instructions ?? '');
-  const [blocks, setBlocks] = useState<BlockDraft[]>(() => (source?.blocks ?? []).map(toDraft));
+  // The unit the weight boxes are typed in: read once, so the boxes and the
+  // save always agree (kilograms are what is saved either way)
+  const [unit] = useState<WeightUnit>(getWeightUnit);
+  const [blocks, setBlocks] = useState<BlockDraft[]>(() => (source?.blocks ?? []).map((b) => toDraft(b, unit)));
   // A new program workout's id, picked once so a preview and its save agree
   const [draftId] = useState(() => (target.kind === 'client' ? target.workout?.id ?? newUuid() : ''));
   const [exercises, setExercises] = useState<Exercise[] | null>(givenExercises ?? null);
@@ -420,7 +429,7 @@ export default function WorkoutBuilder({
   const collect = (): Parsed<Collected> => {
     const parsed: WorkoutBlock[] = [];
     for (const draft of blocks) {
-      const result = toBlock(draft, usualHowTo?.get(draft.exercise_id));
+      const result = toBlock(draft, usualHowTo?.get(draft.exercise_id), unit);
       if (!result.ok) return result;
       parsed.push(result.value);
     }
@@ -640,6 +649,7 @@ export default function WorkoutBuilder({
                       onChange={(patch) => updateBlock(index, patch)}
                       onMove={(by) => moveBlock(index, by)}
                       onRemove={() => removeBlock(index)}
+                      unit={unit}
                     />
                   ))}
                 </div>
@@ -774,13 +784,15 @@ interface BlockEditorProps {
   onChange: (patch: Partial<BlockDraft>) => void;
   onMove: (by: number) => void;
   onRemove: () => void;
+  /** The unit the weight boxes are typed in */
+  unit: WeightUnit;
 }
 
 /** The ink bar down the left of a superset's exercises */
 const SupersetBar = () => <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />;
 
-function BlockEditor({ block, index, last, clientName, place, usual, picking, onPick, onUngroup, onChange, onMove, onRemove }: BlockEditorProps) {
-  const preview = toBlock(block);
+function BlockEditor({ block, index, last, clientName, place, usual, picking, onPick, onUngroup, onChange, onMove, onRemove, unit }: BlockEditorProps) {
+  const preview = toBlock(block, undefined, unit);
   // What the client reads when the coach changes nothing: tempo boxes on this line come before the exercise's usual tempo
   const base = usual && { ...usual, tempo: preview.ok && preview.value.tempo ? tempoSentence(preview.value.tempo) : usual.tempo };
   const ownParts = (Object.keys(block.howTo) as HowToPart[]).filter((part) => (block.howTo[part] ?? '').trim().length > 0);
@@ -802,8 +814,8 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
   const summary = !preview.ok
     ? ''
     : textOnly
-      ? blockSummary(preview.value)
-      : `${blockSummary(preview.value)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
+      ? blockSummary(preview.value, unit)
+      : `${blockSummary(preview.value, unit)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
           preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
         }`;
   const setCount = block.vary ? block.sets.length : Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
@@ -927,7 +939,7 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
               {block.sets.map((set, i) => (
                 <div key={i} className="flex items-center gap-2 flex-wrap">
                   <span className="w-11 text-xs text-ink-muted">Set {i + 1}</span>
-                  <TargetBoxes kind={block.kind} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
+                  <TargetBoxes kind={block.kind} unit={unit} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
                   {block.sets.length > 1 && (
                     <button
                       type="button"
@@ -956,7 +968,7 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
             <div className="flex items-center gap-2 flex-wrap">
               <NumBox value={block.count} onChange={(v) => onChange({ count: v })} aria-label="Number of sets" width="w-12" />
               <span className="text-xs text-ink-muted">sets ×</span>
-              <TargetBoxes kind={block.kind} value={block.uniform} onChange={(patch) => onChange({ uniform: { ...block.uniform, ...patch } })} />
+              <TargetBoxes kind={block.kind} unit={unit} value={block.uniform} onChange={(patch) => onChange({ uniform: { ...block.uniform, ...patch } })} />
             </div>
           )}
 
@@ -1059,7 +1071,17 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
   );
 }
 
-function TargetBoxes({ kind, value, onChange }: { kind: ExerciseKind; value: SetDraft; onChange: (patch: Partial<SetDraft>) => void }) {
+function TargetBoxes({
+  kind,
+  unit,
+  value,
+  onChange,
+}: {
+  kind: ExerciseKind;
+  unit: WeightUnit;
+  value: SetDraft;
+  onChange: (patch: Partial<SetDraft>) => void;
+}) {
   if (kind === 'time') {
     return (
       <span className="flex items-center gap-1.5">
@@ -1077,8 +1099,8 @@ function TargetBoxes({ kind, value, onChange }: { kind: ExerciseKind; value: Set
       {kind === 'weight_reps' && (
         <>
           <span className="text-xs text-ink-muted">@</span>
-          <NumBox value={value.kg} onChange={(v) => onChange({ kg: v })} placeholder="kg" aria-label="Weight in kg (optional)" width="w-16" decimal />
-          <span className="text-xs text-ink-muted">kg</span>
+          <NumBox value={value.kg} onChange={(v) => onChange({ kg: v })} placeholder={unit} aria-label={`Weight in ${unit} (optional)`} width="w-16" decimal />
+          <span className="text-xs text-ink-muted">{unit}</span>
         </>
       )}
     </span>
