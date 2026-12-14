@@ -213,6 +213,19 @@ const sentence = (value: string): string => {
   return /[.!?]$/.test(capitalised) ? capitalised : `${capitalised}.`;
 };
 
+/** The sentences of a note, in the order they are read */
+function workedOut(analysis: FoodAnalysis | null | undefined, typedBy: string, shownAbove = ''): string | null {
+  if (!analysis || typeof analysis !== 'object') return null;
+  const portion = text(analysis.portion);
+  const parts = [
+    // A portion the line above already spells out isn't said twice
+    portion && !shownAbove.includes(portion) ? sentence(portion) : '',
+    analysis.from === 'client' ? `Used the numbers ${typedBy} typed.` : '',
+    sentence(text(analysis.assumed)),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
 /**
  * Under a food, once its meal's working is opened:
  * "1 katori, about 180 g. Oil not mentioned, assumed 1 tsp."
@@ -220,13 +233,16 @@ const sentence = (value: string): string => {
  * this existed).
  */
 export function workedOutLine(analysis: FoodAnalysis | null | undefined): string | null {
-  if (!analysis || typeof analysis !== 'object') return null;
-  const parts = [
-    sentence(text(analysis.portion)),
-    analysis.from === 'client' ? 'Used the numbers you typed.' : '',
-    sentence(text(analysis.assumed)),
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' ') : null;
+  return workedOut(analysis, 'you');
+}
+
+/**
+ * The same note for staff, under a food in the coach's Log view. It speaks
+ * about the client ("they typed"), and leaves out a portion that the line
+ * above it already shows ("Dal (1 katori, about 180 g)").
+ */
+export function staffWorkedOutLine(analysis: FoodAnalysis | null | undefined, shownAbove = ''): string | null {
+  return workedOut(analysis, 'they', shownAbove);
 }
 
 /** The food carries a note worth showing */

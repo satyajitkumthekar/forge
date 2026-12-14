@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ProgressReader, foodsFromAnalysis, hasWorking, lookupLine, withLookup, workedOutLine } from '../utils/plate.ts';
+import { ProgressReader, foodsFromAnalysis, hasWorking, lookupLine, staffWorkedOutLine, withLookup, workedOutLine } from '../utils/plate.ts';
 
 const dal = {
   name: 'Dal',
@@ -139,6 +139,34 @@ test('the worked-out line reads as plain sentences', () => {
     '1 bar. Used the numbers you typed.'
   );
   assert.equal(workedOutLine({ v: 1, assumed: 'size not given, assumed 1 medium bowl', from: 'estimate' }), 'Size not given, assumed 1 medium bowl.');
+});
+
+test('staff read the same note, worded about the client', () => {
+  const note = { v: 1, portion: '1 katori, about 180 g', assumed: 'Oil not mentioned, assumed 1 tsp.', from: 'estimate' };
+  // Under what the client typed: the amount the app took it to be, then what it assumed
+  assert.equal(staffWorkedOutLine(note, 'dal for lunch'), '1 katori, about 180 g. Oil not mentioned, assumed 1 tsp.');
+  assert.equal(staffWorkedOutLine(note), workedOutLine(note));
+  // A row that already shows its amount doesn't say it twice
+  assert.equal(staffWorkedOutLine(note, 'Dal (1 katori, about 180 g)'), 'Oil not mentioned, assumed 1 tsp.');
+  assert.equal(staffWorkedOutLine({ v: 1, portion: '2 medium', from: 'estimate' }, 'Roti (2 medium)'), null);
+  // Numbers the client typed themselves: "they", never "you"
+  assert.equal(staffWorkedOutLine({ v: 1, portion: '1 bar', from: 'client' }, 'protein bar (196 kcal, 22gm protein)'), '1 bar. Used the numbers they typed.');
+  // A label looked up online reads as it was saved
+  assert.equal(
+    staffWorkedOutLine({ v: 1, portion: '250 g', assumed: 'From the Epigamia label: 130 kcal, 24 g protein per 200 g.', from: 'label' }, '250 g epigamia turbo'),
+    'From the Epigamia label: 130 kcal, 24 g protein per 200 g.'
+  );
+  // The foods of one log, as they are saved and shown to staff
+  const rows = foodsFromAnalysis(totals([dal, rice, rotis]), 'dal, rice and 2 rotis');
+  for (const row of rows) {
+    const line = staffWorkedOutLine(row.analysis, row.description);
+    assert.equal(line === null || !line.includes(row.analysis.portion), true, row.description);
+    assert.equal(/[‒-―]/.test(line ?? ''), false);
+  }
+  // Shortcuts and older rows: no line
+  for (const empty of [null, undefined, {}, { v: 1, from: 'estimate' }, 'text']) {
+    assert.equal(staffWorkedOutLine(empty, 'eggs'), null, JSON.stringify(empty));
+  }
 });
 
 test('nothing to say means no line at all', () => {

@@ -6,7 +6,9 @@
  * (The meal's own total isn't repeated: the narrow column reads cleaner.)
  * Display-only: totals and colours are pure derivations.
  *
- * Table shows each food's name, Log what the client typed (and the time).
+ * Table shows each food's name. Log shows what the client typed, the time,
+ * and under it how the app worked the food out: the amount it took and what
+ * it assumed (foods the app analysed carry this; shortcuts have none).
  * Staff always see calories and protein. Carbs and fat appear only for a
  * client who is shown them, as one quiet line under the day and each food.
  * A meal logged from a photo shows it as a small picture under the meal's
@@ -23,6 +25,7 @@ import { formatLogTime, getCaloriesColor, getProteinColor } from '@/components/a
 import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
 import { carbsFatLine, carbsFatTotalLine, summarizeCarbsFat } from '@/utils/macros';
 import { photosOf } from '@/utils/food-photos';
+import { staffWorkedOutLine } from '@/utils/plate';
 import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
 import { useWeightUnit } from '@/lib/weight-unit';
 import { weightWords } from '@/utils/weight';
@@ -49,8 +52,9 @@ interface DayTimelineProps {
 
 const pill = 'h-[22px] px-2 rounded-full text-xs font-medium inline-flex items-center tabular-nums';
 
-/** How tall a day's meals get before they scroll (about five foods) */
-const MEALS_MAX_HEIGHT = 240;
+/** How tall a day's meals get before they scroll: about five foods in either
+ *  view. Log is taller, as each food also carries what the app assumed. */
+const MEALS_MAX_HEIGHT = { table: 240, log: 420 };
 
 export default function DayTimeline({
   dayName,
@@ -117,7 +121,7 @@ export default function DayTimeline({
           )}
 
           {/* A long day scrolls inside its own column, so an open row stays short */}
-          <div className="overflow-y-auto" style={{ maxHeight: MEALS_MAX_HEIGHT }}>
+          <div className="overflow-y-auto" style={{ maxHeight: MEALS_MAX_HEIGHT[viewMode] }}>
           {meals.map((meal, mealIdx) => {
             // A link that is null is a file that is gone: nothing is drawn for it
             const mealPhotos = photosOf(meal.entries).filter((photo) => photoUrls[photo.path] !== null);
@@ -151,17 +155,21 @@ export default function DayTimeline({
                 )}
                 {meal.entries.map((entry, i) => {
                   const entryCarbsFat = carbsFatLine(entry, carbsFat);
+                  const shown = viewMode === 'log' ? entry.description || entry.name : entry.name;
+                  const worked = viewMode === 'log' ? staffWorkedOutLine(entry.analysis, shown) : null;
                   return (
                     <div key={entry.id} className={`py-[5px] animate-entry-in ${i > 0 ? 'border-t border-line-divider' : ''}`}>
                       {/* break-words, never truncate: the coach must see full item names */}
                       <div className="text-xs leading-[1.3] text-ink break-words">
-                        {viewMode === 'log' ? entry.description || entry.name : entry.name}
+                        {shown}
                       </div>
                       <div className="text-[11px] text-ink-muted tabular-nums">
                         {entry.calories.toLocaleString('en-US')} · {Number(entry.protein).toFixed(0)}g
                         {viewMode === 'log' && ` · ${formatLogTime(entry.created_at, timezone)}`}
                       </div>
                       {entryCarbsFat && <div className="text-[11px] text-ink-muted tabular-nums">{entryCarbsFat}</div>}
+                      {/* What the app took the food to be and what it assumed */}
+                      {worked && <div className="mt-0.5 text-[11px] leading-[1.35] text-ink-muted break-words">{worked}</div>}
                     </div>
                   );
                 })}

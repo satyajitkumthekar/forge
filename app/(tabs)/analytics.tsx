@@ -650,9 +650,9 @@ export default function AnalyticsScreen() {
       // Update cache
       setExpandedRowsData(prev => new Map(prev).set(userId, groupedByDate));
 
-      // Initialize view mode if not set
+      // An open client starts on Log; a choice already made for them is kept
       if (!expandedRowViewMode.has(userId)) {
-        setExpandedRowViewMode(prev => new Map(prev).set(userId, 'table'));
+        setExpandedRowViewMode(prev => new Map(prev).set(userId, 'log'));
       }
     } catch (err) {
       console.error('[Analytics] Error loading weekly entries:', err);

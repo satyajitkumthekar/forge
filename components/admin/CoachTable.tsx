@@ -233,7 +233,8 @@ export default function CoachTable({
             const name = user.full_name ?? user.email;
             const training = rowTraining(user.user_id);
             const range = training?.range ?? null;
-            const viewMode = expandedRowViewMode.get(user.user_id) || 'table';
+            // An open client starts on Log: what they typed and what the app assumed
+            const viewMode = expandedRowViewMode.get(user.user_id) || 'log';
             // Training words sit on one line under the pills. A row that has any
             // keeps that line on every day, so the pills stay level across the week.
             const markers = days.map((d) => getTrainingMarker?.(user.user_id, d.key) ?? null);
