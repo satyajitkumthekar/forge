@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { isTextOnly as isTextOnlyShared, lineText as lineTextShared } from '../utils/training.ts';
 import {
   ADD_WINDOW,
   addedByClient,
@@ -20,6 +21,8 @@ import {
   dayMonthOf,
   dayTitle,
   finishedLine,
+  isTextOnly,
+  lineText,
   firstUnfinished,
   foldedLine,
   HOW_TO_MAX,
@@ -35,6 +38,7 @@ import {
   nextUnfinished,
   PICKER_PARTS,
   planLine,
+  TEXT_ONLY_SECONDS,
   repsRange,
   rowCount,
   sessionLineParts,
@@ -465,4 +469,40 @@ test('only the parts the coach changed are kept as the line\'s own', () => {
   // What is saved reads back as the same parts
   assert.deepEqual(howToFields(all), { technique: 'A', tempo: 'B', attention: 'C' });
   assert.deepEqual(howToForLine(howToText(usual), all), { technique: 'A', tempo: 'B', attention: 'C' });
+});
+
+test('a walk on the workout screen: its words, one tick, no numbers', () => {
+  const walk = { key: 'w', exercise_id: 'ex-w', name: 'Walking', kind: 'time', sets: [{ seconds: null }], text: '20 min at 15 incline, 3 kmph' };
+  const old = { key: 'o', exercise_id: 'ex-w', name: 'Walking', kind: 'time', sets: [{ seconds: 600 }] };
+  const plank = { key: 'p', exercise_id: 'ex-p', name: 'Plank', kind: 'time', sets: [{ seconds: 45 }, { seconds: 45 }] };
+
+  assert.equal(planLine(walk), '20 min at 15 incline, 3 kmph');
+  assert.equal(planLine(old), '10 min');
+  assert.equal(planLine({ ...walk, text: '' }), '');
+  assert.equal(planLine(plank), '2 sets · 45s');
+
+  // Folded: the words before it is ticked, Done after
+  assert.equal(foldedLine(walk, []), '20 min at 15 incline, 3 kmph');
+  const ticked = [{ ...set('w', 0, null, null, TEXT_ONLY_SECONDS) }];
+  assert.equal(blockProgress(walk, ticked).finished, true);
+  assert.equal(finishedLine(walk, ticked), 'Done');
+  assert.equal(finishedLine(plank, [set('p', 0, null, null, 45), set('p', 1, null, null, 50)]), 'Top set 50s · 2 of 2 sets');
+  assert.ok(TEXT_ONLY_SECONDS >= 1 && TEXT_ONLY_SECONDS <= 86400);
+
+  // One tick finishes it, even if it was saved with three sets (a client's own add)
+  const added = { ...walk, key: 'c', sets: [{}, {}, {}] };
+  assert.equal(rowCount(added, []), 1);
+  assert.equal(blockProgress(added, [set('c', 0, null, null, TEXT_ONLY_SECONDS)]).finished, true);
+  assert.deepEqual(setProgress([added, plank], [set('c', 0, null, null, TEXT_ONLY_SECONDS)]), { done: 1, total: 3 });
+
+  // utils/training.ts repeats these two helpers: both files must agree
+  const names = ['Walking', ' walk ', 'Incline walk', 'Treadmill walking', 'Brisk outdoor walk', "Farmer's walk", 'Bear walk', 'Walking lunge', 'Walking high knees', 'Running', 'Cycling', 'Plank', 'Wall sit', "Farmer's carry", 'Sidewalk stretch', ''];
+  for (const name of names) {
+    for (const kind of ['time', 'reps', 'weight_reps']) {
+      assert.equal(isTextOnly({ kind, name }), isTextOnlyShared({ kind, name }), `${kind} ${name}`);
+    }
+  }
+  for (const b of [walk, old, plank, { sets: [{}] }, { sets: [{ seconds: 90 }], text: null }, { sets: [{ seconds: 600 }], text: '' }]) {
+    assert.equal(lineText(b), lineTextShared(b));
+  }
 });

@@ -56,6 +56,10 @@ export interface WorkoutBlock {
    *  the coach changed for this workout, as labelled lines. Absent = the
    *  exercise's usual text from the library. */
   how_to?: string | null;
+  /** Only on a line that is just words (a walk, see isTextOnly): what to do,
+   *  as the coach typed it, e.g. "20 min at 15 incline, 3 kmph". Such a line
+   *  has no sets or reps to fill in: the client reads it and ticks it done. */
+  text?: string | null;
   tempo?: Tempo | null;
   sets: SetTarget[];
   /** Only on a day's workout: the client added this exercise themself. The

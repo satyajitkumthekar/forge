@@ -11,7 +11,7 @@
 
 import React from 'react';
 import type { LoggedSet, TrainingSession, WorkoutBlock } from '@/types/training';
-import { blockSummary, formatSet } from '@/utils/training';
+import { blockSummary, formatSet, isTextOnly } from '@/utils/training';
 import { dropSetNumbers, supersetPlaces } from '@/utils/training-workout';
 import { setCompact, topBeatLastTime } from '@/utils/training-progress';
 
@@ -53,8 +53,10 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
     const sets: LoggedSet[] = session.sets
       .filter((s) => s.block_key === block.key)
       .sort((a, b) => a.set_index - b.set_index);
-    const up = topBeatLastTime(block.kind, sets, session.history[block.exercise_id]?.last?.sets);
-    return { block, sets, up };
+    // A walk is ticked, not measured: no numbers to show and none to beat
+    const textOnly = isTextOnly(block);
+    const up = !textOnly && topBeatLastTime(block.kind, sets, session.history[block.exercise_id]?.last?.sets);
+    return { block, sets, up, textOnly };
   });
 
   const arrow = (
@@ -71,16 +73,16 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
     const waiting = blocks.filter((b) => b.sets.length === 0);
     return (
       <div className="space-y-[5px]">
-        {logged.map(({ block, sets, up }) => (
+        {logged.map(({ block, sets, up, textOnly }) => (
           <div key={block.key}>
             <div className="leading-[1.35]">
-              <ExerciseName block={block} compact onOpenExercise={onOpenExercise} />
+              <ExerciseName block={block} compact onOpenExercise={textOnly ? undefined : onOpenExercise} />
               {block.added_by_client && session.origin !== 'client' && (
                 <span className="text-[11px] text-ink-muted"> · added by {clientName || 'the client'}</span>
               )}
             </div>
             <div className="text-[11px] leading-[1.4] text-ink-soft tabular-nums break-words">
-              {sets.map((set) => setCompact(block.kind, set)).join(' · ')}
+              {textOnly ? 'Done' : sets.map((set) => setCompact(block.kind, set)).join(' · ')}
               {up && arrow}
             </div>
           </div>
@@ -96,24 +98,26 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
 
   return (
     <div className="space-y-3">
-      {blocks.map(({ block, sets, up }) => (
+      {blocks.map(({ block, sets, up, textOnly }) => (
         <div key={block.key}>
           <div>
-            <ExerciseName block={block} compact={false} onOpenExercise={onOpenExercise} />
+            <ExerciseName block={block} compact={false} onOpenExercise={textOnly ? undefined : onOpenExercise} />
           </div>
           {sets.length > 0 ? (
             <div className="text-sm text-ink-soft tabular-nums break-words">
-              {sets.map((set) => formatSet(block.kind, set)).join(' · ')}
+              {textOnly ? 'Done' : sets.map((set) => formatSet(block.kind, set)).join(' · ')}
               {up && arrow}
             </div>
           ) : (
             <div className="text-xs text-ink-muted">Not logged</div>
           )}
-          <div className="text-xs text-ink-muted tabular-nums">
-            Target {blockSummary(block)}
-            {dropSetNumbers(block).length ? ' · drop set' : ''}
-            {places.has(block.key) ? ' · superset' : ''}
-          </div>
+          {(!textOnly || blockSummary(block)) && (
+            <div className="text-xs text-ink-muted tabular-nums break-words">
+              {textOnly ? blockSummary(block) : `Target ${blockSummary(block)}`}
+              {dropSetNumbers(block).length ? ' · drop set' : ''}
+              {places.has(block.key) ? ' · superset' : ''}
+            </div>
+          )}
         </div>
       ))}
     </div>

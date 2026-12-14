@@ -12,6 +12,8 @@ import {
   addDays,
   assignmentPreview,
   blockSummary,
+  isTextOnly,
+  lineText,
   cardioTargetOn,
   dayLong,
   dayShort,
@@ -36,6 +38,7 @@ import {
   tempoCode,
   tempoWords,
   trainingErrorMessage,
+  totalSets,
   unloggedSetCount,
   weekOfLabel,
   weekRangeLabel,
@@ -303,4 +306,45 @@ test('who may open the Program part: staff always, a client only once the owner 
   assert.equal(programAccess({ staff: false, enabled: true, checked: false }), 'yes');
   assert.equal(programAccess({ staff: true, enabled: false, checked: false }), 'yes');
   assert.equal(programAccess({ staff: false, enabled: false, checked: false }), 'checking');
+});
+
+test('a walk is a line of words: no sets, the coach types what to do', () => {
+  // The Walking exercise, however it is described
+  for (const name of ['Walking', 'walking', ' Walk ', 'Incline walk', 'Incline walking', 'Treadmill walk', 'Brisk outdoor walk']) {
+    assert.equal(isTextOnly({ kind: 'time', name }), true, name);
+  }
+  // Timed holds, carries and drills keep their sets and seconds, even with "walk" in the name
+  for (const name of ['Plank', 'Wall sit', 'Deep squat hold', 'Bar hang', "Farmer's carry", "Farmer's walk", 'Bear walk', 'Monster walk', 'Walking high knees', 'Sidewalk stretch', 'Running', 'Cycling', 'Cardio']) {
+    assert.equal(isTextOnly({ kind: 'time', name }), false, name);
+  }
+  // A weighted or counted exercise is never one, whatever it is called
+  assert.equal(isTextOnly({ kind: 'weight_reps', name: 'Walking' }), false);
+  assert.equal(isTextOnly({ kind: 'weight_reps', name: 'Walking lunge' }), false);
+  assert.equal(isTextOnly({ kind: 'reps', name: 'Walk' }), false);
+  assert.equal(isTextOnly({ kind: 'time' }), false);
+
+  // What the coach typed, trimmed
+  assert.equal(lineText({ sets: [{ seconds: null }], text: '  20 min at 15 incline, 3 kmph ' }), '20 min at 15 incline, 3 kmph');
+  // A line saved before it had a box reads as its minutes
+  assert.equal(lineText({ sets: [{ seconds: 600 }] }), '10 min');
+  assert.equal(lineText({ sets: [{ seconds: 1200 }], text: null }), '20 min');
+  assert.equal(lineText({ sets: [{ seconds: 90 }] }), '1 min 30 sec');
+  assert.equal(lineText({ sets: [{ seconds: 45 }] }), '45 sec');
+  // Cleared by the coach stays cleared, even if an old time is still there
+  assert.equal(lineText({ sets: [{ seconds: 600 }], text: '' }), '');
+  assert.equal(lineText({ sets: [{}] }), '');
+
+  // The summary is the words, never "1 set × 10:00"
+  assert.equal(blockSummary({ kind: 'time', name: 'Walking', sets: [{ seconds: 600 }] }), '10 min');
+  assert.equal(blockSummary({ kind: 'time', name: 'Walking', sets: [{ seconds: null }], text: '10 min before, 20 min after' }), '10 min before, 20 min after');
+  assert.equal(blockSummary({ kind: 'time', name: 'Plank', sets: [{ seconds: 45 }] }), '1 set × 45s');
+});
+
+test('a walk counts as one tick, however many sets it was saved with', () => {
+  const squat = { key: 'a', exercise_id: 'e1', name: 'Back squat', kind: 'weight_reps', notes: null, sets: [{}, {}, {}] };
+  const walk = { key: 'w', exercise_id: 'e2', name: 'Walking', kind: 'time', notes: null, sets: [{}, {}, {}] };
+  assert.equal(totalSets([squat, walk]), 4);
+  assert.equal(unloggedSetCount({ blocks: [squat, walk], sets: [] }), 4);
+  const ticked = { block_key: 'w', set_index: 0, reps: null, weight_kg: null, seconds: 60 };
+  assert.equal(unloggedSetCount({ blocks: [squat, walk], sets: [ticked] }), 3);
 });

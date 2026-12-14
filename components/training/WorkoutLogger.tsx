@@ -53,6 +53,7 @@ import {
   dropSetHow,
   dropSetNumbers,
   finishedLine,
+  isTextOnly,
   firstUnfinished,
   foldedLine,
   howToFields,
@@ -65,6 +66,7 @@ import {
   supersetPlaces,
   supersetSentence,
   planLine,
+  TEXT_ONLY_SECONDS,
   rowCount,
   sessionWeekLabel,
   setProgress,
@@ -442,8 +444,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const existing = logged.get(key);
     const current = typed[key] ?? EMPTY;
 
+    const textOnly = isTextOnly(block);
+
     // A ticked set with unchanged numbers: untick it (the numbers stay in the boxes)
-    if (existing && matchesLogged(block.kind, current, existing)) {
+    if (existing && (textOnly || matchesLogged(block.kind, current, existing))) {
       markSaving(key, true);
       setRowError(key, null);
       try {
@@ -467,7 +471,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       return;
     }
 
-    const resolved = resolveSetEntry(block.kind, targetFor(block, index), current);
+    // A walk has nothing to type: its tick saves the time it was given, if any
+    const resolved = textOnly
+      ? ({ ok: true, set: { reps: null, weight_kg: null, seconds: targetFor(block, index)?.seconds || TEXT_ONLY_SECONDS } } as const)
+      : resolveSetEntry(block.kind, targetFor(block, index), current);
     if (!resolved.ok) {
       setRowError(key, resolved.error);
       return;
@@ -721,6 +728,34 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     );
   };
 
+  /** A walk: nothing to fill in, one tick when it is done */
+  const renderDone = (block: WorkoutBlock) => {
+    const key = rowKey(block.key, 0);
+    const isLogged = logged.has(key);
+    const isSaving = saving.has(key);
+    const error = rowErrors[key] ?? null;
+    return (
+      <>
+        <div className="flex items-center justify-between gap-3 h-12 mt-2">
+          <span className="text-sm text-ink">{isLogged ? 'Done' : 'Tick it when you have done it'}</span>
+          <TickButton
+            look={tickLook({ saving: isSaving, ticked: isLogged, error: !!error, ready: false, disabled: readOnly })}
+            saving={isSaving}
+            disabled={readOnly || isSaving}
+            pressed={isLogged}
+            label={isLogged ? `Untick ${block.name}` : `Tick ${block.name} as done`}
+            onTick={() => tick(block, 0)}
+          />
+        </div>
+        {error && (
+          <p className="pb-1.5 text-[11px] text-danger" role="alert">
+            {error}
+          </p>
+        )}
+      </>
+    );
+  };
+
   const renderHow = (block: WorkoutBlock) => {
     const info = exerciseInfo(block.exercise_id);
     // The line's own parts where the coach changed them for this workout, the exercise's usual ones otherwise
@@ -839,12 +874,12 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                 tab === t ? 'text-ink shadow-[inset_0_-2px_0_#141414]' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              {t === 'sets' ? 'Sets' : 'How to do it'}
+              {t === 'sets' ? (isTextOnly(block) ? 'To do' : 'Sets') : 'How to do it'}
             </button>
           ))}
         </div>
         <div role="tabpanel" id={`${ids[tab]}-panel`} aria-labelledby={`${ids[tab]}-tab`}>
-          {tab === 'sets' ? renderSets(block, session.history?.[block.exercise_id]) : renderHow(block)}
+          {tab !== 'sets' ? renderHow(block) : isTextOnly(block) ? renderDone(block) : renderSets(block, session.history?.[block.exercise_id])}
         </div>
       </div>
     );
@@ -1158,6 +1193,48 @@ const DropDot = () => (
   <span aria-hidden className="inline-block rounded-full shrink-0" style={{ width: 6, height: 6, background: tokens.colors.alert.DEFAULT }} />
 );
 
+/** How the round tick looks in each state */
+function tickLook(state: { saving: boolean; ticked: boolean; error: boolean; ready: boolean; disabled: boolean }): string {
+  return state.saving
+    ? 'border-[1.5px] border-line-strong'
+    : state.ticked
+      ? 'bg-ink text-white'
+      : state.error
+        ? 'border-[1.5px] border-danger text-danger'
+        : state.ready
+          ? 'border-[1.5px] border-ink text-ink'
+          : state.disabled
+            ? 'border-[1.5px] border-line text-transparent'
+            : 'border-[1.5px] border-line-strong text-line-strong group-hover:border-ink-muted';
+}
+
+/** The round tick at the end of a set row, and of a line that is just words */
+function TickButton({ look, saving, disabled, pressed, label, onTick }: { look: string; saving: boolean; disabled: boolean; pressed: boolean; label: string; onTick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onTick}
+      disabled={disabled}
+      aria-label={label}
+      aria-pressed={pressed}
+      className="group h-11 w-11 -mx-1 justify-self-center flex items-center justify-center rounded-full disabled:cursor-not-allowed"
+    >
+      <span className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors duration-150 ${look}`}>
+        {saving ? (
+          <svg className="animate-spin h-4 w-4 text-ink-muted" viewBox="0 0 24 24" aria-hidden="true">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+        ) : (
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        )}
+      </span>
+    </button>
+  );
+}
+
 interface SetRowProps {
   kind: WorkoutBlock['kind'];
   index: number;
@@ -1191,17 +1268,7 @@ function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error
       onTick();
     }
   };
-  const look = saving
-    ? 'border-[1.5px] border-line-strong'
-    : logged && !dirty
-      ? 'bg-ink text-white'
-      : error
-        ? 'border-[1.5px] border-danger text-danger'
-        : dirty || hasTyped(typed)
-          ? 'border-[1.5px] border-ink text-ink'
-          : disabled
-            ? 'border-[1.5px] border-line text-transparent'
-            : 'border-[1.5px] border-line-strong text-line-strong group-hover:border-ink-muted';
+  const look = tickLook({ saving, ticked: logged && !dirty, error: !!error, ready: dirty || hasTyped(typed), disabled });
 
   return (
     <div>
@@ -1250,27 +1317,14 @@ function SetRow({ kind, index, target, last, typed, logged, dirty, saving, error
             aria-label={`Set ${index + 1} seconds`}
           />
         )}
-        <button
-          type="button"
-          onClick={onTick}
+        <TickButton
+          look={look}
+          saving={saving}
           disabled={disabled || saving}
-          aria-label={logged ? (dirty ? `Save the change to set ${index + 1}` : `Untick set ${index + 1}`) : `Tick set ${index + 1}`}
-          aria-pressed={logged && !dirty}
-          className="group h-11 w-11 -mx-1 justify-self-center flex items-center justify-center rounded-full disabled:cursor-not-allowed"
-        >
-          <span className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors duration-150 ${look}`}>
-            {saving ? (
-              <svg className="animate-spin h-4 w-4 text-ink-muted" viewBox="0 0 24 24" aria-hidden="true">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-            ) : (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
-              </svg>
-            )}
-          </span>
-        </button>
+          pressed={logged && !dirty}
+          label={logged ? (dirty ? `Save the change to set ${index + 1}` : `Untick set ${index + 1}`) : `Tick set ${index + 1}`}
+          onTick={onTick}
+        />
       </div>
       {error && (
         <p className="pb-1.5 text-[11px] text-danger" role="alert">

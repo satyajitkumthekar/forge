@@ -49,6 +49,7 @@ export const LIMITS = {
   phasesMax: 6,
   weeksMax: 52,
   cardioMinutesMax: 600,
+  lineTextMax: 200,
 } as const;
 
 // ============================================
@@ -326,8 +327,43 @@ const sameTarget = (a: SetTarget, b: SetTarget) =>
 
 export const allSetsSame = (sets: SetTarget[]): boolean => sets.every((s) => sameTarget(s, sets[0]));
 
-/** "3 sets × 8-10 reps @ 60 kg"; pyramids: "3 sets: 12 @ 50, 10 @ 55, 8 @ 60" */
-export function blockSummary(block: Pick<WorkoutBlock, 'kind' | 'sets'>): string {
+/** The Walking exercise, however it is described: "Walking", "Incline walk",
+ *  "Treadmill walking". Not a carry or a drill that only has "walk" in its name. */
+const WALK_NAME = /^(?:(?:incline|treadmill|outdoor|brisk)\s+)*walk(?:ing)?$/i;
+
+/**
+ * A line that is just words. A walk has no sets or reps, so the coach types
+ * what to do in one plain box and the client ticks it done. Every other
+ * exercise keeps its sets.
+ */
+export function isTextOnly(line: { kind: ExerciseKind; name?: string | null }): boolean {
+  return line.kind === 'time' && WALK_NAME.test((line.name ?? '').trim());
+}
+
+/** "10 min", "1 min 30 sec", "45 sec" */
+function minutesWords(seconds: number): string {
+  const min = Math.floor(seconds / 60);
+  const sec = seconds % 60;
+  if (min === 0) return `${sec} sec`;
+  return sec ? `${min} min ${sec} sec` : `${min} min`;
+}
+
+/**
+ * The words of a text-only line: what the coach typed. A line saved before it
+ * had a box reads as its minutes ("10 min"), so nothing the coach set is lost.
+ */
+export function lineText(block: Pick<WorkoutBlock, 'sets'> & { text?: string | null }): string {
+  if (typeof block.text === 'string') return block.text.trim();
+  const seconds = block.sets[0]?.seconds;
+  return seconds ? minutesWords(seconds) : '';
+}
+
+/** A line as the summaries read it: its kind and sets, and for a text-only line its name and words */
+type SummaryBlock = Pick<WorkoutBlock, 'kind' | 'sets'> & { name?: string | null; text?: string | null };
+
+/** "3 sets × 8-10 reps @ 60 kg"; pyramids: "3 sets: 12 @ 50, 10 @ 55, 8 @ 60"; a text-only line: its words */
+export function blockSummary(block: SummaryBlock): string {
+  if (isTextOnly(block)) return lineText(block);
   const n = block.sets.length;
   if (n === 0) return 'No sets';
   if (allSetsSame(block.sets)) {
@@ -382,13 +418,16 @@ export const STATE_LABELS: Record<SessionState, string> = {
   removed: 'Removed',
 };
 
-export const totalSets = (blocks: WorkoutBlock[]): number => blocks.reduce((sum, b) => sum + b.sets.length, 0);
+/** Sets a line asks for: a walk is one tick, however it was saved */
+const plannedSets = (block: Pick<WorkoutBlock, 'kind' | 'name' | 'sets'>): number => (isTextOnly(block) ? 1 : block.sets.length);
+
+export const totalSets = (blocks: WorkoutBlock[]): number => blocks.reduce((sum, b) => sum + plannedSets(b), 0);
 
 /** How many target sets have no logged set yet (extra sets are counted as done) */
 export function unloggedSetCount(session: Pick<TrainingSession, 'blocks' | 'sets'>): number {
   let missing = 0;
   for (const block of session.blocks) {
-    for (let i = 0; i < block.sets.length; i++) {
+    for (let i = 0; i < plannedSets(block); i++) {
       if (!session.sets.some((s) => s.block_key === block.key && s.set_index === i)) missing++;
     }
   }

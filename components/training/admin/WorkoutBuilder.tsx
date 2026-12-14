@@ -53,7 +53,9 @@ import {
   blockSummary,
   dayShort,
   formatKg,
+  isTextOnly,
   LIMITS,
+  lineText,
   newBlockKey,
   parseDecimal,
   parseWhole,
@@ -148,6 +150,8 @@ interface BlockDraft {
   dropSets: number[];
   /** Seconds to rest after each set, as typed; null when no rest is set */
   rest: string | null;
+  /** A text-only line (a walk): what to do, as typed in its one box */
+  text: string;
 }
 
 const toSetDraft = (t: SetTarget | undefined): SetDraft => ({
@@ -173,6 +177,7 @@ const toDraft = (b: WorkoutBlock): BlockDraft => ({
   superset: b.superset ?? null,
   dropSets: dropSetNumbers(b),
   rest: b.rest_seconds ? String(b.rest_seconds) : null,
+  text: isTextOnly(b) ? lineText(b) : '',
 });
 
 const fromExercise = (e: Exercise): BlockDraft => ({
@@ -191,6 +196,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   superset: null,
   dropSets: [],
   rest: null,
+  text: '',
 });
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -233,6 +239,28 @@ function parseTempoPart(raw: string, allowX: boolean): number | 'X' | null {
 }
 
 function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO): Parsed<WorkoutBlock> {
+  // A walk is just its words: one open set stands in for the sets it doesn't have
+  if (isTextOnly(d)) {
+    const text = d.text.trim();
+    if (text.length > LIMITS.lineTextMax) return { ok: false, error: `${d.name}: keep it to ${LIMITS.lineTextMax} characters.` };
+    const howTo = ownHowToText(d.howTo, usual);
+    if (howTo.length > LIMITS.instructionsMax) return { ok: false, error: `${d.name}: How to do it can be up to 2,000 characters.` };
+    return {
+      ok: true,
+      value: {
+        key: d.key,
+        exercise_id: d.exercise_id,
+        name: d.name,
+        kind: d.kind,
+        notes: null,
+        ...(howTo ? { how_to: howTo } : {}),
+        text,
+        tempo: null,
+        sets: [{ seconds: null }],
+        ...(d.superset ? { superset: d.superset } : {}),
+      },
+    };
+  }
   let sets: SetTarget[];
   if (d.vary) {
     if (d.sets.length < 1 || d.sets.length > LIMITS.setsMax) return { ok: false, error: `${d.name}: give it 1 to 20 sets.` };
@@ -513,7 +541,8 @@ export default function WorkoutBuilder({
           ? 'Save workout'
           : 'Add to library';
 
-  const setCount = blocks.reduce((sum, b) => sum + (b.vary ? b.sets.length : parseWhole(b.count) ?? 0), 0);
+  // A walk is one tick, whatever its hidden set boxes hold
+  const setCount = blocks.reduce((sum, b) => sum + (isTextOnly(b) ? 1 : b.vary ? b.sets.length : parseWhole(b.count) ?? 0), 0);
   const clientName = target.kind === 'template' ? null : target.clientName;
 
   return (
@@ -769,14 +798,60 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
   ];
 
   const drops = preview.ok ? dropSetNumbers(preview.value) : [];
-  const summary = preview.ok
-    ? `${blockSummary(preview.value)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
-        preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
-      }`
-    : '';
+  const textOnly = isTextOnly(block);
+  const summary = !preview.ok
+    ? ''
+    : textOnly
+      ? blockSummary(preview.value)
+      : `${blockSummary(preview.value)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
+          preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
+        }`;
   const setCount = block.vary ? block.sets.length : Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
   // A drop set on a set that is no longer there doesn't count
   const dropOn = block.kind === 'weight_reps' && block.dropSets.some((n) => n <= setCount);
+
+  // How to do it, as the client reads it: the same boxes for every kind of line
+  const howToBoxes = (
+    <div className="space-y-2.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-xs text-ink-muted">How to do it, as {clientName ?? 'the client'} reads it. A change here is for this workout only.</span>
+        <button type="button" onClick={() => onChange({ howToOpen: false })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink shrink-0">
+          Hide
+        </button>
+      </div>
+      {base ? (
+        <>
+          <TextArea
+            id={`how-technique-${block.key}`}
+            label="Technique"
+            value={block.howTo.technique ?? base.technique}
+            onChange={(v) => setHowTo('technique', v)}
+            max={HOW_TO_MAX.technique}
+            rows={3}
+          />
+          <TextArea
+            id={`how-tempo-${block.key}`}
+            label="Tempo"
+            value={block.howTo.tempo ?? base.tempo}
+            onChange={(v) => setHowTo('tempo', v)}
+            max={HOW_TO_MAX.tempo}
+            rows={1}
+          />
+          <TextArea
+            id={`how-attention-${block.key}`}
+            label="Attention"
+            value={block.howTo.attention ?? base.attention}
+            onChange={(v) => setHowTo('attention', v)}
+            max={HOW_TO_MAX.attention}
+            rows={3}
+          />
+          {ownParts.length > 0 && <QuietButton onPress={() => onChange({ howTo: USUAL_HOW_TO })}>Use the usual text</QuietButton>}
+        </>
+      ) : (
+        <p className="text-xs text-ink-muted">Loading…</p>
+      )}
+    </div>
+  );
 
   // Making a superset: every exercise is one row to tick
   if (picking !== null) {
@@ -792,7 +867,7 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
         <TickBox on={picking} size={18} />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{block.name}</span>
-          <span className="block text-xs text-ink-muted mt-px tabular-nums">{place ? `${summary} · in a superset` : summary}</span>
+          <span className="block text-xs text-ink-muted mt-px tabular-nums">{[summary, place ? 'in a superset' : ''].filter(Boolean).join(' · ')}</span>
         </span>
       </button>
     );
@@ -811,191 +886,175 @@ function BlockEditor({ block, index, last, clientName, place, usual, picking, on
         <span className="w-5 shrink-0 pt-px text-[13px] text-ink-muted tabular-nums">{index + 1}</span>
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-medium text-ink break-words">{block.name}</div>
-          <div className="text-xs text-ink-muted mt-px tabular-nums">
-            {preview.ok ? (
-              summary
-            ) : (
-              <span className="text-danger">{preview.error.replace(`${block.name}: `, '').replace(`${block.name}, `, '')}</span>
-            )}
-            {block.byClient && clientName ? ` · added by ${clientName}` : ''}
-          </div>
+          {/* A walk's words are in its box below, so they are not repeated here */}
+          {textOnly && preview.ok ? (
+            block.byClient && clientName ? <div className="text-xs text-ink-muted mt-px">Added by {clientName}</div> : null
+          ) : (
+            <div className="text-xs text-ink-muted mt-px tabular-nums">
+              {preview.ok ? (
+                summary
+              ) : (
+                <span className="text-danger">{preview.error.replace(`${block.name}: `, '').replace(`${block.name}, `, '')}</span>
+              )}
+              {block.byClient && clientName ? ` · added by ${clientName}` : ''}
+            </div>
+          )}
         </div>
         <OverflowMenu items={menu} accessibilityLabel={`More for ${block.name}`} className="-mr-3 -mt-2.5" />
       </div>
 
-      <div className="mt-3 pl-8 space-y-3">
-        {block.vary ? (
-          <div className="space-y-2">
-            {block.sets.map((set, i) => (
-              <div key={i} className="flex items-center gap-2 flex-wrap">
-                <span className="w-11 text-xs text-ink-muted">Set {i + 1}</span>
-                <TargetBoxes kind={block.kind} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
-                {block.sets.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({
-                        sets: block.sets.filter((_, j) => j !== i),
-                        // The drop sets after it move up one
-                        dropSets: block.dropSets.filter((n) => n !== i + 1).map((n) => (n > i + 1 ? n - 1 : n)),
-                      })
-                    }
-                    aria-label={`Remove set ${i + 1}`}
-                    className="w-8 h-8 flex items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-paper-inset transition-colors duration-150"
-                  >
-                    <CloseIcon />
-                  </button>
-                )}
-              </div>
-            ))}
-            {block.sets.length < LIMITS.setsMax && (
-              <QuietButton onPress={() => onChange({ sets: [...block.sets, { ...(block.sets[block.sets.length - 1] ?? block.uniform) }] })}>
-                Add a set
-              </QuietButton>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 flex-wrap">
-            <NumBox value={block.count} onChange={(v) => onChange({ count: v })} aria-label="Number of sets" width="w-12" />
-            <span className="text-xs text-ink-muted">sets ×</span>
-            <TargetBoxes kind={block.kind} value={block.uniform} onChange={(patch) => onChange({ uniform: { ...block.uniform, ...patch } })} />
-          </div>
-        )}
-
-        {block.tempo && (
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-11 text-xs text-ink-muted">Tempo</span>
-              {(
-                [
-                  ['up', 'Up'],
-                  ['top', 'Top'],
-                  ['down', 'Down'],
-                  ['bottom', 'Bottom'],
-                ] as const
-              ).map(([part, label]) => (
-                <NumBox
-                  key={part}
-                  value={block.tempo![part]}
-                  onChange={(v) => onChange({ tempo: { ...block.tempo!, [part]: v } })}
-                  width="w-11"
-                  inputMode={part === 'up' ? 'text' : 'numeric'}
-                  placeholder={label}
-                  aria-label={`Tempo ${label}, seconds`}
-                  title={label}
-                />
+      {textOnly ? (
+        <div className="mt-3 pl-8 space-y-3">
+          <TextBox
+            value={block.text}
+            onChange={(e) => onChange({ text: e.target.value })}
+            maxLength={LIMITS.lineTextMax}
+            placeholder="e.g. 20 min at 15 incline, 3 kmph"
+            aria-label={`What to do for ${block.name}`}
+            className="w-full !h-[42px] md:!text-[15px]"
+          />
+          {block.howToOpen && howToBoxes}
+          {!block.howToOpen && (
+            <div className="flex flex-wrap gap-x-5">
+              <QuietButton onPress={() => onChange({ howToOpen: true })}>{ownParts.length > 0 ? 'How to do it (changed)' : 'How to do it'}</QuietButton>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3 pl-8 space-y-3">
+          {block.vary ? (
+            <div className="space-y-2">
+              {block.sets.map((set, i) => (
+                <div key={i} className="flex items-center gap-2 flex-wrap">
+                  <span className="w-11 text-xs text-ink-muted">Set {i + 1}</span>
+                  <TargetBoxes kind={block.kind} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
+                  {block.sets.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          sets: block.sets.filter((_, j) => j !== i),
+                          // The drop sets after it move up one
+                          dropSets: block.dropSets.filter((n) => n !== i + 1).map((n) => (n > i + 1 ? n - 1 : n)),
+                        })
+                      }
+                      aria-label={`Remove set ${i + 1}`}
+                      className="w-8 h-8 flex items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-paper-inset transition-colors duration-150"
+                    >
+                      <CloseIcon />
+                    </button>
+                  )}
+                </div>
               ))}
-              <button type="button" onClick={() => onChange({ tempo: null })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink">
+              {block.sets.length < LIMITS.setsMax && (
+                <QuietButton onPress={() => onChange({ sets: [...block.sets, { ...(block.sets[block.sets.length - 1] ?? block.uniform) }] })}>
+                  Add a set
+                </QuietButton>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-wrap">
+              <NumBox value={block.count} onChange={(v) => onChange({ count: v })} aria-label="Number of sets" width="w-12" />
+              <span className="text-xs text-ink-muted">sets ×</span>
+              <TargetBoxes kind={block.kind} value={block.uniform} onChange={(patch) => onChange({ uniform: { ...block.uniform, ...patch } })} />
+            </div>
+          )}
+
+          {block.tempo && (
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="w-11 text-xs text-ink-muted">Tempo</span>
+                {(
+                  [
+                    ['up', 'Up'],
+                    ['top', 'Top'],
+                    ['down', 'Down'],
+                    ['bottom', 'Bottom'],
+                  ] as const
+                ).map(([part, label]) => (
+                  <NumBox
+                    key={part}
+                    value={block.tempo![part]}
+                    onChange={(v) => onChange({ tempo: { ...block.tempo!, [part]: v } })}
+                    width="w-11"
+                    inputMode={part === 'up' ? 'text' : 'numeric'}
+                    placeholder={label}
+                    aria-label={`Tempo ${label}, seconds`}
+                    title={label}
+                  />
+                ))}
+                <button type="button" onClick={() => onChange({ tempo: null })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink">
+                  Remove
+                </button>
+              </div>
+              <p className="mt-1 pl-[52px] text-xs text-ink-muted">
+                {preview.ok && preview.value.tempo ? tempoWords(preview.value.tempo) : 'Up, top, down, bottom: whole seconds from 0 to 20. X in Up means explosive.'}
+              </p>
+            </div>
+          )}
+
+          {block.howToOpen && howToBoxes}
+
+          {block.rest != null && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="w-11 text-xs text-ink-muted">Rest</span>
+              <NumBox value={block.rest} onChange={(v) => onChange({ rest: v })} width="w-16" placeholder="sec" aria-label="Rest after each set, seconds" />
+              <span className="text-xs text-ink-muted">seconds</span>
+              <button type="button" onClick={() => onChange({ rest: null })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink">
                 Remove
               </button>
             </div>
-            <p className="mt-1 pl-[52px] text-xs text-ink-muted">
-              {preview.ok && preview.value.tempo ? tempoWords(preview.value.tempo) : 'Up, top, down, bottom: whole seconds from 0 to 20. X in Up means explosive.'}
-            </p>
-          </div>
-        )}
+          )}
 
-        {block.howToOpen && (
-          <div className="space-y-2.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-xs text-ink-muted">How to do it, as {clientName ?? 'the client'} reads it. A change here is for this workout only.</span>
-              <button type="button" onClick={() => onChange({ howToOpen: false })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink shrink-0">
-                Hide
-              </button>
+          {dropOn && (
+            <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Drop set on">
+              <span className="flex items-center gap-1.5 text-xs text-ink-muted">
+                <DropDot />
+                Drop set on set
+              </span>
+              {Array.from({ length: setCount }, (_, i) => {
+                const n = i + 1;
+                const on = block.dropSets.includes(n);
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={`Set ${n}`}
+                    onClick={() => onChange({ dropSets: on ? block.dropSets.filter((x) => x !== n) : [...block.dropSets, n].sort((a, b) => a - b) })}
+                    className={`h-8 min-w-[32px] px-2 rounded-full border text-[13px] tabular-nums transition-colors duration-150 ${
+                      on ? 'font-medium' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
+                    }`}
+                    style={on ? { borderColor: tokens.colors.alert.DEFAULT, background: tokens.colors.alert.soft, color: tokens.colors.adherence.alert.text } : undefined}
+                  >
+                    {n}
+                  </button>
+                );
+              })}
             </div>
-            {base ? (
-              <>
-                <TextArea
-                  id={`how-technique-${block.key}`}
-                  label="Technique"
-                  value={block.howTo.technique ?? base.technique}
-                  onChange={(v) => setHowTo('technique', v)}
-                  max={HOW_TO_MAX.technique}
-                  rows={3}
-                />
-                <TextArea
-                  id={`how-tempo-${block.key}`}
-                  label="Tempo"
-                  value={block.howTo.tempo ?? base.tempo}
-                  onChange={(v) => setHowTo('tempo', v)}
-                  max={HOW_TO_MAX.tempo}
-                  rows={1}
-                />
-                <TextArea
-                  id={`how-attention-${block.key}`}
-                  label="Attention"
-                  value={block.howTo.attention ?? base.attention}
-                  onChange={(v) => setHowTo('attention', v)}
-                  max={HOW_TO_MAX.attention}
-                  rows={3}
-                />
-                {ownParts.length > 0 && <QuietButton onPress={() => onChange({ howTo: USUAL_HOW_TO })}>Use the usual text</QuietButton>}
-              </>
-            ) : (
-              <p className="text-xs text-ink-muted">Loading…</p>
+          )}
+
+          <div className="flex flex-wrap gap-x-5">
+            <QuietButton
+              onPress={() =>
+                block.vary
+                  ? onChange({ vary: false, count: String(block.sets.length), uniform: { ...(block.sets[0] ?? block.uniform) } })
+                  : onChange({ vary: true, sets: setsFromCount() })
+              }
+            >
+              {block.vary ? 'Same for every set' : 'Vary by set'}
+            </QuietButton>
+            {!block.tempo && <QuietButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>Add tempo</QuietButton>}
+            {block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
+            {!block.howToOpen && (
+              <QuietButton onPress={() => onChange({ howToOpen: true })}>{ownParts.length > 0 ? 'How to do it (changed)' : 'How to do it'}</QuietButton>
+            )}
+            {block.kind === 'weight_reps' && (
+              <QuietButton onPress={() => onChange({ dropSets: dropOn ? [] : [setCount] })}>{dropOn ? 'Remove drop set' : 'Drop set'}</QuietButton>
             )}
           </div>
-        )}
-
-        {block.rest != null && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="w-11 text-xs text-ink-muted">Rest</span>
-            <NumBox value={block.rest} onChange={(v) => onChange({ rest: v })} width="w-16" placeholder="sec" aria-label="Rest after each set, seconds" />
-            <span className="text-xs text-ink-muted">seconds</span>
-            <button type="button" onClick={() => onChange({ rest: null })} className="min-h-[36px] px-1 text-xs text-ink-muted hover:text-ink">
-              Remove
-            </button>
-          </div>
-        )}
-
-        {dropOn && (
-          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Drop set on">
-            <span className="flex items-center gap-1.5 text-xs text-ink-muted">
-              <DropDot />
-              Drop set on set
-            </span>
-            {Array.from({ length: setCount }, (_, i) => {
-              const n = i + 1;
-              const on = block.dropSets.includes(n);
-              return (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`Set ${n}`}
-                  onClick={() => onChange({ dropSets: on ? block.dropSets.filter((x) => x !== n) : [...block.dropSets, n].sort((a, b) => a - b) })}
-                  className={`h-8 min-w-[32px] px-2 rounded-full border text-[13px] tabular-nums transition-colors duration-150 ${
-                    on ? 'font-medium' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
-                  }`}
-                  style={on ? { borderColor: tokens.colors.alert.DEFAULT, background: tokens.colors.alert.soft, color: tokens.colors.adherence.alert.text } : undefined}
-                >
-                  {n}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-x-5">
-          <QuietButton
-            onPress={() =>
-              block.vary
-                ? onChange({ vary: false, count: String(block.sets.length), uniform: { ...(block.sets[0] ?? block.uniform) } })
-                : onChange({ vary: true, sets: setsFromCount() })
-            }
-          >
-            {block.vary ? 'Same for every set' : 'Vary by set'}
-          </QuietButton>
-          {!block.tempo && <QuietButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>Add tempo</QuietButton>}
-          {block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
-          {!block.howToOpen && (
-            <QuietButton onPress={() => onChange({ howToOpen: true })}>{ownParts.length > 0 ? 'How to do it (changed)' : 'How to do it'}</QuietButton>
-          )}
-          {block.kind === 'weight_reps' && (
-            <QuietButton onPress={() => onChange({ dropSets: dropOn ? [] : [setCount] })}>{dropOn ? 'Remove drop set' : 'Drop set'}</QuietButton>
-          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

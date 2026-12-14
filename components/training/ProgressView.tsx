@@ -28,7 +28,7 @@ import { db } from '@/lib/database';
 import type { WeightTrend } from '@/lib/db-weight';
 import type { ClientProgram, ProgressExercise, TrainingProgress } from '@/types/training';
 import { shortSpan } from '@/utils/client-program';
-import { addDays, dayShort, isLiveProgram, relativeDay, trainingErrorMessage } from '@/utils/training';
+import { addDays, dayShort, isLiveProgram, isTextOnly, relativeDay, trainingErrorMessage } from '@/utils/training';
 import {
   changeLabel,
   exerciseSummary,
@@ -148,6 +148,8 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     const programIds = new Set(data.program_exercise_ids);
     const rows = (inProgram: boolean): Row[] =>
       data.exercises
+        // A walk is ticked, not measured, so it has no top set to chart
+        .filter((e) => !isTextOnly(e))
         .filter((e) => !inProgram || chosenProgram !== null || programIds.has(e.exercise_id))
         .map((exercise) => ({ exercise, summary: exerciseSummary(exercise, inProgram ? period : null) }))
         .filter((r): r is Row => r.summary !== null)

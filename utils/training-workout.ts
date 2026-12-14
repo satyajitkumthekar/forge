@@ -61,6 +61,30 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 const formatKg = (n: number): string => String(Math.round(n * 100) / 100);
 
+/** The Walking exercise, however it is described (the same rule as
+ *  utils/training.ts; a test keeps the two in step) */
+const WALK_NAME = /^(?:(?:incline|treadmill|outdoor|brisk)\s+)*walk(?:ing)?$/i;
+
+/** A line that is just words (a walk): no sets or reps, the client ticks it done */
+export function isTextOnly(line: { kind: ExerciseKind; name?: string | null }): boolean {
+  return line.kind === 'time' && WALK_NAME.test((line.name ?? '').trim());
+}
+
+/** What the coach typed for a text-only line; one saved before it had a box reads as its minutes */
+export function lineText(block: Pick<WorkoutBlock, 'sets'> & { text?: string | null }): string {
+  if (typeof block.text === 'string') return block.text.trim();
+  const seconds = block.sets[0]?.seconds;
+  if (!seconds) return '';
+  const min = Math.floor(seconds / 60);
+  const sec = seconds % 60;
+  if (min === 0) return `${sec} sec`;
+  return sec ? `${min} min ${sec} sec` : `${min} min`;
+}
+
+/** Seconds saved when a text-only line with no time of its own is ticked: the
+ *  server wants a number for a timed exercise, and no screen shows this one */
+export const TEXT_ONLY_SECONDS = 60;
+
 const formatSeconds = (s: number): string => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${pad(s % 60)}`);
 
 type SetNumbers = { reps: number | null; weight_kg: number | null; seconds: number | null };
@@ -148,7 +172,11 @@ export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${
  * "3 sets · 8–10 reps · tempo 1·0·3·1", "3 sets · 8 reps · 60 kg",
  * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
  */
-export function planLine(block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'>): string {
+export function planLine(
+  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null }
+): string {
+  // A walk is its words, with no sets to count
+  if (isTextOnly(block)) return lineText(block);
   const bits = [plural(block.sets.length, 'set')];
   if (block.kind === 'time') {
     const time = targetPart(
@@ -281,10 +309,14 @@ export function bestLine(
 // THE EXERCISE LIST
 // ============================================
 
-type Block = Pick<WorkoutBlock, 'key' | 'kind' | 'sets'>;
+type Block = Pick<WorkoutBlock, 'key' | 'kind' | 'sets'> & { name?: string | null; text?: string | null };
 
-/** Rows the set table shows: the plan plus any added, never fewer than the sets logged */
-export function rowCount(block: Pick<WorkoutBlock, 'key' | 'sets'>, sets: LoggedSet[], extra = 0): number {
+/** A line as the counters read it (kind and name tell a walk from the rest) */
+type CountedBlock = Pick<WorkoutBlock, 'key' | 'sets'> & { kind?: ExerciseKind; name?: string | null };
+
+/** Rows the set table shows: the plan plus any added, never fewer than the sets logged. A walk is one tick. */
+export function rowCount(block: CountedBlock, sets: LoggedSet[], extra = 0): number {
+  if (block.kind && isTextOnly({ kind: block.kind, name: block.name })) return 1;
   const loggedMax = sets.filter((s) => s.block_key === block.key).reduce((m, s) => Math.max(m, s.set_index + 1), 0);
   return Math.min(MAX_SET_ROWS, Math.max(block.sets.length + extra, loggedMax));
 }
@@ -298,7 +330,7 @@ export interface BlockProgress {
   finished: boolean;
 }
 
-export function blockProgress(block: Pick<WorkoutBlock, 'key' | 'sets'>, sets: LoggedSet[], extra = 0): BlockProgress {
+export function blockProgress(block: CountedBlock, sets: LoggedSet[], extra = 0): BlockProgress {
   const rows = rowCount(block, sets, extra);
   const done = new Set(sets.filter((s) => s.block_key === block.key && s.set_index < rows).map((s) => s.set_index));
   return { logged: done.size, rows, finished: rows > 0 && done.size >= rows };
@@ -306,7 +338,7 @@ export function blockProgress(block: Pick<WorkoutBlock, 'key' | 'sets'>, sets: L
 
 /** "5 of 17 sets done" across the workout: rows ticked out of rows shown */
 export function setProgress(
-  blocks: Pick<WorkoutBlock, 'key' | 'sets'>[],
+  blocks: CountedBlock[],
   sets: LoggedSet[],
   extra: Record<string, number> = {}
 ): { done: number; total: number } {
@@ -343,6 +375,7 @@ export function nextUnfinished(
 
 /** A finished exercise, folded: "Top set 100 kg × 5 · 4 of 4 sets" */
 export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string {
+  if (isTextOnly(block)) return 'Done';
   const mine = sets.filter((s) => s.block_key === block.key);
   const { logged, rows } = blockProgress(block, sets, extra);
   const count = `${logged} of ${plural(rows, 'set')}`;
@@ -352,9 +385,14 @@ export function finishedLine(block: Block, sets: LoggedSet[], extra = 0): string
 }
 
 /** A folded exercise that isn't finished: its plan, and how far it got if started */
-export function foldedLine(block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'>, sets: LoggedSet[], extra = 0): string {
+export function foldedLine(
+  block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null },
+  sets: LoggedSet[],
+  extra = 0
+): string {
   const { logged, rows } = blockProgress(block, sets, extra);
   const plan = planLine(block);
+  if (isTextOnly(block)) return plan;
   return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;
 }
 
