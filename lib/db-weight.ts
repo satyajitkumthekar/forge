@@ -6,11 +6,16 @@
  * staff read every client they look after through weight_trends(). The rules
  * live in supabase/migrations/20261210_weight_and_cookbook_pdfs.sql.
  *
+ * Also the unit (kg or lbs) each person sees weights in: a field on their
+ * account that they set themself and their staff can read
+ * (supabase/migrations/20261219_weight_unit_on_the_account.sql).
+ *
  * Every call throws on failure; callers show the error (no hidden retries).
  */
 
 import { supabase } from './supabase';
 import { normalise, type WeighIn } from '../utils/weight';
+import { isWeightUnit, type WeightUnit } from '../utils/units';
 
 export interface WeightTrend {
   userId: string;
@@ -72,6 +77,33 @@ export const weightDb = {
         points: normalise(row.points ?? []),
         latest: { date: row.latest.date, kg: Number(row.latest.kg) },
       });
+    }
+    return out;
+  },
+
+  /** The signed-in person's unit, from their account */
+  myUnit: async (): Promise<WeightUnit> => {
+    const userId = await signedInId();
+    const { data, error } = await supabase.from('user_profiles').select('weight_unit').eq('user_id', userId).single();
+    if (error) throw error;
+    const unit = (data as { weight_unit?: unknown } | null)?.weight_unit;
+    return isWeightUnit(unit) ? unit : 'kg';
+  },
+
+  /** Save the signed-in person's unit on their account */
+  setMyUnit: async (unit: WeightUnit): Promise<void> => {
+    const { error } = await supabase.rpc('set_my_weight_unit', { p_unit: unit });
+    if (error) throw error;
+  },
+
+  /** Staff: the unit each of these clients uses. Anyone the caller may not see is left out. */
+  units: async (userIds: string[]): Promise<Map<string, WeightUnit>> => {
+    const out = new Map<string, WeightUnit>();
+    if (userIds.length === 0) return out;
+    const { data, error } = await supabase.rpc('weight_units', { p_user_ids: userIds });
+    if (error) throw error;
+    for (const row of (data ?? []) as Array<{ user_id: string; unit: unknown }>) {
+      out.set(row.user_id, isWeightUnit(row.unit) ? row.unit : 'kg');
     }
     return out;
   },

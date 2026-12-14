@@ -47,6 +47,7 @@ import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
 import type { ClientHabit, ClientProgram, ClientRepeats, ClientWorkout, RepeatingWorkout, SessionSummary, TrainingRange, WorkoutDraft } from '@/types/training';
 import Portal from '../Portal';
+import { ClientWeights } from '@/lib/weight-unit';
 import { editableHabits, habitsDueOn } from '@/utils/training-habits';
 import {
   addDays,
@@ -279,6 +280,8 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
   const nothingRepeats = running.length === 0 && repeats.workouts.length === 0 && repeats.habits.length === 0;
 
   return (
+    // Everything about this client reads in the unit they use
+    <ClientWeights userId={userId}>
     <Portal>
       <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label={`Training for ${client.name}`}>
         <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-[18px] pb-16">
@@ -665,6 +668,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
         />
       </div>
     </Portal>
+    </ClientWeights>
   );
 }
 

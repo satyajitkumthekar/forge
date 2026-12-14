@@ -14,6 +14,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, Redirect, useFocusEffect } from 'expo-router';
 import SegmentedControl from '@/components/admin/SegmentedControl';
+import UnitToggle from '@/components/ui/UnitToggle';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import TrainToday from '@/components/training/TrainToday';
@@ -242,6 +243,8 @@ function ProgramScreen() {
         <div className="max-w-2xl mx-auto">
           <div className="flex items-center h-[52px] pt-2">
             <h1 className="flex-1 min-w-0 truncate text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Program</h1>
+            {/* kg | lbs for every weight in Program (and the weigh-in), saved on the account */}
+            <UnitToggle className="mr-1" />
             <Link
               href="/settings"
               className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"

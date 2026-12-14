@@ -232,5 +232,7 @@ export const CACHE_KEYS = {
   programEnabled: 'program_enabled',
   trainingWeek: (weekStart: string) => `training_week_${weekStart}`,
   weighIns: 'weigh_ins',
+  /** kg or lbs: the person's account setting, as last read (lib/weight-unit.ts) */
+  weightUnit: 'weight_unit',
   cookbookPdf: 'cookbook_pdf',
 };

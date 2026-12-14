@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { primeClientUnits } from '@/lib/weight-unit';
 import { Link } from 'expo-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/database';
@@ -289,7 +290,12 @@ export default function AnalyticsScreen() {
     const ninetyBack = addDaysYMD(getTodayDate(), -90);
     const from = weekStartStr < ninetyBack ? weekStartStr : ninetyBack;
     try {
-      const trends = await db.weight.trends(userIds, from);
+      const [trends] = await Promise.all([
+        db.weight.trends(userIds, from),
+        // Each client's kg or lbs, so their numbers first appear in their
+        // unit. If this fails they read in kilograms, as stored.
+        primeClientUnits(userIds).catch((err) => console.error('[Analytics] Error loading kg or lbs:', err)),
+      ]);
       if (request === weightRequest.current) setWeightTrends(trends);
     } catch (err) {
       console.error('[Analytics] Error loading weigh-ins:', err);

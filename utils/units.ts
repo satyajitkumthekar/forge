@@ -1,7 +1,7 @@
 /**
  * Kilograms or pounds. Every weight is stored in kilograms; the unit is only
- * how a weight is shown and typed on this device. Pure functions, tested in
- * tests/units.test.mjs.
+ * how a person sees and types weights (a setting on their account, see
+ * lib/weight-unit.ts). Pure functions, tested in tests/units.test.mjs.
  *
  * A lifted weight shows two decimals in kg (the server keeps two) and one in
  * lbs. The helper files that put weights into words (utils/training.ts,

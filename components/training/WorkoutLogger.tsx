@@ -25,7 +25,6 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import OverflowMenu, { type OverflowMenuItem } from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
-import UnitToggle from '@/components/ui/UnitToggle';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import ExercisePickerSheet, { type PickOutcome } from '@/components/training/admin/ExercisePickerSheet';
 import { db } from '@/lib/database';
@@ -724,10 +723,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const count = rowCount(block, session.sets, extra[block.key] ?? 0);
     return (
       <>
-        <div className="flex items-center justify-between gap-3 mt-3 min-h-[28px]">
-          <div className="text-xs text-ink-muted tabular-nums">{bestLine(block.kind, history?.best, today, unit)}</div>
-          {block.kind === 'weight_reps' && <UnitToggle />}
-        </div>
+        <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today, unit)}</div>
 
         <div className={`grid ${gridCols(block.kind)} gap-2 items-center mt-3 text-[11px] text-ink-muted`}>
           <span>Set</span>

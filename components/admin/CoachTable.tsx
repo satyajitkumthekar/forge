@@ -19,6 +19,7 @@ import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import DayTimeline from '@/components/admin/DayTimeline';
+import { ClientWeights } from '@/lib/weight-unit';
 import WeightCell from '@/components/admin/WeightCell';
 import WeightStrip from '@/components/admin/WeightStrip';
 import type { WeightTrend } from '@/lib/db-weight';
@@ -255,7 +256,8 @@ export default function CoachTable({
               : [];
 
             return (
-              <React.Fragment key={user.user_id}>
+              // Every weight in this client's row reads in the unit they use
+              <ClientWeights key={user.user_id} userId={user.user_id}>
                 <tr className={`group tabular-nums ${rowIdx > 0 ? 'border-t border-line-divider' : ''}`}>
                   <td className="p-0 sticky left-0 bg-paper-raised z-10 scroll-edge-r">
                     <button
@@ -474,19 +476,21 @@ export default function CoachTable({
                     </td>
                   </tr>
                 )}
-              </React.Fragment>
+              </ClientWeights>
             );
           })}
         </tbody>
       </table>
 
       {exercise && (
-        <ExerciseProgressDialog
-          userId={exercise.userId}
-          exerciseId={exercise.exerciseId}
-          exerciseName={exercise.name}
-          onClose={() => setExercise(null)}
-        />
+        <ClientWeights userId={exercise.userId}>
+          <ExerciseProgressDialog
+            userId={exercise.userId}
+            exerciseId={exercise.exerciseId}
+            exerciseName={exercise.name}
+            onClose={() => setExercise(null)}
+          />
+        </ClientWeights>
       )}
     </div>
   );

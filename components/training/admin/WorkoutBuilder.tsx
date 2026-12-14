@@ -65,7 +65,7 @@ import {
   trainingErrorMessage,
   workoutProblem,
 } from '@/utils/training';
-import { getWeightUnit } from '@/lib/weight-unit';
+import { useWeightUnit } from '@/lib/weight-unit';
 import { liftExample, liftKg, liftMaxWords, liftText, type WeightUnit } from '@/utils/units';
 
 export type BuilderTarget =
@@ -343,9 +343,11 @@ export default function WorkoutBuilder({
 
   const [name, setName] = useState(() => (asCopy ? `${source?.name} (copy)` : source?.name ?? ''));
   const [instructions, setInstructions] = useState(source?.instructions ?? '');
-  // The unit the weight boxes are typed in: read once, so the boxes and the
-  // save always agree (kilograms are what is saved either way)
-  const [unit] = useState<WeightUnit>(getWeightUnit);
+  // The unit the weight boxes are typed in: the client's for a client's
+  // workout, the coach's own for a library one. Read once, so the boxes and
+  // the save always agree (kilograms are what is saved either way).
+  const shownUnit = useWeightUnit();
+  const [unit] = useState<WeightUnit>(shownUnit);
   const [blocks, setBlocks] = useState<BlockDraft[]>(() => (source?.blocks ?? []).map((b) => toDraft(b, unit)));
   // A new program workout's id, picked once so a preview and its save agree
   const [draftId] = useState(() => (target.kind === 'client' ? target.workout?.id ?? newUuid() : ''));

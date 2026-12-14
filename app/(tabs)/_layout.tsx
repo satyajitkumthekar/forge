@@ -16,6 +16,7 @@ import { Tabs } from 'expo-router';
 import { tokens } from '@/lib/design-tokens';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
+import { loadWeightUnit } from '@/lib/weight-unit';
 import { ProgramAccessContext, TabBarShownContext } from '@/utils/tab-bar';
 import { programAccess } from '@/utils/training';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -122,6 +123,8 @@ export default function TabLayout() {
         // Keep the last known answer; the next open asks again
         .catch((err) => console.error('Error checking the Program switch:', err))
         .finally(() => setSwitchChecked(true));
+      // kg or lbs is on the account: pick up a switch made on another device
+      loadWeightUnit().catch((err) => console.error('Error checking kg or lbs:', err));
     };
 
     check();
