@@ -205,6 +205,11 @@ test('howToSteps splits lines and drops typed numbering', () => {
     ['Lie with your eyes under the bar.', 'Lower it to mid-chest, then press up.', 'Add 2.5 kg when it moves fast.']
   );
   assert.deepEqual(howToSteps('Brace. keep going'), ['Brace. keep going']);
+  // ! and ? end a sentence too, and extra spaces between sentences are dropped
+  assert.deepEqual(
+    howToSteps('Brace hard!  Then pull. Ready?   Go again... Rest 90 s. now breathe'),
+    ['Brace hard!', 'Then pull.', 'Ready?', 'Go again...', 'Rest 90 s. now breathe']
+  );
   assert.deepEqual(howToSteps(null), []);
   assert.deepEqual(howToSteps('   \n  '), []);
 });

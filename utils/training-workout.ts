@@ -370,8 +370,13 @@ export function howToSteps(text: string | null | undefined): string[] {
     .map((line) => line.trim().replace(/^(?:\d{1,2}[.):]|[-•*–])\s+/, '').trim())
     .filter((line) => line.length > 0);
   if (lines.length !== 1) return lines;
+  // Written without a "look behind" in the pattern on purpose: iPhones on iOS
+  // older than 16.4 cannot load a script that contains one, so the whole app
+  // would open blank for them. The one line has no line break in it, so a
+  // line break is a safe place holder for where to cut.
   return lines[0]
-    .split(/(?<=[.!?])\s+(?=[A-Z])/)
+    .replace(/([.!?])\s+(?=[A-Z])/g, '$1\n')
+    .split('\n')
     .map((sentence) => sentence.trim())
     .filter((sentence) => sentence.length > 0);
 }
