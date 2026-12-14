@@ -266,22 +266,40 @@ test('a weigh-in typed in lbs is saved in kilograms', () => {
   assert.equal(typedBodyKg(72.4, 'kg', 70), 72.4);
   // Opened in lbs and saved again without a change: the saved kilograms stay
   assert.equal(typedBodyKg(159.6, 'lbs', 72.4), 72.4);
-  if (BODY_KG_PLACES >= 2) {
-    // Two decimals of a kilogram hold every tenth of a pound exactly
-    for (let i = WEIGHT_MIN_LBS * 10; i <= WEIGHT_MAX_LBS * 10; i++) {
-      const lbs = i / 10;
-      assert.equal(weightIn(typedBodyKg(lbs, 'lbs'), 'lbs'), lbs, `${lbs} lbs`);
-    }
-  } else {
-    // One decimal of a kilogram: pounds can come back a tenth off, never more
-    assert.equal(typedBodyKg(165.4, 'lbs'), 75);
-    assert.equal(weightWords(typedBodyKg(165.4, 'lbs'), 'lbs'), '165.3 lbs');
-    for (let i = WEIGHT_MIN_LBS * 10; i <= WEIGHT_MAX_LBS * 10; i++) {
-      const lbs = i / 10;
-      const back = weightIn(typedBodyKg(lbs, 'lbs'), 'lbs');
-      assert.ok(Math.abs(back - lbs) < 0.15, `${lbs} lbs came back ${back}`);
-    }
+  // Two decimals of a kilogram hold every tenth of a pound exactly
+  assert.equal(BODY_KG_PLACES, 2);
+  assert.equal(typedBodyKg(165.4, 'lbs'), 75.02);
+  assert.equal(weightWords(typedBodyKg(165.4, 'lbs'), 'lbs'), '165.4 lbs');
+  for (let i = WEIGHT_MIN_LBS * 10; i <= WEIGHT_MAX_LBS * 10; i++) {
+    const lbs = i / 10;
+    const kg = typedBodyKg(lbs, 'lbs');
+    assert.equal(weightIn(kg, 'lbs'), lbs, `${lbs} lbs`);
+    assert.equal(kg, Math.round(kg * 100) / 100, `${lbs} lbs is saved with two decimals`);
+    assert.ok(kg >= 20 && kg <= 300, `${lbs} lbs is inside the database's range`);
   }
+});
+
+test('a weigh-in typed in lbs still reads with one decimal in kg', () => {
+  // 165.4 lbs is saved as 75.02 kg; in kg it reads like a scale
+  assert.equal(weightIn(75.02), 75);
+  assert.equal(weightWords(75.02), '75.0 kg');
+  // Opened in kg and saved again without a change: the 75.02 stays, so it still reads 165.4 lbs
+  assert.equal(typedBodyKg(75, 'kg', 75.02), 75.02);
+  assert.equal(weightWords(typedBodyKg(75, 'kg', 75.02), 'lbs'), '165.4 lbs');
+  // A different number typed in kg replaces it
+  assert.equal(typedBodyKg(75.1, 'kg', 75.02), 75.1);
+  // The change in kg is the gap between the two numbers on screen
+  const change = changeOver(
+    [
+      { date: '2026-12-01', kg: 75.04 },
+      { date: '2026-12-10', kg: 74.96 },
+    ],
+    30,
+  );
+  assert.equal(weightWords(change.from.kg), '75.0 kg');
+  assert.equal(weightWords(change.to.kg), '75.0 kg');
+  assert.equal(change.diff, 0);
+  assert.equal(changeSentence(change), 'No change since 1 Dec');
 });
 
 test('the change over a month reads in the unit and adds up on screen', () => {

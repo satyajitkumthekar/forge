@@ -2,9 +2,9 @@
  * Weigh-in helpers: reading what someone typed, the change over a window and
  * the words for it. Pure functions, tested in tests/weight.test.mjs.
  *
- * Kilograms only, one decimal, one weigh-in per day (YYYY-MM-DD local dates,
- * the same 3 AM day as food). Date maths is done in UTC on the date string
- * alone, so it never shifts with the time zone.
+ * Saved in kilograms, shown with one decimal in kg or lbs, one weigh-in per
+ * day (YYYY-MM-DD local dates, the same 3 AM day as food). Date maths is done
+ * in UTC on the date string alone, so it never shifts with the time zone.
  */
 
 import type { WeightUnit } from './units';
@@ -24,10 +24,11 @@ export const WEIGHT_MAX_LBS = 661;
 const LBS_PER_KG = 2.2046226218;
 
 /**
- * How many decimals of a kilogram a weigh-in keeps. The database keeps one,
- * so a weight typed in lbs can come back a tenth of a pound off.
+ * How many decimals of a kilogram a weigh-in keeps, the same as the database
+ * (weight_logs.weight_kg). Two hold every tenth of a pound exactly, so a
+ * weight typed in lbs reads back as typed.
  */
-export const BODY_KG_PLACES = 1;
+export const BODY_KG_PLACES = 2;
 
 const DAY_MS = 86_400_000;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -76,7 +77,7 @@ export function weightProblem(input: string, unit: WeightUnit = 'kg'): string | 
 export const formatKg = (kg: number): string => kg.toFixed(1);
 
 /** A body weight as the number on screen, one decimal: 72.4 (kg), 159.6 (lbs) */
-export const weightIn = (kg: number, unit: WeightUnit = 'kg'): number => (unit === 'lbs' ? round1(kg * LBS_PER_KG) : kg);
+export const weightIn = (kg: number, unit: WeightUnit = 'kg'): number => round1(unit === 'lbs' ? kg * LBS_PER_KG : kg);
 
 /** "72.4" or "159.6": always one decimal, like a scale */
 export const formatWeight = (kg: number, unit: WeightUnit = 'kg'): string => weightIn(kg, unit).toFixed(1);
@@ -87,19 +88,19 @@ export const weightWords = (kg: number, unit: WeightUnit = 'kg'): string => `${f
 /**
  * A typed body weight (already read by parseWeight) as the kilograms to save.
  * One that reads the same as the weigh-in already saved keeps that exact
- * weight, so opening a day in lbs and saving again never shifts it.
+ * weight, so opening a day in either unit and saving again never shifts it.
  */
 export function typedBodyKg(typed: number, unit: WeightUnit = 'kg', saved: number | null = null): number {
+  if (saved != null && weightIn(saved, unit) === typed) return saved;
   if (unit === 'kg') return typed;
-  if (saved != null && weightIn(saved, 'lbs') === typed) return saved;
   const f = 10 ** BODY_KG_PLACES;
   return Math.round((typed / LBS_PER_KG) * f) / f;
 }
 
-/** A change in the unit on screen. In lbs it is the gap between the two
- *  weights as they are shown, so the numbers add up. */
+/** A change in the unit on screen: the gap between the two weights as they
+ *  are shown, so the numbers add up. */
 export const changeDiff = (change: WeightChange, unit: WeightUnit = 'kg'): number =>
-  unit === 'kg' ? change.diff : round1(weightIn(change.to.kg, unit) - weightIn(change.from.kg, unit));
+  round1(weightIn(change.to.kg, unit) - weightIn(change.from.kg, unit));
 
 /** Oldest first, one per day (the later entry wins), numbers made numeric */
 export function normalise(points: Array<{ date: string; kg: number | string }>): WeighIn[] {
@@ -137,7 +138,7 @@ export function windowed(points: WeighIn[], end: string, days: number): WeighIn[
 export interface WeightChange {
   from: WeighIn;
   to: WeighIn;
-  /** to - from, one decimal: negative is down */
+  /** to - from in kg as shown, one decimal: negative is down */
   diff: number;
 }
 
@@ -151,7 +152,7 @@ export function changeOver(points: WeighIn[], days: number): WeightChange | null
   const inWindow = windowed(points, to.date, days);
   if (inWindow.length < 2) return null;
   const from = inWindow[0];
-  return { from, to, diff: round1(to.kg - from.kg) };
+  return { from, to, diff: round1(weightIn(to.kg) - weightIn(from.kg)) };
 }
 
 /** "Down 1.2 kg since 9 Nov", "Up 0.4 kg since 9 Nov", "No change since 9 Nov" */

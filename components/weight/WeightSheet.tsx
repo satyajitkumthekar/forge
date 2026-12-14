@@ -27,11 +27,13 @@ import {
   parseWeight,
   typedBodyKg,
   weighInOn,
+  weightIn,
   weightProblem,
   weightWords,
   windowed,
   type WeighIn,
 } from '@/utils/weight';
+import type { WeightUnit } from '@/utils/units';
 
 interface WeightSheetProps {
   open: boolean;
@@ -70,9 +72,19 @@ export default function WeightSheet({
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
+  // The exact kilograms behind the number in the box after a kg | lbs switch,
+  // so switching there and back never shifts what was typed
+  const behind = useRef<number | null>(null);
+  const kgFor = (typed: number, shown: WeightUnit): number => {
+    const kept = behind.current;
+    if (kept != null && weightIn(kept, shown) === typed) return kept;
+    return typedBodyKg(typed, shown, existing?.kg ?? null);
+  };
+
   // Fresh each time it opens: the day's number if there is one
   useEffect(() => {
     if (!open) return;
+    behind.current = null;
     setValue(existing ? formatWeight(existing.kg, unit) : '');
     setProblem(null);
     setSaveError(null);
@@ -89,11 +101,11 @@ export default function WeightSheet({
     shownIn.current = unit;
     if (from === unit) return;
     setProblem(null);
-    setValue((current) => {
-      const typed = parseWeight(current);
-      if (typed === null) return current;
-      return formatWeight(typedBodyKg(typed, from, existing?.kg ?? null), unit);
-    });
+    const typed = parseWeight(value);
+    if (typed === null) return;
+    const kg = kgFor(typed, from);
+    behind.current = kg;
+    setValue(formatWeight(kg, unit));
     // Only when the unit is switched
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit]);
@@ -107,7 +119,7 @@ export default function WeightSheet({
       setProblem(issue);
       return;
     }
-    const kg = typedBodyKg(parseWeight(value)!, unit, existing?.kg ?? null);
+    const kg = kgFor(parseWeight(value)!, unit);
     setBusy(true);
     setSaveError(null);
     try {
