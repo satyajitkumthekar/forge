@@ -138,8 +138,11 @@ Daily food logs with nutrition data
 | created_at | TIMESTAMPTZ | NOW() | When logged (for DAU) |
 | updated_at | TIMESTAMPTZ | NOW() | Auto-updated on edit |
 | analysis | JSONB | NULL | How an AI-analysed food was worked out: `{ v, portion, assumed, from, typed }`, where `from` is `client` (numbers the client typed), `label` (a label the analyser looked up online) or `estimate`. Display only. NULL for shortcuts and for rows logged before it existed. Added by `20261124_food_entry_analysis.sql` |
+| photo_path | TEXT | NULL | The photo this food was logged from: a path in the private `food-photos` storage bucket (`{user_id}/{uuid}.jpg`). Every food from one photo log points at the same file. A check keeps the path inside the row owner's folder. NULL for typed logs, shortcuts and older rows. Added by `20261217_food_photos.sql` |
 
 **Analysed plates:** the food analyser (`analyze-food-v2`) lists each food on a plate separately and the app logs each as its own row, all in one meal segment (`meal_group_id`) and a millisecond apart in `created_at` so they keep the order of the plate. `analysis` holds the note shown under "How this was worked out".
+
+**Food photos:** the photo sent with a food log is the same shrunk picture the analyser read (JPEG, 1536 px longest side). The app stores it in `food-photos` once the numbers are back, then saves the foods with `photo_path`. The client sees it under the opened food and can remove it; their coach and admins can only look (storage rules: owner read, upload and remove; staff read through `is_staff_for`). Photos are kept 30 days: the daily `purge-meal-photos` edge function removes older files, and the app never shows a photo past that age, so a path may outlive its file. Deleting a food removes the photo once no other food points at it.
 
 **Indexes:**
 - `(entry_date DESC)` - Fast date queries

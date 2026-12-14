@@ -8,24 +8,27 @@
  * Optional selection mode lets the user save entries as a reusable meal.
  * While the AI works on a log, its place in the list shows the working
  * (WorkingBlock). Once saved, a food the AI analysed opens a short note of
- * how it was worked out when its name is tapped.
+ * how it was worked out when its name is tapped; a food logged from a photo
+ * shows that photo there too (kept 30 days, see utils/food-photos.ts).
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import NameMealDialog from '@/components/meals/NameMealDialog';
-import MealPhotoViewer from '@/components/MealPhotoViewer';
+import FoodPhotoViewer from '@/components/FoodPhotoViewer';
 import WorkingBlock, { type WorkingState } from '@/components/WorkingBlock';
 import type { FoodItemInput } from '@/lib/database';
-import type { FoodEntry, MacroVisibility, MealPhoto } from '@/types';
+import type { FoodEntry, MacroVisibility } from '@/types';
 import { formatMealTime, type MealGroup } from '@/utils/meal-groups';
 import { useCountUp } from '@/utils/use-count-up';
 import { carbsFatLine, groupCarbsFatLine, showsCarbsOrFat, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
 import { workedOutLine } from '@/utils/plate';
+import { deletedInLine, photoPathOf } from '@/utils/food-photos';
+import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
 
 interface MacroTableProps {
   entries: FoodEntry[];
@@ -45,12 +48,9 @@ interface MacroTableProps {
   /** Which numbers this person sees. Calories and protein are the two
    *  columns; carbs and fat are one small line under each food and meal. */
   visibility?: MacroVisibility;
-  /** One photo per meal, keyed by meal id. Omit onAddPhoto to hide photos. */
-  photos?: Record<string, MealPhoto>;
-  /** Meals whose photo is uploading right now */
-  uploadingPhotoIds?: Set<string>;
-  onAddPhoto?: (mealGroupId: string, file: File) => void;
-  onRemovePhoto?: (mealGroupId: string) => void;
+  /** Remove the photo some foods were logged from (the foods stay as
+   *  they are). Left out, a photo can only be looked at. */
+  onRemovePhoto?: (path: string) => void;
   /** The analyser's live working, by loading-row id. A loading row with an
    *  entry here shows it in place of the plain loading row. */
   working?: Record<string, WorkingState>;
@@ -150,7 +150,6 @@ const NO_WORKING: Record<string, WorkingState> = {};
 const NO_LANDED: string[] = [];
 /** Gap between rows that land together */
 const LANDING_STEP_MS = 70;
-const NO_PHOTOS: Record<string, MealPhoto> = {};
 
 export default function MacroTable({
   entries,
@@ -163,9 +162,6 @@ export default function MacroTable({
   pinned,
   onPickMeal,
   visibility = DEFAULT_MACRO_VISIBILITY,
-  photos = NO_PHOTOS,
-  uploadingPhotoIds = NO_PENDING,
-  onAddPhoto,
   onRemovePhoto,
   working: liveWorking = NO_WORKING,
   landed = NO_LANDED,
@@ -184,66 +180,47 @@ export default function MacroTable({
       return next;
     });
 
-  // Meal photos: one hidden picker shared by every meal, and the open viewer
-  const photoInputRef = useRef<HTMLInputElement>(null);
-  const photoTargetRef = useRef<string | null>(null);
-  const [viewerMeal, setViewerMeal] = useState<MealGroup | null>(null);
-
-  const pickPhoto = (mealGroupId: string) => {
-    photoTargetRef.current = mealGroupId;
-    photoInputRef.current?.click();
-  };
-
-  // Display only, for the coach: a labelled row at the foot of each meal,
-  // which becomes the thumbnail once a photo is added
-  const renderPhotoRow = (meal: MealGroup) => {
-    // Older untagged history has no stable meal id; a meal of only loading
-    // rows isn't saved yet
-    if (!onAddPhoto || selecting || meal.id.startsWith('untagged_')) return null;
-    if (!meal.entries.some((entry) => !pendingIds.has(entry.id))) return null;
-
-    const photo = photos[meal.id];
-    const rowClass =
-      'w-full flex items-center gap-3 px-3.5 min-h-[46px] border-t border-line-divider text-left transition-colors duration-150';
-
-    if (uploadingPhotoIds.has(meal.id)) {
-      return (
-        <div className={rowClass} aria-busy="true">
-          <Skeleton className="w-10 h-10 rounded-ctrl flex-shrink-0" />
-          <span className="text-xs font-medium text-ink-muted">Adding photo…</span>
-        </div>
-      );
+  // The photo a food was logged from sits under its note. Links are only
+  // asked for once a note is open, so a closed log costs nothing.
+  const openPhotoPaths = useMemo(() => {
+    if (selecting) return [];
+    const paths = new Set<string>();
+    for (const entry of entries) {
+      if (!openNotes.has(entry.id)) continue;
+      const path = photoPathOf(entry);
+      if (path) paths.add(path);
     }
+    return [...paths];
+  }, [entries, openNotes, selecting]);
+  const photoUrls = useFoodPhotoUrls(openPhotoPaths);
+  const [viewing, setViewing] = useState<{ path: string; created_at: string; title: string } | null>(null);
+  const viewingUrl = viewing ? photoUrls[viewing.path] : null;
 
-    if (photo) {
-      return (
-        <button
-          onClick={() => setViewerMeal(meal)}
-          className={`${rowClass} py-2 hover:bg-paper-inset/60 active:bg-paper-inset animate-fade-in`}
-          aria-label={`View photo of Meal ${meal.number}`}
-        >
-          <img src={photo.url} alt="" className="w-10 h-10 rounded-ctrl object-cover flex-shrink-0 border border-line" />
-          <span className="flex-1 min-w-0">
-            <span className="block text-[13px] font-medium text-ink">Meal photo</span>
-            <span className="block text-xs text-ink-muted">Your coach can see this</span>
-          </span>
-          <svg className="w-4 h-4 text-ink-muted flex-shrink-0 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 18l6-6-6-6" />
-          </svg>
-        </button>
-      );
+  // A small picture that opens large. Every food from one plate shows the
+  // same photo.
+  const renderPhoto = (entry: FoodEntry, path: string, mealNumber: number, underNote: boolean) => {
+    const url = photoUrls[path];
+    const gap = underNote ? 'mt-2' : 'mt-0.5';
+    if (url === undefined) return <Skeleton className={`${gap} w-11 h-11 rounded-ctrl`} />;
+    // The file is gone. Under a note there is nothing to add; on its own,
+    // say so rather than open onto nothing.
+    if (url === null) {
+      return underNote ? null : <div className="text-xs text-ink-muted leading-snug">This photo is no longer kept.</div>;
     }
-
     return (
       <button
-        onClick={() => pickPhoto(meal.id)}
-        className={`${rowClass} text-ink-soft hover:text-ink hover:bg-paper-inset/60 active:bg-paper-inset`}
+        type="button"
+        onClick={() => setViewing({ path, created_at: entry.created_at, title: `Meal ${mealNumber}` })}
+        aria-label={`View the photo of Meal ${mealNumber}`}
+        className={`${gap} w-full flex items-center gap-3 text-left rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted animate-fade-in`}
       >
-        <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 8h3l2-3h6l2 3h3v11H4z" />
-          <circle cx="12" cy="13" r="3.5" strokeWidth={1.7} />
-        </svg>
-        <span className="text-xs font-medium">Add a photo of this meal</span>
+        <img src={url} alt="" className="w-11 h-11 rounded-ctrl object-cover flex-shrink-0 border border-line" />
+        <span className="min-w-0">
+          <span className="block text-[13px] font-medium text-ink">Photo</span>
+          <span className="block text-xs text-ink-muted leading-snug">
+            Your coach can see it. {deletedInLine(entry.created_at)}.
+          </span>
+        </span>
       </button>
     );
   };
@@ -358,7 +335,7 @@ export default function MacroTable({
     );
   };
 
-  const renderEntryRow = (entry: FoodEntry) => {
+  const renderEntryRow = (entry: FoodEntry, mealNumber: number) => {
     if (pendingIds.has(entry.id)) return renderPendingRow(entry);
     const isSelected = selectedIds.has(entry.id);
     const carbsFat = carbsFatLine(entry, visibility);
@@ -366,7 +343,10 @@ export default function MacroTable({
     // assumed). Opened by tapping the food's name; shortcuts and older rows
     // have none, so their name stays plain text.
     const note = selecting ? null : workedOutLine(entry.analysis);
-    const noteOpen = note !== null && openNotes.has(entry.id);
+    // The photo it was logged from opens with the note (or on its own)
+    const photoPath = selecting ? null : photoPathOf(entry);
+    const opens = note !== null || photoPath !== null;
+    const noteOpen = opens && openNotes.has(entry.id);
     const landedAt = landed.indexOf(entry.id);
     // The name split before its last word, which the arrow is kept beside.
     // A very long last word is left free to wrap rather than overflow.
@@ -384,12 +364,12 @@ export default function MacroTable({
         } ${isSelected ? 'bg-paper-inset/60' : ''}`}
       >
         <div className="flex items-center pl-3.5 pr-0.5 min-h-[46px]">
-          {note !== null ? (
+          {opens ? (
             <button
               type="button"
               onClick={() => toggleNote(entry.id)}
               aria-expanded={noteOpen}
-              aria-label={`${entry.name}. ${noteOpen ? 'Hide' : 'Show'} how this was worked out`}
+              aria-label={`${entry.name}. ${noteOpen ? 'Hide' : 'Show'} ${note !== null ? 'how this was worked out' : 'the photo'}`}
               className="flex-1 min-w-0 py-[7px] pr-2 text-left rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
             >
               {/* The arrow stays with the last word, so a long name never
@@ -483,7 +463,10 @@ export default function MacroTable({
 
         {/* The note runs the full width of the row, under the food it is about */}
         {noteOpen && (
-          <div className="px-3.5 pb-3 -mt-1 text-xs text-ink-muted leading-snug break-words animate-fade-in">{note}</div>
+          <div className="px-3.5 pb-3 -mt-1 animate-fade-in">
+            {note !== null && <div className="text-xs text-ink-muted leading-snug break-words">{note}</div>}
+            {photoPath !== null && renderPhoto(entry, photoPath, mealNumber, note !== null)}
+          </div>
         )}
       </li>
     );
@@ -532,8 +515,7 @@ export default function MacroTable({
                 <Card
                   className={`overflow-hidden transition-colors duration-200 ${isPinned ? '!border-ink/40' : ''}`}
                 >
-                  <ul className="divide-y divide-line-divider">{meal.entries.map((entry) => renderEntryRow(entry))}</ul>
-                  {renderPhotoRow(meal)}
+                  <ul className="divide-y divide-line-divider">{meal.entries.map((entry) => renderEntryRow(entry, meal.number))}</ul>
                 </Card>
               </section>
             );
@@ -566,31 +548,18 @@ export default function MacroTable({
         onCancel={() => setConfirmDeleteId(null)}
       />
 
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          const mealGroupId = photoTargetRef.current;
-          e.target.value = '';
-          if (file && mealGroupId) onAddPhoto?.(mealGroupId, file);
-        }}
-      />
-
-      <MealPhotoViewer
-        photo={viewerMeal ? photos[viewerMeal.id] ?? null : null}
-        title={viewerMeal ? `Meal ${viewerMeal.number}` : ''}
-        onClose={() => setViewerMeal(null)}
-        onReplace={(file) => {
-          if (viewerMeal) onAddPhoto?.(viewerMeal.id, file);
-          setViewerMeal(null);
-        }}
-        onRemove={() => {
-          if (viewerMeal) onRemovePhoto?.(viewerMeal.id);
-          setViewerMeal(null);
-        }}
+      <FoodPhotoViewer
+        photo={viewing && viewingUrl ? { url: viewingUrl, created_at: viewing.created_at } : null}
+        title={viewing?.title ?? ''}
+        onClose={() => setViewing(null)}
+        onRemove={
+          onRemovePhoto && viewing
+            ? () => {
+                onRemovePhoto(viewing.path);
+                setViewing(null);
+              }
+            : undefined
+        }
       />
 
       <NameMealDialog

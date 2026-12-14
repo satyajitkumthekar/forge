@@ -217,7 +217,6 @@ export function getCacheStats() {
 // duplicate in lib/cache.ts)
 export const CACHE_KEYS = {
   entries: (date: string) => `entries_${date}`,
-  mealPhotos: (date: string) => `meal_photos_${date}`,
   calendarMonth: (month: string) => `calendar_${month}`,
   settings: 'user_settings',
   analytics: 'analytics_data',
@@ -229,7 +228,6 @@ export const CACHE_KEYS = {
    *  for a device that has not cached the four switches yet. */
   macrosHidden: 'macros_hidden',
   macroVisibility: 'macro_visibility',
-  mealPhotosEnabled: 'meal_photos_enabled',
   hasTraining: 'has_training',
   programEnabled: 'program_enabled',
   trainingWeek: (weekStart: string) => `training_week_${weekStart}`,

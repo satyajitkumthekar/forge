@@ -13,7 +13,7 @@
 
 import React, { useState } from 'react';
 import { format, addDays } from 'date-fns';
-import type { CoachAnalyticsRow, FoodEntry, MacroVisibility, MealPhoto } from '@/types';
+import type { CoachAnalyticsRow, FoodEntry, MacroVisibility } from '@/types';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import SegmentedControl from '@/components/admin/SegmentedControl';
@@ -48,8 +48,6 @@ interface CoachTableProps {
   expandedRows: Set<string>;
   loadingExpanded: Set<string>;
   expandedRowsData: Map<string, Record<string, FoodEntry[]>>;
-  /** Client meal photos (last 7 days) by user, then meal id */
-  mealPhotosData?: Map<string, Record<string, MealPhoto>>;
   expandedRowViewMode: Map<string, 'table' | 'log'>;
   onToggleExpand: (userId: string) => void;
   onUpdateViewMode: (userId: string, mode: 'table' | 'log') => void;
@@ -164,7 +162,6 @@ export default function CoachTable({
   expandedRows,
   loadingExpanded,
   expandedRowsData,
-  mealPhotosData,
   expandedRowViewMode,
   onToggleExpand,
   onUpdateViewMode,
@@ -417,7 +414,6 @@ export default function CoachTable({
                                   targetProtein={user.target_protein}
                                   maintenanceCalories={user.maintenance_calories}
                                   timezone={getTimezone?.(user.user_id)}
-                                  photos={mealPhotosData?.get(user.user_id)}
                                   clientVisibility={getMacroVisibility?.(user.user_id)}
                                   weightKg={weight ? (weighInOn(weight.points, d.key)?.kg ?? null) : null}
                                   isToday={d.key === today}
