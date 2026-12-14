@@ -9,16 +9,21 @@
  * Table shows each food's name, Log what the client typed (and the time).
  * Staff always see calories and protein. Carbs and fat appear only for a
  * client who is shown them, as one quiet line under the day and each food.
+ * A meal logged from a photo shows it as a small picture under the meal's
+ * name, which opens large (kept 30 days, see utils/food-photos.ts).
  * A future day shows only its plan: no food part, no "No food logged".
  */
 
 import React, { useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import type { FoodEntry, MacroVisibility, MealPhoto } from '@/types';
-import MealPhotoViewer from '@/components/MealPhotoViewer';
+import type { FoodEntry, MacroVisibility } from '@/types';
+import FoodPhotoViewer from '@/components/FoodPhotoViewer';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { formatLogTime, getCaloriesColor, getProteinColor } from '@/components/admin/helpers';
 import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
 import { carbsFatLine, carbsFatTotalLine, summarizeCarbsFat } from '@/utils/macros';
+import { photosOf } from '@/utils/food-photos';
+import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
 
 interface DayTimelineProps {
   dayName: string;
@@ -30,8 +35,6 @@ interface DayTimelineProps {
   maintenanceCalories: number;
   /** Client's IANA timezone: log times read in THEIR clock */
   timezone?: string | null;
-  /** Client's meal photos by meal id (kept 7 days) */
-  photos?: Record<string, MealPhoto>;
   /** The client's number switches; only carbs and fat matter here */
   clientVisibility?: MacroVisibility;
   /** The day's weigh-in in kg; null or left out: none that day */
@@ -56,17 +59,20 @@ export default function DayTimeline({
   targetProtein,
   maintenanceCalories,
   timezone,
-  photos,
   clientVisibility,
   weightKg,
   isToday = false,
   isFuture = false,
 }: DayTimelineProps) {
-  const [viewing, setViewing] = useState<{ photo: MealPhoto; number: number } | null>(null);
+  const [viewing, setViewing] = useState<{ path: string; created_at: string; number: number } | null>(null);
   const totalCal = entries.reduce((sum, e) => sum + e.calories, 0);
   const totalPro = entries.reduce((sum, e) => sum + e.protein, 0);
 
   const meals = useMemo(() => groupIntoMeals(entries), [entries]);
+  // The photos the day's foods were logged from: one set of links for the day
+  const photoPaths = useMemo(() => photosOf(entries).map((photo) => photo.path), [entries]);
+  const photoUrls = useFoodPhotoUrls(photoPaths);
+  const viewingUrl = viewing ? photoUrls[viewing.path] : null;
 
   // Just the optional pair, and only what this client is shown
   const carbsFat: MacroVisibility = {
@@ -110,25 +116,35 @@ export default function DayTimeline({
           {/* A long day scrolls inside its own column, so an open row stays short */}
           <div className="overflow-y-auto" style={{ maxHeight: MEALS_MAX_HEIGHT }}>
           {meals.map((meal, mealIdx) => {
-            const photo = photos?.[meal.id];
+            // A link that is null is a file that is gone: nothing is drawn for it
+            const mealPhotos = photosOf(meal.entries).filter((photo) => photoUrls[photo.path] !== null);
             return (
               <div key={meal.id} className={mealIdx === 0 ? 'mt-2' : 'mt-2.5'}>
                 {/* The meal and its time; each food below carries its own numbers */}
                 <div className="text-[11px] leading-[1.35] text-ink-muted tabular-nums">
                   Meal {meal.number} · {formatMealTime(meal, timezone)}
                 </div>
-                {photo && (
-                  <button
-                    onClick={() => setViewing({ photo, number: meal.number })}
-                    className="mt-1 block rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted animate-fade-in"
-                    aria-label={`View photo of Meal ${meal.number}`}
-                  >
-                    <img
-                      src={photo.url}
-                      alt=""
-                      className="w-10 h-10 rounded-ctrl object-cover border border-line hover:opacity-90 transition-opacity duration-150"
-                    />
-                  </button>
+                {mealPhotos.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {mealPhotos.map((photo) => {
+                      const url = photoUrls[photo.path];
+                      if (!url) return <Skeleton key={photo.path} className="w-10 h-10 rounded-ctrl" />;
+                      return (
+                        <button
+                          key={photo.path}
+                          onClick={() => setViewing({ ...photo, number: meal.number })}
+                          className="block rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted animate-fade-in"
+                          aria-label={`View photo of Meal ${meal.number}`}
+                        >
+                          <img
+                            src={url}
+                            alt=""
+                            className="w-10 h-10 rounded-ctrl object-cover border border-line hover:opacity-90 transition-opacity duration-150"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
                 {meal.entries.map((entry, i) => {
                   const entryCarbsFat = carbsFatLine(entry, carbsFat);
@@ -155,8 +171,8 @@ export default function DayTimeline({
         !isFuture && <div className="text-xs text-ink-muted mt-2">No food logged</div>
       )}
 
-      <MealPhotoViewer
-        photo={viewing?.photo ?? null}
+      <FoodPhotoViewer
+        photo={viewing && viewingUrl ? { url: viewingUrl, created_at: viewing.created_at } : null}
         title={viewing ? `Meal ${viewing.number}, ${dayLabel}` : ''}
         onClose={() => setViewing(null)}
       />

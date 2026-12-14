@@ -30,7 +30,6 @@ interface UserActivityTableProps {
   updatingClient: string | null;
   /** Switches being saved right now, as `${userId}:${macro}` */
   updatingMacroVisibility: Set<string>;
-  updatingMealPhotos: string | null;
   /** The client whose Program switch is being saved right now */
   updatingProgram: string | null;
   updatingAccess: string | null;
@@ -40,7 +39,6 @@ interface UserActivityTableProps {
   onClientToggle: (userId: string, currentValue: boolean) => void;
   /** Flip one of the four numbers (calories, protein, carbs, fat) for a client */
   onMacroVisibilityToggle: (user: UserMetric, macro: MacroKey) => void;
-  onMealPhotosToggle: (userId: string, currentValue: boolean) => void;
   /** Show or hide the Program part (training) for a client (admin only) */
   onProgramToggle: (user: UserMetric) => void;
   onAccessToggle: (userId: string, currentValue: boolean) => void;
@@ -71,7 +69,6 @@ export default function UserActivityTable({
   updatingTier,
   updatingClient,
   updatingMacroVisibility,
-  updatingMealPhotos,
   updatingProgram,
   updatingAccess,
   updatingCoach,
@@ -79,7 +76,6 @@ export default function UserActivityTable({
   onTierChange,
   onClientToggle,
   onMacroVisibilityToggle,
-  onMealPhotosToggle,
   onProgramToggle,
   onAccessToggle,
   onCoachAssign,
@@ -136,7 +132,6 @@ export default function UserActivityTable({
                   {isAdminViewer && <th className={headerCellClass}>Tier</th>}
                   {isAdminViewer && <th className={headerCellClass}>Client</th>}
                   <th className={headerCellClass}>Shown to client</th>
-                  <th className={headerCellClass}>Photos</th>
                   {isAdminViewer && <th className={headerCellClass}>Program</th>}
                   {isAdminViewer && <th className={headerCellClass}>Access</th>}
                   {isAdminViewer && <th className={headerCellClass}>Coach</th>}
@@ -225,21 +220,6 @@ export default function UserActivityTable({
                           );
                         })}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {/* Meal photos: ON lets this client add a photo to each meal for staff to see */}
-                      <button
-                        onClick={() => onMealPhotosToggle(user.user_id, user.meal_photos_enabled === true)}
-                        disabled={updatingMealPhotos === user.user_id}
-                        title={user.meal_photos_enabled ? 'Client can add meal photos. Tap to turn off.' : 'Meal photos off. Tap to turn on.'}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                          user.meal_photos_enabled
-                            ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
-                            : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
-                        } ${updatingMealPhotos === user.user_id ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
-                      >
-                        {updatingMealPhotos === user.user_id ? '...' : user.meal_photos_enabled ? 'ON' : 'OFF'}
-                      </button>
                     </td>
                     {isAdminViewer && (
                       <td className="px-4 py-3">

@@ -36,7 +36,7 @@ import type { WeekTrainingMarker } from '@/types/training';
 import { weekRangeLabel } from '@/utils/training';
 import type { WeightTrend } from '@/lib/db-weight';
 import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
-import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, MealPhoto, AccessPass } from '@/types';
+import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, AccessPass } from '@/types';
 
 type AdminTab = 'clients' | 'library' | 'manage';
 
@@ -57,7 +57,6 @@ export default function AnalyticsScreen() {
   const [updatingClient, setUpdatingClient] = useState<string | null>(null);
   // Number switches being saved right now, as `${userId}:${macro}`
   const [updatingMacroVisibility, setUpdatingMacroVisibility] = useState<Set<string>>(new Set());
-  const [updatingMealPhotos, setUpdatingMealPhotos] = useState<string | null>(null);
   const [updatingProgram, setUpdatingProgram] = useState<string | null>(null);
   const [updatingMacros, setUpdatingMacros] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,8 +82,6 @@ export default function AnalyticsScreen() {
   // Expandable rows state
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [expandedRowsData, setExpandedRowsData] = useState<Map<string, Record<string, FoodEntry[]>>>(new Map());
-  // Meal photos per client for the shown week, keyed by meal id
-  const [mealPhotosData, setMealPhotosData] = useState<Map<string, Record<string, MealPhoto>>>(new Map());
   const [expandedRowViewMode, setExpandedRowViewMode] = useState<Map<string, 'table' | 'log'>>(new Map());
   const [loadingExpanded, setLoadingExpanded] = useState<Set<string>>(new Set());
 
@@ -437,21 +434,6 @@ export default function AnalyticsScreen() {
     }
   };
 
-  const handleMealPhotosToggle = async (userId: string, currentValue: boolean) => {
-    setUpdatingMealPhotos(userId);
-    try {
-      await db.analytics.setMealPhotosEnabled(userId, !currentValue);
-
-      // Reload analytics and update cache
-      await loadAnalytics(true); // Force refresh to clear cache
-    } catch (err) {
-      console.error('Error toggling meal photos:', err);
-      toast.error('Could not update. Please try again.');
-    } finally {
-      setUpdatingMealPhotos(null);
-    }
-  };
-
   // The Program switch: whether this client sees the Program tab at all.
   // Off for everyone until the owner turns it on. Like the number switches,
   // the button flips the moment it is tapped and goes back if the save
@@ -584,7 +566,6 @@ export default function AnalyticsScreen() {
 
     // Clear expanded rows cache when changing weeks
     setExpandedRowsData(new Map());
-    setMealPhotosData(new Map());
     setTrainingData(new Map());
     setWeightTrends(null);
     setWeekStart(newWeekStart);
@@ -593,7 +574,6 @@ export default function AnalyticsScreen() {
   const goToCurrentWeek = () => {
     // Clear expanded rows cache when changing weeks
     setExpandedRowsData(new Map());
-    setMealPhotosData(new Map());
     setTrainingData(new Map());
     setWeightTrends(null);
     setWeekStart(getWeekStart(getTodayDate()));
@@ -631,14 +611,11 @@ export default function AnalyticsScreen() {
       const endDate = format(weekEnd, 'yyyy-MM-dd');
 
 
-      // Use admin function to fetch entries for any user. Photos load
-      // alongside; a photo hiccup never blocks the food log.
-      const [userEntries, userPhotos, userTraining] = await Promise.all([
+      // Use admin function to fetch entries for any user. A food logged
+      // from a photo carries its own pointer to it, so photos need no
+      // separate load here (DayTimeline asks for the links it shows).
+      const [userEntries, userTraining] = await Promise.all([
         db.analytics.getUserFoodEntries(userId, startDate, endDate),
-        db.analytics.getUserMealPhotos(userId, startDate, endDate).catch((err) => {
-          console.error('[Analytics] Error loading meal photos:', err);
-          return [];
-        }),
         // Training sits under the food; a hiccup here never blocks the food log
         db.training.getRange(userId, startDate, endDate).catch((err) => {
           console.error('[Analytics] Error loading training:', err);
@@ -647,9 +624,6 @@ export default function AnalyticsScreen() {
       ]);
       // Tagged with its week, so a load that lands after a week change never shows
       setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range: userTraining }));
-      setMealPhotosData(prev =>
-        new Map(prev).set(userId, Object.fromEntries(userPhotos.map(photo => [photo.meal_group_id, photo])))
-      );
       const groupedByDate: Record<string, FoodEntry[]> = {};
 
       // Initialize all 7 days with empty arrays
@@ -986,7 +960,6 @@ export default function AnalyticsScreen() {
                   expandedRows={expandedRows}
                   loadingExpanded={loadingExpanded}
                   expandedRowsData={expandedRowsData}
-                  mealPhotosData={mealPhotosData}
                   expandedRowViewMode={expandedRowViewMode}
                   onToggleExpand={toggleExpand}
                   onUpdateViewMode={updateViewMode}
@@ -1053,7 +1026,6 @@ export default function AnalyticsScreen() {
               updatingTier={updatingTier}
               updatingClient={updatingClient}
               updatingMacroVisibility={updatingMacroVisibility}
-              updatingMealPhotos={updatingMealPhotos}
               updatingProgram={updatingProgram}
               updatingAccess={updatingAccess}
               updatingCoach={updatingCoach}
@@ -1061,7 +1033,6 @@ export default function AnalyticsScreen() {
               onTierChange={handleTierChange}
               onClientToggle={handleClientToggle}
               onMacroVisibilityToggle={handleMacroVisibilityToggle}
-              onMealPhotosToggle={handleMealPhotosToggle}
               onProgramToggle={handleProgramToggle}
               onAccessToggle={handleAccessToggle}
               onCoachAssign={handleCoachAssign}

@@ -9,6 +9,8 @@ import { db } from '@/lib/database';
 import type { MealTarget } from '@/utils/meal-groups';
 import { foodsFromAnalysis, type AnalysisProgress, type FoodDraft } from '@/utils/plate';
 import { compressForAnalysis } from '@/utils/image';
+import { canKeepPhoto, FOOD_PHOTO_KEEP_DAYS } from '@/utils/food-photos';
+import { toast } from '@/lib/toast';
 import GrowingTextBox from '@/components/ui/GrowingTextBox';
 import { useTabBarShown } from '@/utils/tab-bar';
 
@@ -43,10 +45,36 @@ const fileToBase64 = (file: Blob): Promise<string> => {
   });
 };
 
+/** How long a log waits for its photo to be stored before going on without it */
+const PHOTO_WAIT_MS = 10000;
+
+/**
+ * Keep the photo a log was sent with. Gives back its path, or null when it
+ * could not be kept: a photo never blocks a log, the food is saved without
+ * it and the client is told. An upload that only finishes after the wait is
+ * taken back out, so nothing is left behind unseen.
+ */
+const keepPhoto = async (photo: Blob): Promise<string | null> => {
+  const upload = db.foodPhotos.upload(photo);
+  const gaveUp = new Promise<null>((resolve) => setTimeout(() => resolve(null), PHOTO_WAIT_MS));
+  try {
+    const path = await Promise.race([upload, gaveUp]);
+    if (path === null) {
+      upload.then((late) => db.foodPhotos.remove([late])).catch(() => {});
+    }
+    return path;
+  } catch (err) {
+    console.error('Could not keep the photo:', err);
+    return null;
+  }
+};
+
 export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProgress, onAnalyzeFailed, mealTarget, onNewMeal, onClearPin, inputRef }: ChatInputProps) {
   const tabBarShown = useTabBarShown();
   const [description, setDescription] = useState('');
   const [image, setImage] = useState<string | null>(null);
+  // The shrunk photo itself: what the analyser reads is what is kept
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -65,8 +93,10 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
 
       try {
         // Sent smaller than it was taken; the preview stays the original
-        const base64 = await fileToBase64(await compressForAnalysis(file));
+        const shrunk = await compressForAnalysis(file);
+        const base64 = await fileToBase64(shrunk);
         setImage(base64);
+        setPhoto(shrunk);
         setImagePreview(URL.createObjectURL(file));
         setError('');
       } catch (err) {
@@ -78,6 +108,7 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
 
   const resetImage = () => {
     setImage(null);
+    setPhoto(null);
     setImagePreview(null);
     const fileInput = document.getElementById('chat-image-input') as HTMLInputElement;
     if (fileInput) fileInput.value = '';
@@ -97,6 +128,7 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
     // loading row in its place until the numbers come back
     const sentDescription = description;
     const sentImage = image;
+    const sentPhoto = photo;
     const sentPreview = imagePreview;
     const pendingId = onAnalyzeStart?.(sentDescription.trim() || 'Photo', {
       typed: sentDescription.trim(),
@@ -116,6 +148,7 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
       setDescription((current) => current || sentDescription);
       if (sentImage) {
         setImage((current) => current ?? sentImage);
+        setPhoto((current) => current ?? sentPhoto);
         setImagePreview((current) => current ?? sentPreview);
       }
     };
@@ -140,11 +173,24 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
       // Success - pass the foods to the parent: one row per food on the
       // plate, each with its own numbers (carbs and fat are saved for
       // everyone and shown only to those switched on; unknown stays null,
-      // never zero). The photo is not stored: it was only for the analysis.
-      const saved = await onFoodsLogged(foodsFromAnalysis(analysis, sentDescription), pendingId);
-      // Not saved: say so and hand the text and photo back, so sending it
-      // again is one tap. Nothing is kept to save later.
-      if (saved === false) fail('Could not save this. Please send it again.');
+      // never zero).
+      let foods = foodsFromAnalysis(analysis, sentDescription);
+
+      // The photo is kept with the log, now that the numbers are back: the
+      // same shrunk picture the analyser read. Every food from it points at
+      // the one file.
+      const photoPath = sentPhoto && canKeepPhoto(sentPhoto) ? await keepPhoto(sentPhoto) : null;
+      if (photoPath) foods = foods.map((food) => ({ ...food, photo_path: photoPath }));
+
+      const saved = await onFoodsLogged(foods, pendingId);
+      if (saved === false) {
+        // Not saved: say so and hand the text and photo back, so sending it
+        // again is one tap. Nothing is kept to save later, the photo included.
+        if (photoPath) db.foodPhotos.remove([photoPath]).catch(() => {});
+        fail('Could not save this. Please send it again.');
+      } else if (sentImage && !photoPath) {
+        toast.info('Your food is logged. The photo could not be kept.');
+      }
     } catch (err) {
       console.error('Food analysis error:', err);
       fail(err instanceof Error ? err.message : 'Failed to analyze food. Please try again.');
@@ -177,22 +223,28 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
 
         {/* Image Preview (if any) */}
         {imagePreview && (
-          <div className="mb-2 relative inline-block">
-            <img
-              src={imagePreview}
-              alt="Preview"
-              className="h-16 w-16 object-cover rounded-ctrl border border-line"
-            />
-            <button
-              type="button"
-              onClick={clearImage}
-              aria-label="Remove photo"
-              className="absolute -top-1.5 -right-1.5 p-1 bg-paper-raised text-ink-soft hover:text-danger active:text-danger rounded-full border border-line"
-            >
-              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+          <div className="mb-2 flex items-center gap-3">
+            <div className="relative flex-shrink-0">
+              <img
+                src={imagePreview}
+                alt="Preview"
+                className="h-16 w-16 object-cover rounded-ctrl border border-line"
+              />
+              <button
+                type="button"
+                onClick={clearImage}
+                aria-label="Remove photo"
+                className="absolute -top-1.5 -right-1.5 p-1 bg-paper-raised text-ink-soft hover:text-danger active:text-danger rounded-full border border-line"
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            {/* Said before it is sent: the photo is kept, and who sees it */}
+            <span className="text-xs text-ink-muted leading-snug animate-fade-in">
+              Saved with your log for {FOOD_PHOTO_KEEP_DAYS} days. Your coach can see it.
+            </span>
           </div>
         )}
 

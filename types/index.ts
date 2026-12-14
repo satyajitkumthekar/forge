@@ -44,18 +44,9 @@ export interface FoodEntry {
   meal_group_id?: string | null;
   /** How the numbers were worked out, for foods the AI analysed */
   analysis?: FoodAnalysis | null;
-}
-
-/** One picture per meal segment, kept 7 days, for the coach to see
- *  (display only; see supabase/migrations/20261020_meal_photos.sql) */
-export interface MealPhoto {
-  meal_group_id: string;
-  user_id: string;
-  entry_date: string;
-  path: string;
-  created_at: string;
-  /** Short-lived signed URL, filled in by the db layer */
-  url: string;
+  /** The photo this food was logged from, as a path in the private
+   *  food-photos folder; kept 30 days (see utils/food-photos.ts) */
+  photo_path?: string | null;
 }
 
 export interface MealItem {
@@ -179,8 +170,6 @@ export interface UserMetric {
   show_protein?: boolean;
   show_carbs?: boolean;
   show_fat?: boolean;
-  /** Staff have switched on meal photos for this client */
-  meal_photos_enabled?: boolean;
   /** The owner shows the Program part (training) to this client */
   program_enabled?: boolean;
   access_granted: boolean;

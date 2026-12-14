@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { db, type FoodItemInput } from '@/lib/database';
-import { getCached, setCached, invalidate, CACHE_KEYS } from '@/lib/enhanced-cache';
+import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { cache as rawCache } from '@/lib/cache';
 import { toast } from '@/lib/toast';
 import { queueOperation, processQueue, checkOnlineStatus } from '@/utils/offline-queue';
@@ -16,7 +16,8 @@ import { useMacroVisibility, refreshMacroVisibility } from '@/utils/use-macro-vi
 import { ensureCarbsFat, hasCarbsFat, showsCarbsOrFat, CARBS_FAT_MISSED_MESSAGE } from '@/utils/macros';
 import { withLookup, type AnalysisProgress, type FoodDraft } from '@/utils/plate';
 import type { WorkingState } from '@/components/WorkingBlock';
-import { useMealPhotosEnabled, refreshMealPhotosEnabled } from '@/utils/use-meal-photos-enabled';
+import { photoIsUnused } from '@/utils/food-photos';
+import { forgetFoodPhotoUrl } from '@/utils/use-food-photo-urls';
 import ChatInput from '@/components/ChatInput';
 import MacroTable from '@/components/MacroTable';
 import Totals, { CarbsFatTotals } from '@/components/Totals';
@@ -31,14 +32,10 @@ import { useWeighIns } from '@/components/weight/useWeighIns';
 import { appToday, todayLocal, addDaysYMD, maxNavigableDate, parseYMD } from '@/utils/date';
 import Card from '@/components/ui/Card';
 import { Skeleton, SkeletonRow, SkeletonDonut } from '@/components/ui/Skeleton';
-import type { FoodEntry, UserSettings, FrequentItem, Meal, MealPhoto } from '@/types';
+import type { FoodEntry, UserSettings, FrequentItem, Meal } from '@/types';
 import type { CookbookPdf } from '@/lib/db-cookbook-pdf';
-import { compressImage } from '@/utils/image';
 
 // Note: CACHE_KEYS now imported from enhanced-cache for consistency
-
-// Meal photo signed URLs last an hour; cache them for less
-const MEAL_PHOTO_CACHE_TTL = 50 * 60 * 1000;
 
 /** How long "Adding it up" stays on screen at least, so it can be read */
 const ADDING_STEP_MIN_MS = 450;
@@ -100,9 +97,6 @@ export default function TrackScreen() {
   // loading rows in their meal, kept out of entries so totals and the cache
   // only ever hold saved food.
   const [pendingEntries, setPendingEntries] = useState<FoodEntry[]>([]);
-  // The day's meal photos by meal id (display only, for the coach)
-  const [mealPhotos, setMealPhotos] = useState<Record<string, MealPhoto>>({});
-  const [uploadingPhotoIds, setUploadingPhotoIds] = useState<Set<string>>(new Set());
   const [settings, setSettings] = useState<UserSettings>({
     id: '',
     user_id: '',
@@ -144,8 +138,6 @@ export default function TrackScreen() {
   const visibility = useMacroVisibility();
   const showsRings = visibility.calories || visibility.protein;
   const wantsCarbsFat = showsCarbsOrFat(visibility);
-  // Staff switch meal photos on per client; off hides the feature entirely
-  const photosEnabled = useMealPhotosEnabled();
   // Ticks each minute so the auto target rolls to "Starting Meal N" once
   // an hour passes without a log, even if nothing else re-renders
   const [clock, setClock] = useState(() => Date.now());
@@ -357,7 +349,6 @@ export default function TrackScreen() {
       const seq = ++loadSeqRef.current;
       // Re-check on every load/tab focus so a coach's change lands quickly
       refreshMacroVisibility();
-      refreshMealPhotosEnabled();
 
       try {
         setError('');
@@ -672,75 +663,25 @@ export default function TrackScreen() {
     if (logged && !complete) toast.info(CARBS_FAT_MISSED_MESSAGE);
   };
 
-  // Meal photos load alongside the day. Cached under the signed URLs' 1-hour
-  // life so thumbnails show instantly on return without going stale.
-  useEffect(() => {
-    if (!photosEnabled) {
-      setMealPhotos({});
-      return;
-    }
-    let cancelled = false;
-    const cacheKey = CACHE_KEYS.mealPhotos(currentDate);
-    const toMap = (list: MealPhoto[]) => Object.fromEntries(list.map((photo) => [photo.meal_group_id, photo]));
-    setMealPhotos(toMap(getCached<MealPhoto[]>(cacheKey) ?? []));
-
-    db.mealPhotos
-      .listForDate(currentDate)
-      .then((list) => {
-        setCached(cacheKey, list, MEAL_PHOTO_CACHE_TTL);
-        if (!cancelled) setMealPhotos(toMap(list));
-      })
-      .catch((err) => console.error('Error loading meal photos:', err));
-
-    return () => {
-      cancelled = true;
-    };
-  }, [currentDate, focusVersion, photosEnabled]);
-
-  const setUploadingPhoto = (mealGroupId: string, uploading: boolean) =>
-    setUploadingPhotoIds((prev) => {
-      const next = new Set(prev);
-      if (uploading) next.add(mealGroupId);
-      else next.delete(mealGroupId);
-      return next;
-    });
-
-  const handleAddPhoto = async (mealGroupId: string, file: File) => {
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please pick a photo.');
-      return;
-    }
+  // Remove the photo some foods were logged from. The file goes first, so
+  // the photo is truly gone even if the second step fails; the foods and
+  // their numbers stay as they are.
+  const handleRemoveFoodPhoto = async (path: string) => {
     const date = currentDate;
-    setUploadingPhoto(mealGroupId, true);
     try {
-      const photo = await db.mealPhotos.upload(mealGroupId, date, await compressImage(file));
-      invalidate(CACHE_KEYS.mealPhotos(date));
-      if (date === currentDateRef.current) {
-        setMealPhotos((prev) => ({ ...prev, [mealGroupId]: photo }));
-      }
-      toast.success('Photo added. Your coach can see it for 7 days.');
+      await db.foodPhotos.remove([path]);
+      await db.food.clearPhoto(path);
+      forgetFoodPhotoUrl(path);
+      const list =
+        date === currentDateRef.current ? entriesRef.current : getCached<FoodEntry[]>(CACHE_KEYS.entries(date)) ?? [];
+      commitEntries(
+        date,
+        list.map((entry) => (entry.photo_path === path ? { ...entry, photo_path: null } : entry))
+      );
+      toast.success('Photo removed.');
     } catch (err) {
-      console.error('Error adding meal photo:', err);
-      toast.error('Could not add the photo. Please try again.');
-    } finally {
-      setUploadingPhoto(mealGroupId, false);
-    }
-  };
-
-  const handleRemovePhoto = async (mealGroupId: string) => {
-    const photo = mealPhotos[mealGroupId];
-    if (!photo) return;
-    // Optimistic: gone right away, back if the delete fails
-    setMealPhotos(({ [mealGroupId]: _removed, ...rest }) => rest);
-    try {
-      await db.mealPhotos.remove(photo);
-      invalidate(CACHE_KEYS.mealPhotos(photo.entry_date));
-    } catch (err) {
-      console.error('Error removing meal photo:', err);
+      console.error('Error removing food photo:', err);
       toast.error('Could not remove the photo. Please try again.');
-      if (photo.entry_date === currentDateRef.current) {
-        setMealPhotos((prev) => ({ ...prev, [mealGroupId]: photo }));
-      }
     }
   };
 
@@ -900,6 +841,7 @@ export default function TrackScreen() {
       const originalEntries = entries;
 
       // Optimistic update
+      const deleted = entries.find((entry) => entry.id === entryId);
       const optimisticEntries = entries.filter((entry) => entry.id !== entryId);
       setEntries(optimisticEntries);
 
@@ -922,6 +864,14 @@ export default function TrackScreen() {
       try {
         // Use database abstraction
         await db.food.delete(entryId);
+
+        // A photo goes with the last food logged from it. Best effort: a
+        // file left behind is shown to nobody and the 30-day purge takes it.
+        const photoPath = deleted?.photo_path;
+        if (photoPath && photoIsUnused(photoPath, optimisticEntries)) {
+          forgetFoodPhotoUrl(photoPath);
+          db.foodPhotos.remove([photoPath]).catch((err) => console.error('Error removing food photo:', err));
+        }
 
         // Reload fresh data and update cache
         const updatedEntries = await db.food.getByDate(currentDate);
@@ -955,7 +905,9 @@ export default function TrackScreen() {
     const entryToDuplicate = entries.find((entry) => entry.id === entryId);
     if (!entryToDuplicate) return;
 
-    const { id, entry_date, created_at, user_id, ...foodData } = entryToDuplicate;
+    // A copy is a new log with no photo of its own, so it never points at
+    // the original's
+    const { id, entry_date, created_at, user_id, photo_path, ...foodData } = entryToDuplicate;
     await logShortcut(foodData);
   };
 
@@ -1166,10 +1118,7 @@ export default function TrackScreen() {
               pinned={mealTarget.mode === 'pinned'}
               onPickMeal={handlePickMeal}
               visibility={visibility}
-              photos={mealPhotos}
-              uploadingPhotoIds={uploadingPhotoIds}
-              onAddPhoto={photosEnabled ? handleAddPhoto : undefined}
-              onRemovePhoto={handleRemovePhoto}
+              onRemovePhoto={handleRemoveFoodPhoto}
               onDeleteEntry={handleDeleteEntry}
               onDuplicateEntry={handleDuplicateEntry}
               onSaveAsMeal={handleSaveAsMeal}
