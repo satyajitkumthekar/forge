@@ -1,6 +1,7 @@
 /**
- * CoachTable - the weekly grid: one row per client with their targets, the
- * week's averages, how far they ran from maintenance, their weight and each
+ * CoachTable - the weekly grid: one row per client with their targets (and,
+ * faintly above, their maintenance), the week's averages, how far they ran
+ * from maintenance, their weight and each
  * day's food pills with its training words (trained, missed, planned,
  * cardio). Opening a row shows, on top, Cookbook and Training, the
  * weight with a small trend line and Table | Log; then two bands of seven
@@ -80,6 +81,15 @@ const COLUMNS = 13;
 const th = 'h-[38px] px-2 text-xs font-normal text-ink-muted whitespace-nowrap';
 
 const number = (n: number) => Math.round(Number(n) || 0).toLocaleString('en-US');
+
+/** The small faint line above a number (maintenance, above the target). The
+ *  other number columns keep an empty one, so every number stays on one line. */
+const lead = 'block text-[11px] leading-[1.4]';
+const blankLead = (
+  <span className={lead} aria-hidden>
+    {'\u00A0'}
+  </span>
+);
 
 /** "−72", "+80", "0": how far from maintenance (the colour says which way is good) */
 const signed = (n: number) => {
@@ -268,25 +278,29 @@ export default function CoachTable({
                       </span>
                     </button>
                   </td>
-                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] text-ink-soft whitespace-nowrap">
+                  <td className="px-2 py-2 text-[13px] leading-[1.4] text-ink-soft whitespace-nowrap">
+                    {/* Maintenance, faint, above the target it is set against */}
+                    <span className={`${lead} text-ink-muted`}>maint {number(user.maintenance_calories)}</span>
                     {number(user.target_calories)}
                     <br />
                     <span className="text-ink-muted">{number(user.target_protein)}g</span>
                   </td>
-                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] text-ink-soft whitespace-nowrap">
+                  <td className="px-2 py-2 text-[13px] leading-[1.4] text-ink-soft whitespace-nowrap">
+                    {blankLead}
                     {number(user.avg_calories)}
                     <br />
                     <span className="text-ink-muted">{number(user.avg_protein)}g</span>
                   </td>
-                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] whitespace-nowrap">
+                  <td className="px-2 py-2 text-[13px] leading-[1.4] whitespace-nowrap">
+                    {blankLead}
                     <span className={`font-medium ${daily.color}`} title={`${daily.label} a day`}>
                       {signed(user.daily_deficit)}
                     </span>
                     <br />
-                    {/* What the number is measured against */}
-                    <span className="text-[11px] text-ink-muted">maint {number(user.maintenance_calories)}</span>
+                    <span className="text-[11px] text-ink-muted">a day</span>
                   </td>
-                  <td className="px-2 py-2.5 text-[13px] leading-[1.4] whitespace-nowrap">
+                  <td className="px-2 py-2 text-[13px] leading-[1.4] whitespace-nowrap">
+                    {blankLead}
                     <span className={`font-medium ${weekly.color}`}>{signed(user.weekly_deficit)}</span>
                     <br />
                     <span className="text-[11px] text-ink-muted">
