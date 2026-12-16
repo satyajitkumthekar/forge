@@ -27,7 +27,7 @@ import { weighInOn } from '@/utils/weight';
 import { getCaloriesColor, getProteinColor, getDeficitDisplay } from '@/components/admin/helpers';
 import TrainingDayBlock, { hasTrainingDay } from '@/components/training/admin/TrainingDayBlock';
 import ExerciseProgressDialog from '@/components/training/admin/ExerciseProgressDialog';
-import type { TrainingRange } from '@/types/training';
+import type { TrainingProgress, TrainingRange } from '@/types/training';
 import { cardioTargetOn, programOn } from '@/utils/training';
 import { habitsDueOn } from '@/utils/training-habits';
 import { appToday } from '@/utils/date';
@@ -69,6 +69,9 @@ interface CoachTableProps {
   getTrainingMarker?: (userId: string, dateStr: string) => TrainingDayMarker | null;
   /** Each open row's training, tagged with the week it was loaded for */
   trainingData?: Map<string, RowTraining>;
+  /** Each open row's progress: the workouts before the ones shown, so a done
+   *  workout lists its last three per exercise. null: it didn't load. */
+  trainingProgress?: Map<string, TrainingProgress | null>;
   /** Opens one client's training page */
   onOpenTraining?: (userId: string, email: string) => void;
   /** Loads an open row's training again after a failure */
@@ -185,6 +188,7 @@ export default function CoachTable({
   onRetryWeight,
   getTrainingMarker,
   trainingData,
+  trainingProgress,
   onOpenTraining,
   onRetryTraining,
 }: CoachTableProps) {
@@ -444,6 +448,19 @@ export default function CoachTable({
                           {blocks.some((block) => block && hasTrainingDay(block)) && (
                             <>
                               <BandLabel className="mt-5">Training</BandLabel>
+                              {trainingProgress?.get(user.user_id) === null && (
+                                <p className="text-xs text-danger mt-1.5" role="alert">
+                                  Earlier workouts didn't load.{' '}
+                                  {onRetryTraining && (
+                                    <button
+                                      onClick={() => onRetryTraining(user.user_id)}
+                                      className="font-medium underline underline-offset-2 hover:text-ink"
+                                    >
+                                      Try again
+                                    </button>
+                                  )}
+                                </p>
+                              )}
                               <div className="grid grid-cols-7 gap-3.5 mt-2.5">
                                 {days.map((d, i) => {
                                   const block = blocks[i];
@@ -457,6 +474,7 @@ export default function CoachTable({
                                           date={d.key}
                                           today={today}
                                           {...block}
+                                          progress={trainingProgress?.get(user.user_id)}
                                           clientName={firstName(user.full_name)}
                                           onOpenExercise={(exerciseId, exerciseName) =>
                                             setExercise({ userId: user.user_id, exerciseId, name: exerciseName })

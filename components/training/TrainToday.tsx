@@ -1,11 +1,12 @@
 /**
- * TrainToday - the client's day (mockup screen 2): the date and "Week 9 of
- * 12", today's workout as the one card with the black button (Start workout
- * or Continue), any other workouts of the day as quiet rows, "Add",
- * the cardio habit on cardio days, and the habits due today as tick boxes.
- * A workout not started yet has a ⋯ menu with Move and Remove.
- * Below: workouts missed earlier this week (tap to open; the workout offers
- * "Do it today"), the program's notes and a note when the program ends soon.
+ * TrainToday - the client's day, kept to today's workouts and habits: the
+ * date and "Week 9 of 12", today's workout as the one card with its name
+ * and the black button (Start workout or Continue), any other workouts of
+ * the day as quiet rows, "Add", the cardio habit on cardio days, and the
+ * habits due today as tick boxes. A workout not started yet has a ⋯ menu
+ * with Move and Remove. What a workout holds is inside the workout, and
+ * earlier days are on Week, so neither is repeated here.
+ * Below: the coach's note for the program, and a line when it ends soon.
  * On a day with no workout: "Rest day" and what's next.
  */
 
@@ -15,18 +16,9 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import type { TrainingRange, TrainingSession } from '@/types/training';
-import {
-  cardioTargetOn,
-  dayShort,
-  nextProgram,
-  plural,
-  programOn,
-  relativeDay,
-  weekOfLabel,
-  weekStartOf,
-} from '@/utils/training';
+import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay, weekOfLabel } from '@/utils/training';
 import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { addedByClient, canMoveOrRemove, dayTitle, sessionLineParts, setProgress, type LinePart } from '@/utils/training-workout';
+import { addedByClient, canMoveOrRemove, dayTitle, type LinePart } from '@/utils/training-workout';
 
 interface TrainTodayProps {
   range: TrainingRange;
@@ -72,10 +64,6 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
   // The one card with the black button: the first of today's not yet done
   const main = todays.find((s) => s.status !== 'done') ?? null;
   const others = todays.filter((s) => s !== main);
-  const weekStart = weekStartOf(today);
-  const missed = live.filter(
-    (s) => s.session_date >= weekStart && s.session_date < today && s.status === 'planned' && s.sets.length === 0
-  );
   const next = live.find((s) => s.session_date > today && s.status === 'planned');
   const program = programOn(range.programs, today);
   const upcoming = program ? null : nextProgram(range.programs, today);
@@ -110,10 +98,10 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
         </Card>
       ) : (
         <div className="space-y-2.5">
-          {main && <MainCard session={main} today={today} onOpen={onOpen} menu={menuFor(main)} />}
+          {main && <MainCard session={main} onOpen={onOpen} menu={menuFor(main)} />}
           {others.map((session) => (
             <Card key={session.id} className="overflow-hidden animate-entry-in">
-              <SessionRow session={session} parts={sessionLineParts(session, today)} onOpen={onOpen} menu={menuFor(session)} />
+              <SessionRow session={session} state={stateWord(session)} onOpen={onOpen} menu={menuFor(session)} />
             </Card>
           ))}
         </div>
@@ -131,27 +119,6 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
       )}
 
       {habits.length > 0 && <HabitsCard habits={habits} date={today} onTick={onTickHabit} onRemove={onRemoveHabit} />}
-
-      {missed.length > 0 && (
-        <>
-          <SectionTitle>Missed this week</SectionTitle>
-          <Card className="overflow-hidden divide-y divide-line-divider">
-            {missed.map((session) => (
-              <SessionRow
-                key={session.id}
-                session={session}
-                parts={[
-                  { text: 'Missed', tone: 'warn' },
-                  { text: relativeDay(session.session_date, today) === 'Yesterday' ? 'yesterday' : dayShort(session.session_date) },
-                  { text: session.blocks.length ? plural(session.blocks.length, 'exercise') : 'no exercises yet' },
-                ]}
-                onOpen={onOpen}
-                menu={menuFor(session)}
-              />
-            ))}
-          </Card>
-        </>
-      )}
 
       {program?.notes && (
         <>
@@ -219,27 +186,14 @@ export function LineParts({ parts }: { parts: LinePart[] }) {
   );
 }
 
-/** Today's workout to do: the name, how far along, the exercises and the one black button */
-function MainCard({
-  session,
-  today,
-  onOpen,
-  menu,
-}: {
-  session: TrainingSession;
-  today: string;
-  onOpen: (s: TrainingSession) => void;
-  menu?: React.ReactNode;
-}) {
+/** Where a workout of today stands, in a word; nothing for one not started */
+const stateWord = (session: TrainingSession): string | null =>
+  session.status === 'done' ? 'Done' : session.sets.length > 0 ? 'In progress' : null;
+
+/** Today's workout to do: its name and the one black button */
+function MainCard({ session, onOpen, menu }: { session: TrainingSession; onOpen: (s: TrainingSession) => void; menu?: React.ReactNode }) {
   const started = session.sets.length > 0;
-  const sets = session.blocks.reduce((sum, b) => sum + b.sets.length, 0);
-  const progress = setProgress(session.blocks, session.sets);
   const empty = session.blocks.length === 0;
-  const sub = [
-    session.origin === 'client' ? 'Added by you' : null,
-    empty ? 'no exercises yet' : `${plural(session.blocks.length, 'exercise')} · ${plural(sets, 'set')}`,
-  ].filter((x): x is string => !!x);
-  const subText = sub.join(' · ');
   return (
     <Card className="p-4 animate-entry-in">
       <div className="flex items-start justify-between gap-2">
@@ -247,34 +201,22 @@ function MainCard({
         {started && <span className="shrink-0 text-xs text-ink-muted pt-0.5">In progress</span>}
         {menu && <span className="shrink-0 -mt-2.5 -mr-2.5">{menu}</span>}
       </div>
-      <div className="text-xs text-ink-muted tabular-nums mt-0.5">{subText.charAt(0).toUpperCase() + subText.slice(1)}</div>
-      {started && progress.total > 0 && (
-        <>
-          <div className="h-[3px] rounded-full bg-paper-deep mt-3 overflow-hidden">
-            <div className="h-full bg-ink" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
-          </div>
-          <div className="text-xs text-ink-muted tabular-nums mt-1.5">
-            {progress.done} of {plural(progress.total, 'set')} done
-          </div>
-        </>
-      )}
-      {!empty && <p className="text-xs text-ink-muted leading-[1.45] mt-2.5 break-words">{session.blocks.map((b) => b.name).join(' · ')}</p>}
       <Button fullWidth className="mt-3.5" onClick={() => onOpen(session)}>
-        {empty ? 'Add exercises' : started ? 'Continue' : session.session_date < today ? 'Open workout' : 'Start workout'}
+        {empty ? 'Add exercises' : started ? 'Continue' : 'Start workout'}
       </Button>
     </Card>
   );
 }
 
-/** A workout as one quiet tappable row: the name, its sub line and a chevron */
+/** A workout as one quiet tappable row: the name, where it stands and a chevron */
 function SessionRow({
   session,
-  parts,
+  state,
   onOpen,
   menu,
 }: {
   session: TrainingSession;
-  parts: LinePart[];
+  state: string | null;
   onOpen: (s: TrainingSession) => void;
   menu?: React.ReactNode;
 }) {
@@ -287,9 +229,7 @@ function SessionRow({
       >
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{session.name}</span>
-          <span className="block text-xs text-ink-muted tabular-nums mt-0.5">
-            <LineParts parts={parts} />
-          </span>
+          {state && <span className="block text-xs text-ink-muted mt-0.5">{state}</span>}
         </span>
         {!menu && <Chevron />}
       </button>

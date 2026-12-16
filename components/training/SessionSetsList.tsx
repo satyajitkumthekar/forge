@@ -4,17 +4,19 @@
  * when its top set beat the top set last time.
  *   compact  the admin row's narrow day column: the exercises with sets
  *            (each name opens its progress when onOpenExercise is given),
- *            then the ones not logged yet in one line.
+ *            then the ones not logged yet in one line. With the client's
+ *            progress passed in, each exercise shows its last three
+ *            workouts, this one on top, each line led by its date.
  *   (full)   a workout on the coach's training page: every exercise with
  *            its sets, or "Not logged", and the coach's target under it.
  */
 
 import React from 'react';
-import type { LoggedSet, TrainingSession, WorkoutBlock } from '@/types/training';
+import type { LoggedSet, TrainingProgress, TrainingSession, WorkoutBlock } from '@/types/training';
 import { useWeightUnit } from '@/lib/weight-unit';
-import { blockSummary, formatSet, isTextOnly } from '@/utils/training';
+import { blockSummary, dayMonth, formatSet, isTextOnly } from '@/utils/training';
 import { dropSetNumbers, supersetPlaces } from '@/utils/training-workout';
-import { setCompact, topBeatLastTime } from '@/utils/training-progress';
+import { setCompact, topBeatLastTime, workoutsBefore } from '@/utils/training-progress';
 
 interface SessionSetsListProps {
   session: TrainingSession;
@@ -24,6 +26,9 @@ interface SessionSetsListProps {
   /** Compact: who to credit for an exercise the client added to the coach's
    *  workout ("added by Priya"); "the client" when left out */
   clientName?: string | null;
+  /** Compact: the client's progress, so each exercise also shows the two
+   *  workouts before this one. Left out, only this workout's sets show. */
+  progress?: TrainingProgress | null;
 }
 
 function ExerciseName({
@@ -49,7 +54,7 @@ function ExerciseName({
   );
 }
 
-export default function SessionSetsList({ session, compact = false, onOpenExercise, clientName }: SessionSetsListProps) {
+export default function SessionSetsList({ session, compact = false, onOpenExercise, clientName, progress }: SessionSetsListProps) {
   const unit = useWeightUnit();
   const blocks = session.blocks.map((block) => {
     const sets: LoggedSet[] = session.sets
@@ -73,22 +78,53 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
   if (compact) {
     const logged = blocks.filter((b) => b.sets.length > 0);
     const waiting = blocks.filter((b) => b.sets.length === 0);
+    // The two workouts before this one, exercise by exercise (latest first)
+    const earlierOf = (block: WorkoutBlock) => {
+      const exercise = progress?.exercises.find((e) => e.exercise_id === block.exercise_id);
+      return exercise ? workoutsBefore(exercise.sessions, session.id, session.session_date) : [];
+    };
     return (
-      <div className="space-y-[5px]">
-        {logged.map(({ block, sets, up, textOnly }) => (
-          <div key={block.key}>
-            <div className="leading-[1.35]">
-              <ExerciseName block={block} compact onOpenExercise={textOnly ? undefined : onOpenExercise} />
-              {block.added_by_client && session.origin !== 'client' && (
-                <span className="text-[11px] text-ink-muted"> · added by {clientName || 'the client'}</span>
+      <div className={progress ? 'space-y-2' : 'space-y-[5px]'}>
+        {logged.map(({ block, sets, up, textOnly }) => {
+          const earlier = textOnly ? [] : earlierOf(block);
+          const line = textOnly ? 'Done' : sets.map((set) => setCompact(block.kind, set, unit)).join(' · ');
+          return (
+            <div key={block.key}>
+              <div className="leading-[1.35]">
+                <ExerciseName block={block} compact onOpenExercise={textOnly ? undefined : onOpenExercise} />
+                {block.added_by_client && session.origin !== 'client' && (
+                  <span className="text-[11px] text-ink-muted"> · added by {clientName || 'the client'}</span>
+                )}
+              </div>
+              {earlier.length === 0 ? (
+                <div className="text-[11px] leading-[1.4] text-ink-soft tabular-nums break-words">
+                  {line}
+                  {up && arrow}
+                </div>
+              ) : (
+                // Its last three workouts, this one on top
+                <dl className="mt-px grid grid-cols-[auto_1fr] gap-x-2 text-[11px] leading-[1.45] tabular-nums">
+                  <dt className="text-ink-muted whitespace-nowrap">{dayMonth(session.session_date)}</dt>
+                  <dd className="min-w-0 text-ink break-words">
+                    {line}
+                    {up && arrow}
+                  </dd>
+                  {earlier.map((before) => (
+                    <React.Fragment key={before.session_id}>
+                      <dt className="text-ink-muted whitespace-nowrap">{dayMonth(before.date)}</dt>
+                      <dd className="min-w-0 text-ink-muted break-words">
+                        {[...before.sets]
+                          .sort((a, b) => a.set_index - b.set_index)
+                          .map((set) => setCompact(block.kind, set, unit))
+                          .join(' · ')}
+                      </dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
               )}
             </div>
-            <div className="text-[11px] leading-[1.4] text-ink-soft tabular-nums break-words">
-              {textOnly ? 'Done' : sets.map((set) => setCompact(block.kind, set, unit)).join(' · ')}
-              {up && arrow}
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {waiting.length > 0 && (
           <div className="text-[11px] leading-[1.4] text-ink-muted break-words">
             {waiting.map((b) => b.block.name).join(', ')}: not logged{session.status === 'done' ? '' : ' yet'}

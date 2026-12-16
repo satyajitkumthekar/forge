@@ -4,7 +4,9 @@
  *   - each workout with its state (Done, In progress, Missed, Planned;
  *     struck through when removed), "Added by Priya" for one the client
  *     added, and for logged workouts every exercise with its sets (one ↑ per
- *     exercise) and the ones not logged yet in one line
+ *     exercise) and the ones not logged yet in one line. Once the client's
+ *     progress is in, each exercise shows its last three workouts, this one
+ *     on top.
  *   - "Rest day" on a program day without a workout
  *   - cardio
  *   - the habits due, "2 of 3", each with its tick box (a missed one
@@ -14,7 +16,7 @@
 
 import React from 'react';
 import SessionSetsList from '@/components/training/SessionSetsList';
-import type { TrainingSession } from '@/types/training';
+import type { TrainingProgress, TrainingSession } from '@/types/training';
 import type { DueHabit } from '@/utils/training-habits';
 import { plural, sessionState, totalSets } from '@/utils/training';
 
@@ -32,6 +34,8 @@ interface TrainingDayBlockProps {
   /** The client's first name ("Added by Priya"); "the client" when unknown */
   clientName: string | null;
   onOpenExercise?: (exerciseId: string, name: string) => void;
+  /** The client's progress: the workouts before each one shown */
+  progress?: TrainingProgress | null;
 }
 
 /** Whether there's anything to show for the day */
@@ -44,12 +48,14 @@ function Workout({
   who,
   clientName,
   onOpenExercise,
+  progress,
 }: {
   session: TrainingSession;
   today: string;
   who: string;
   clientName: string | null;
   onOpenExercise?: (exerciseId: string, name: string) => void;
+  progress?: TrainingProgress | null;
 }) {
   const state = sessionState(session, today);
   const removed = state === 'removed';
@@ -90,7 +96,7 @@ function Workout({
       {note.length > 0 && <div className="text-[11px] text-ink-muted">{note.join(' · ')}</div>}
       {!removed && logged > 0 && (
         <div className="mt-[5px]">
-          <SessionSetsList session={session} compact onOpenExercise={onOpenExercise} clientName={clientName} />
+          <SessionSetsList session={session} compact onOpenExercise={onOpenExercise} clientName={clientName} progress={progress} />
         </div>
       )}
     </div>
@@ -125,6 +131,7 @@ export default function TrainingDayBlock({
   inProgram,
   clientName,
   onOpenExercise,
+  progress,
 }: TrainingDayBlockProps) {
   if (!hasTrainingDay({ sessions, cardioLogged, cardioTarget, habits, inProgram })) return null;
   const who = clientName || 'the client';
@@ -135,7 +142,7 @@ export default function TrainingDayBlock({
     <div>
       {sessions.length === 0 && inProgram && <div className="text-xs font-semibold text-ink mb-2">Rest day</div>}
       {sessions.map((session) => (
-        <Workout key={session.id} session={session} today={today} who={who} clientName={clientName} onOpenExercise={onOpenExercise} />
+        <Workout key={session.id} session={session} today={today} who={who} clientName={clientName} onOpenExercise={onOpenExercise} progress={progress} />
       ))}
 
       {(cardioLogged != null || cardioTarget != null) && (

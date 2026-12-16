@@ -2,12 +2,13 @@
  * ClientTrainingPanel - one client's training for the coach, full screen,
  * in three tabs:
  *
- *   Plan      This week at a glance, then what repeats: each program, and
- *             each workout or habit added by hand with a repeat. Add (the
- *             one black button) opens the Add sheet: a workout, a habit or
- *             a program. A program row opens that program: its schedule,
- *             workouts and notes, with Edit program, and Rename, Save to
- *             library and End in the ⋯ menu. Earlier programs sit below.
+ *   Plan      The current program, open: how its week repeats (the
+ *             schedule), its workouts and notes, with Edit program, and
+ *             Rename, Save to library and End in the ⋯ menu. Under it,
+ *             "Also repeating": any other program (a tap shows it on top
+ *             instead) and each workout or habit added by hand with a
+ *             repeat. Earlier programs sit below. Add (the one black
+ *             button) opens the Add sheet: a workout, a habit or a program.
  *   Calendar  the month (MonthCalendar)
  *   Progress  the same view the client has (ProgressView)
  *
@@ -17,12 +18,13 @@
  * then reloads, so the next change starts from what's saved.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import Card from '@/components/ui/Card';
 import OverflowMenu from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
+import type { FoodTargets } from '@/components/training/FoodHeat';
 import ProgressView from '@/components/training/ProgressView';
 import WorkoutBuilder, { workoutLine } from '@/components/training/admin/WorkoutBuilder';
 import ProgramBuilder from '@/components/training/admin/ProgramBuilder';
@@ -45,10 +47,10 @@ import { db } from '@/lib/database';
 import type { ClientProgramInput } from '@/lib/db-training';
 import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
-import type { ClientHabit, ClientProgram, ClientRepeats, ClientWorkout, RepeatingWorkout, SessionSummary, TrainingRange, WorkoutDraft } from '@/types/training';
+import type { ClientHabit, ClientProgram, ClientRepeats, ClientWorkout, RepeatingWorkout, SessionSummary, WorkoutDraft } from '@/types/training';
 import Portal from '../Portal';
 import { ClientWeights } from '@/lib/weight-unit';
-import { editableHabits, habitsDueOn } from '@/utils/training-habits';
+import { editableHabits } from '@/utils/training-habits';
 import {
   addDays,
   dayMonth,
@@ -61,9 +63,7 @@ import {
   sayError,
   trainingErrorMessage,
   WEEKDAY_SHORT,
-  weekDates,
   weekOfLabel,
-  weekStartOf,
 } from '@/utils/training';
 import {
   dateSpan,
@@ -84,6 +84,8 @@ interface ClientTrainingPanelProps {
   userId: string;
   email: string;
   fullName: string | null;
+  /** The client's food targets, for the food heat maps on Progress */
+  foodTargets?: FoodTargets | null;
   onClose: () => void;
   /** Something changed that the weekly grid shows */
   onChanged?: () => void;
@@ -91,16 +93,15 @@ interface ClientTrainingPanelProps {
 
 type Stopping = { kind: 'workout'; item: RepeatingWorkout } | { kind: 'habit'; item: ClientHabit };
 
-export default function ClientTrainingPanel({ userId, email, fullName, onClose, onChanged }: ClientTrainingPanelProps) {
+export default function ClientTrainingPanel({ userId, email, fullName, foodTargets, onClose, onChanged }: ClientTrainingPanelProps) {
   const today = appToday();
   const firstName = fullName?.trim().split(' ')[0] || email.split('@')[0];
   const client = useMemo(() => ({ id: userId, name: fullName?.trim() || firstName }), [userId, fullName, firstName]);
-  const weekStart = weekStartOf(today);
+  const page = useRef<HTMLDivElement>(null);
 
   const [tab, setTab] = useState<Tab>('plan');
   const [programs, setPrograms] = useState<ClientProgram[] | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [week, setWeek] = useState<TrainingRange | null>(null);
   const [repeats, setRepeats] = useState<ClientRepeats>({ workouts: [], habits: [] });
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -123,12 +124,8 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
   useEffect(() => {
     let live = true;
     setError(null);
-    Promise.all([
-      db.training.listClientPrograms(userId),
-      db.training.getRange(userId, weekStart, addDays(weekStart, 6)),
-      db.training.repeats(userId, today),
-    ])
-      .then(async ([list, range, repeating]) => {
+    Promise.all([db.training.listClientPrograms(userId), db.training.repeats(userId, today)])
+      .then(async ([list, repeating]) => {
         const kept = list.filter(isLiveProgram);
         let rows: SessionSummary[] = [];
         if (kept.length) {
@@ -140,14 +137,13 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
         if (!live) return;
         setPrograms(list);
         setSessions(rows);
-        setWeek(range);
         setRepeats(repeating);
       })
       .catch((err) => live && setError(trainingErrorMessage(err, "Couldn't load their training.")));
     return () => {
       live = false;
     };
-  }, [userId, reloadKey, weekStart, today]);
+  }, [userId, reloadKey, today]);
 
   /** Something was saved: load it all again (the next save starts from it) and tell the page */
   const changed = useCallback(() => {
@@ -158,8 +154,17 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
   const live = useMemo(() => (programs ?? []).filter(isLiveProgram), [programs]);
   const running = live.filter((p) => p.end_date >= today).sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
   const past = live.filter((p) => p.end_date < today).sort((a, b) => (a.end_date < b.end_date ? 1 : -1));
-  const focus = focusId ? running.find((p) => p.id === focusId) ?? null : null;
+  // The program shown open: the one picked, else the current one, else the next to start
+  const focus = (focusId ? running.find((p) => p.id === focusId) : null) ?? running.find((p) => p.start_date <= today) ?? running[0] ?? null;
   const started = !!focus && focus.start_date <= today;
+  const others = running.filter((p) => p.id !== focus?.id);
+
+  /** Show another program on top instead */
+  const showProgram = (id: string) => {
+    setFocusId(id);
+    setNotesDraft(null);
+    page.current?.scrollTo({ top: 0 });
+  };
 
   const focusProgramId = focus?.id ?? null;
   useEffect(() => {
@@ -276,14 +281,14 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
       ]
     : [];
 
-  const showAdd = tab === 'calendar' || (tab === 'plan' && !focus);
-  const nothingRepeats = running.length === 0 && repeats.workouts.length === 0 && repeats.habits.length === 0;
+  const showAdd = tab !== 'progress';
+  const alsoRepeats = others.length > 0 || repeats.workouts.length > 0 || repeats.habits.length > 0;
 
   return (
     // Everything about this client reads in the unit they use
     <ClientWeights userId={userId}>
     <Portal>
-      <div className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label={`Training for ${client.name}`}>
+      <div ref={page} className="fixed inset-0 z-[60] bg-paper overflow-y-auto" role="dialog" aria-modal="true" aria-label={`Training for ${client.name}`}>
         <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-[18px] pb-16">
           <div className="flex items-center gap-2" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
             <button
@@ -332,117 +337,110 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
               (!programs ? (
                 !error && (
                   <div className="max-w-[820px] space-y-4" aria-label="Loading">
-                    <Skeleton className="h-[150px] rounded-card" />
-                    <Skeleton className="h-[220px] rounded-card" />
+                    <Skeleton className="h-[320px] rounded-card" />
+                    <Skeleton className="h-[120px] rounded-card" />
                   </div>
                 )
-              ) : focus ? (
-                <div className="max-w-[820px] animate-fade-in">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFocusId(null);
-                      setNotesDraft(null);
-                    }}
-                    className="-mt-1 mb-2 min-h-[40px] inline-flex items-center gap-1 text-[13px] font-medium text-ink-soft hover:text-ink"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    Plan
-                  </button>
-                  <Card className="min-w-0 p-5 md:p-6">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <h2 className="text-xl font-semibold tracking-[-0.01em] text-ink break-words">{focus.name}</h2>
-                        <p className="text-[13px] text-ink-soft tabular-nums mt-1">
-                          {started ? currentMeta(focus, sessions, today) : `Starts ${dayShort(focus.start_date)} · ${plural(programWeeks(focus.content), 'week')} · ends ${dayShort(focus.end_date)}`}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setEditor({ programId: focus.id })}
-                          className="h-9 px-4 rounded-full bg-ink text-white text-[13px] font-medium hover:bg-ink-soft active:scale-[0.97] transition duration-150"
-                        >
-                          Edit program
-                        </button>
-                        <OverflowMenu items={menu} accessibilityLabel={`More for ${focus.name}`} className="!w-9 !h-9 bg-paper-inset hover:!bg-paper-deep" />
-                      </div>
-                    </div>
-
-                    <ScheduleSection program={focus} workouts={focusWorkouts} today={today} />
-
-                    <section className="mt-7">
-                      <h3 className="text-[13px] font-semibold text-ink">Workouts</h3>
-                      {workoutsError ? (
-                        <LoadError message={workoutsError} onRetry={() => setWorkoutsAttempt((n) => n + 1)} />
-                      ) : !focusWorkouts ? (
-                        <div className="mt-2 space-y-2">
-                          <Skeleton className="h-12 w-full rounded-[10px]" />
-                          <Skeleton className="h-12 w-full rounded-[10px]" />
-                        </div>
-                      ) : focusWorkouts.length === 0 ? (
-                        <p className="mt-1 text-[13px] text-ink-muted">No workouts yet.</p>
-                      ) : (
-                        <WorkoutRows program={focus} workouts={focusWorkouts} sessions={sessions} today={today} onOpen={setWorkoutEditor} />
-                      )}
-                    </section>
-
-                    <section className="mt-6">
-                      <div className="flex items-center justify-between gap-3">
-                        <h3 className="text-[13px] font-semibold text-ink">Notes for {firstName}</h3>
-                        {notesDraft == null && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNotesError(null);
-                              setNotesDraft(focus.notes ?? '');
-                            }}
-                            disabled={!focusWorkouts}
-                            className="-my-2 min-h-[40px] text-[13px] font-medium text-ink-soft hover:text-ink disabled:text-ink-faint"
-                          >
-                            Edit
-                          </button>
-                        )}
-                      </div>
-                      {notesDraft == null ? (
-                        <p className={`mt-1 text-[13px] whitespace-pre-line break-words ${focus.notes ? 'text-ink-soft' : 'text-ink-muted'}`}>{focus.notes || 'No notes yet.'}</p>
-                      ) : (
-                        <div className="mt-2 space-y-1 animate-fade-in">
-                          <TextArea
-                            id="client-program-notes"
-                            value={notesDraft}
-                            onChange={setNotesDraft}
-                            max={LIMITS.instructionsMax}
-                            rows={4}
-                            disabled={notesBusy}
-                            autoFocus
-                            placeholder="Shown on their Today screen…"
-                          />
-                          <ErrorLine>{notesError}</ErrorLine>
-                          <div className="flex items-center gap-5">
-                            <button type="button" onClick={saveNotes} disabled={notesBusy} className="min-h-[40px] text-sm font-medium text-ink hover:text-ink-soft disabled:text-ink-faint">
-                              {notesBusy ? 'Saving…' : 'Save'}
-                            </button>
-                            <button type="button" onClick={() => setNotesDraft(null)} disabled={notesBusy} className="min-h-[40px] text-sm text-ink-muted hover:text-ink">
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </section>
-                  </Card>
-                </div>
               ) : (
                 <div className="max-w-[820px] space-y-4 animate-fade-in">
-                  {week && <ThisWeek range={week} weekStart={weekStart} today={today} />}
+                  {focus ? (
+                    // Keyed by its program, so switching fades the other one in
+                    <div key={focus.id} className="animate-fade-in">
+                      <Card className="min-w-0 p-5 md:p-6">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0">
+                            <h2 className="text-xl font-semibold tracking-[-0.01em] text-ink break-words">{focus.name}</h2>
+                            <p className="text-[13px] text-ink-soft tabular-nums mt-1">
+                              {started ? currentMeta(focus, sessions, today) : `Starts ${dayShort(focus.start_date)} · ${plural(programWeeks(focus.content), 'week')} · ends ${dayShort(focus.end_date)}`}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditor({ programId: focus.id })}
+                              className="h-9 px-4 rounded-full bg-paper-inset text-ink text-[13px] font-medium hover:bg-paper-deep active:scale-[0.97] transition duration-150"
+                            >
+                              Edit program
+                            </button>
+                            <OverflowMenu items={menu} accessibilityLabel={`More for ${focus.name}`} className="!w-9 !h-9 bg-paper-inset hover:!bg-paper-deep" />
+                          </div>
+                        </div>
 
-                  <Card className="overflow-hidden">
-                    <h2 className="px-5 pt-4 pb-2 text-[13px] font-semibold text-ink">Repeating</h2>
-                    {nothingRepeats ? (
-                      <p className="px-5 pb-5 text-[13px] text-ink-muted">Nothing repeats yet.</p>
-                    ) : (
+                        <ScheduleSection program={focus} workouts={focusWorkouts} today={today} />
+
+                        <section className="mt-7">
+                          <h3 className="text-[13px] font-semibold text-ink">Workouts</h3>
+                          {workoutsError ? (
+                            <LoadError message={workoutsError} onRetry={() => setWorkoutsAttempt((n) => n + 1)} />
+                          ) : !focusWorkouts ? (
+                            <div className="mt-2 space-y-2">
+                              <Skeleton className="h-12 w-full rounded-[10px]" />
+                              <Skeleton className="h-12 w-full rounded-[10px]" />
+                            </div>
+                          ) : focusWorkouts.length === 0 ? (
+                            <p className="mt-1 text-[13px] text-ink-muted">No workouts yet.</p>
+                          ) : (
+                            <WorkoutRows program={focus} workouts={focusWorkouts} sessions={sessions} today={today} onOpen={setWorkoutEditor} />
+                          )}
+                        </section>
+
+                        <section className="mt-6">
+                          <div className="flex items-center justify-between gap-3">
+                            <h3 className="text-[13px] font-semibold text-ink">Notes for {firstName}</h3>
+                            {notesDraft == null && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNotesError(null);
+                                  setNotesDraft(focus.notes ?? '');
+                                }}
+                                disabled={!focusWorkouts}
+                                className="-my-2 min-h-[40px] text-[13px] font-medium text-ink-soft hover:text-ink disabled:text-ink-faint"
+                              >
+                                Edit
+                              </button>
+                            )}
+                          </div>
+                          {notesDraft == null ? (
+                            <p className={`mt-1 text-[13px] whitespace-pre-line break-words ${focus.notes ? 'text-ink-soft' : 'text-ink-muted'}`}>{focus.notes || 'No notes yet.'}</p>
+                          ) : (
+                            <div className="mt-2 space-y-1 animate-fade-in">
+                              <TextArea
+                                id="client-program-notes"
+                                value={notesDraft}
+                                onChange={setNotesDraft}
+                                max={LIMITS.instructionsMax}
+                                rows={4}
+                                disabled={notesBusy}
+                                autoFocus
+                                placeholder="Shown on their Today screen…"
+                              />
+                              <ErrorLine>{notesError}</ErrorLine>
+                              <div className="flex items-center gap-5">
+                                <button type="button" onClick={saveNotes} disabled={notesBusy} className="min-h-[40px] text-sm font-medium text-ink hover:text-ink-soft disabled:text-ink-faint">
+                                  {notesBusy ? 'Saving…' : 'Save'}
+                                </button>
+                                <button type="button" onClick={() => setNotesDraft(null)} disabled={notesBusy} className="min-h-[40px] text-sm text-ink-muted hover:text-ink">
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </section>
+                      </Card>
+                    </div>
+                  ) : (
+                    <Card className="p-5">
+                      <h2 className="text-sm font-medium text-ink">No program yet</h2>
+                      <p className="mt-1 text-[13px] text-ink-muted">Add gives {firstName} a program, a workout or a habit.</p>
+                    </Card>
+                  )}
+
+                  {alsoRepeats && (
+                    <Card className="overflow-hidden">
+                      <h2 className="px-5 pt-4 pb-2 text-[13px] font-semibold text-ink">{focus ? 'Also repeating' : 'Repeating'}</h2>
                       <div className="divide-y divide-line-divider border-t border-line-divider">
-                        {running.map((p) => (
+                        {others.map((p) => (
                           <ListRow
                             key={p.id}
                             className="!px-5"
@@ -452,7 +450,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
                                 ? `Program · ${weekOfLabel(p, today)} · ends ${dayShort(p.end_date)}`
                                 : `Program · starts ${dayShort(p.start_date)} · ${plural(programWeeks(p.content), 'week')}`
                             }
-                            onPress={() => setFocusId(p.id)}
+                            onPress={() => showProgram(p.id)}
                           />
                         ))}
                         {repeats.workouts.map((w) => (
@@ -475,8 +473,8 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
                           />
                         ))}
                       </div>
-                    )}
-                  </Card>
+                    </Card>
+                  )}
 
                   {past.length > 0 && (
                     <section className="px-5 pt-1">
@@ -518,7 +516,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
 
             {tab === 'progress' && (
               <div className="animate-fade-in">
-                <ProgressView userId={userId} today={today} who="coach" refreshKey={reloadKey} />
+                <ProgressView userId={userId} today={today} who="coach" refreshKey={reloadKey} foodTargets={foodTargets} />
               </div>
             )}
           </div>
@@ -669,62 +667,6 @@ export default function ClientTrainingPanel({ userId, email, fullName, onClose, 
       </div>
     </Portal>
     </ClientWeights>
-  );
-}
-
-// ============================================
-// THIS WEEK
-// ============================================
-
-/** Seven days at a glance: each day's workouts, then the habits due this week */
-function ThisWeek({ range, weekStart, today }: { range: TrainingRange; weekStart: string; today: string }) {
-  const days = weekDates(weekStart);
-  const habitNames = new Set<string>();
-  for (const day of days) {
-    for (const h of habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], day)) habitNames.add(h.name);
-  }
-  const names = (day: string) => range.sessions.filter((s) => s.session_date === day && s.status !== 'removed').map((s) => s.name);
-
-  return (
-    <Card className="p-5">
-      <h2 className="text-[13px] font-semibold text-ink">This week</h2>
-      <div className="hidden sm:grid grid-cols-7 gap-2 mt-2.5">
-        {days.map((day, d) => {
-          const list = names(day);
-          return (
-            <div key={day} className="min-w-0">
-              <div className={`text-[11px] ${day === today ? 'text-ink font-medium' : 'text-ink-muted'}`}>{WEEKDAY_SHORT[d]}</div>
-              {list.length === 0 ? (
-                <div className="text-[13px] text-ink-faint">Rest</div>
-              ) : (
-                list.map((name, i) => (
-                  <div key={i} className="text-[13px] text-ink truncate" title={name}>
-                    {name}
-                  </div>
-                ))
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <ul className="sm:hidden mt-2 space-y-1">
-        {days.map((day, d) => {
-          const list = names(day);
-          return (
-            <li key={day} className="flex gap-3 text-[13px]">
-              <span className={`w-9 shrink-0 ${day === today ? 'text-ink font-medium' : 'text-ink-muted'}`}>{WEEKDAY_SHORT[d]}</span>
-              <span className={`min-w-0 break-words ${list.length ? 'text-ink' : 'text-ink-faint'}`}>{list.length ? list.join(', ') : 'Rest'}</span>
-            </li>
-          );
-        })}
-      </ul>
-      {habitNames.size > 0 && (
-        <div className="mt-3.5 flex gap-3 text-[13px]">
-          <span className="shrink-0 text-ink-muted">Habits</span>
-          <span className="min-w-0 text-ink break-words">{[...habitNames].join(' · ')}</span>
-        </div>
-      )}
-    </Card>
   );
 }
 

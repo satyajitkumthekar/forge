@@ -33,7 +33,7 @@ import CookbookPanel from '@/components/admin/CookbookPanel';
 import ClientTrainingPanel from '@/components/training/admin/ClientTrainingPanel';
 import TrainingLibraryPanel from '@/components/training/admin/TrainingLibraryPanel';
 import type { RowTraining, TrainingDayMarker } from '@/components/admin/CoachTable';
-import type { WeekTrainingMarker } from '@/types/training';
+import type { TrainingProgress, TrainingRange, WeekTrainingMarker } from '@/types/training';
 import { weekRangeLabel } from '@/utils/training';
 import type { WeightTrend } from '@/lib/db-weight';
 import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
@@ -93,6 +93,9 @@ export default function AnalyticsScreen() {
   // one client's training page (full screen)
   const [weekTraining, setWeekTraining] = useState<WeekTrainingMarker[]>([]);
   const [trainingData, setTrainingData] = useState<Map<string, RowTraining>>(new Map());
+  // Each open client's progress, so a done workout shows its last three
+  // workouts of every exercise. null: it didn't load.
+  const [rowProgress, setRowProgress] = useState<Map<string, TrainingProgress | null>>(new Map());
   const [trainingUser, setTrainingUser] = useState<{ id: string; email: string } | null>(null);
 
   // Weigh-ins for every client in the grid (null until loaded)
@@ -630,6 +633,7 @@ export default function AnalyticsScreen() {
       ]);
       // Tagged with its week, so a load that lands after a week change never shows
       setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range: userTraining }));
+      loadRowProgress(userId, userTraining);
       const groupedByDate: Record<string, FoodEntry[]> = {};
 
       // Initialize all 7 days with empty arrays
@@ -769,11 +773,27 @@ export default function AnalyticsScreen() {
     for (const userId of expandedRows) loadRowTraining(userId, startDate, endDate);
   };
 
+  // The workouts before the ones in an open row. Asked for only when the week
+  // has logged sets to put beside them; a failure shows in the row with Try again.
+  const loadRowProgress = (userId: string, range: TrainingRange | null) => {
+    if (!range?.sessions.some((session) => session.sets.length > 0)) return;
+    db.training
+      .progress(userId, getTodayDate())
+      .then((progress) => setRowProgress(prev => new Map(prev).set(userId, progress)))
+      .catch((err) => {
+        console.error('[Analytics] Error loading earlier workouts:', err);
+        setRowProgress(prev => new Map(prev).set(userId, null));
+      });
+  };
+
   // One open row's training for a week; a failure shows in the row with Try again
   const loadRowTraining = (userId: string, startDate: string, endDate: string) =>
     db.training
       .getRange(userId, startDate, endDate)
-      .then((range) => setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range })))
+      .then((range) => {
+        setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range }));
+        loadRowProgress(userId, range);
+      })
       .catch((err) => {
         console.error('[Analytics] Error loading training:', err);
         setTrainingData(prev => new Map(prev).set(userId, { week: startDate, range: null }));
@@ -980,6 +1000,7 @@ export default function AnalyticsScreen() {
                   }
                   getTrainingMarker={trainingMarkerFor}
                   trainingData={trainingData}
+                  trainingProgress={rowProgress}
                   onOpenTraining={(userId, email) => setTrainingUser({ id: userId, email })}
                   onRetryTraining={retryTraining}
                 />
@@ -1077,6 +1098,11 @@ export default function AnalyticsScreen() {
           userId={trainingUser.id}
           email={trainingUser.email}
           fullName={userMetrics.find(u => u.user_id === trainingUser.id)?.full_name ?? null}
+          foodTargets={
+            userMetrics.find(u => u.user_id === trainingUser.id) ??
+            coachAnalytics.find(u => u.user_id === trainingUser.id) ??
+            null
+          }
           onClose={() => setTrainingUser(null)}
           onChanged={refreshTraining}
         />

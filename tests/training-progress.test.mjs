@@ -2,8 +2,8 @@
  * Tests for the progress helpers: top sets and their words, new bests (a
  * first workout never counts, a tie isn't a new best), new bests this month,
  * an exercise's change in a window, the line under the top set, the sets
- * lined up by set number, the chart's round numbers, the numbers at the top
- * of Progress, and the admin row's one ↑ per exercise.
+ * lined up by set number, the chart's round numbers, the small line beside
+ * an exercise, the workouts before one, and the admin row's one ↑ per exercise.
  *
  *   node --test tests/*.test.mjs
  */
@@ -16,7 +16,6 @@ import {
   dayMonthLabel,
   exerciseNote,
   exerciseSummary,
-  habitCountLabel,
   niceTicks,
   programPeriod,
   programPeriodFor,
@@ -27,9 +26,9 @@ import {
   setTable,
   topBeatLastTime,
   topSet,
-  trainingTiles,
   workoutTops,
   sparkValues,
+  workoutsBefore,
 } from '../utils/training-progress.ts';
 
 const TODAY = '2026-12-10'; // Thursday
@@ -207,34 +206,6 @@ test("the chart's round numbers cover the values", () => {
   assert.deepEqual(niceTicks(NaN, 3), []);
 });
 
-test('the numbers at the top of Progress', () => {
-  const stats = {
-    done_total: 70,
-    first_date: '2026-08-03',
-    this_month: 5,
-    on_plan: { done: 15, planned: 17 },
-    streak_weeks: 19,
-    habits: [],
-  };
-  assert.deepEqual(trainingTiles(stats, TODAY), [
-    { label: 'Workouts done', value: '70', sub: 'since 3 Aug' },
-    { label: 'This month', value: '5', sub: 'workouts in December' },
-    { label: 'Streak', value: '19 weeks', sub: 'at least one workout a week' },
-  ]);
-
-  const fresh = trainingTiles({ ...stats, done_total: 0, first_date: null, this_month: 1, on_plan: { done: 0, planned: 0 }, streak_weeks: 1 }, TODAY);
-  assert.equal(fresh[0].sub, 'none yet');
-  assert.equal(fresh[1].sub, 'workout in December');
-  assert.equal(fresh[2].value, '1 week');
-
-  // An older server without stats: dashes, never a wrong zero
-  const old = trainingTiles(undefined, TODAY);
-  assert.deepEqual(old.map((t) => t.value), ['–', '–', '–']);
-
-  // A first workout last year shows the year
-  assert.equal(trainingTiles({ ...stats, first_date: '2025-08-03' }, TODAY)[0].sub, 'since 3 Aug 2025');
-});
-
 test("the days a pop-up covers: the program's, when the exercise was done in it", () => {
   const progress = {
     current_program: { id: 'p', name: 'Lower/Upper', start_date: '2026-11-01', end_date: '2027-01-31', state: 'current' },
@@ -249,12 +220,10 @@ test("the days a pop-up covers: the program's, when the exercise was done in it"
   assert.equal(programPeriod({ current_program: null }), null);
 });
 
-test('words for days and habits', () => {
+test('words for days', () => {
   assert.equal(dayMonthLabel('2026-10-15', TODAY), '15 Oct');
   assert.equal(dayMonthLabel('2025-10-15', TODAY), '15 Oct 2025');
   assert.equal(dayLabel(TODAY, TODAY), 'Thu 10 Dec');
-  assert.equal(habitCountLabel(22, 28), '22 of 28 days');
-  assert.equal(habitCountLabel(1, 1), '1 of 1 day');
 });
 
 test('sparkValues: the last ten top sets, oldest first, up to the latest one shown', () => {
@@ -266,10 +235,29 @@ test('sparkValues: the last ten top sets, oldest first, up to the latest one sho
   // In a window that ends earlier, the line ends there too, and may reach back before it
   const early = exerciseSummary(many, { from: '2026-11-03', to: '2026-11-05' });
   assert.deepEqual(sparkValues(many, early), [50, 51, 52, 53, 54]);
-  // One workout leaves nothing to draw
+  // One workout is one value: a single dot, not an empty row
   const once = { kind: 'weight_reps', sessions: [session('2026-12-01', [set(0, 60, 8)])] };
-  assert.deepEqual(sparkValues(once, exerciseSummary(once, null)), []);
+  assert.deepEqual(sparkValues(once, exerciseSummary(once, null)), [60]);
   // A bodyweight workout among weighted ones is left out
   const mixed = { kind: 'weight_reps', sessions: [session('2026-12-01', [set(0, 60, 8)]), session('2026-12-02', [set(0, null, 12)]), session('2026-12-03', [set(0, 62.5, 8)])] };
   assert.deepEqual(sparkValues(mixed, exerciseSummary(mixed, null)), [60, 62.5]);
+});
+
+test('the workouts before one, latest first, for the coach\'s open row', () => {
+  const sessions = [
+    session('2026-11-19', [set(1, 90, 5)], 'a'),
+    session('2026-11-26', [set(1, 92.5, 5)], 'b'),
+    session('2026-12-03', [], 'empty'),
+    session('2026-12-05', [set(1, 95, 5)], 'c'),
+    session('2026-12-10', [set(1, 100, 5)], 'd'),
+  ];
+  // Found by its id: the two with sets before it, the nearest first
+  assert.deepEqual(workoutsBefore(sessions, 'd', '2026-12-10').map((s) => s.session_id), ['c', 'b']);
+  assert.deepEqual(workoutsBefore(sessions, 'c', '2026-12-05').map((s) => s.session_id), ['b', 'a']);
+  assert.deepEqual(workoutsBefore(sessions, 'b', '2026-11-26').map((s) => s.session_id), ['a']);
+  assert.deepEqual(workoutsBefore(sessions, 'a', '2026-11-19'), []);
+  // Not in the list yet (finished a moment ago): by its date
+  assert.deepEqual(workoutsBefore(sessions, 'new', '2026-12-12').map((s) => s.session_id), ['d', 'c']);
+  assert.deepEqual(workoutsBefore(sessions, 'new', '2026-12-10').map((s) => s.session_id), ['c', 'b']);
+  assert.deepEqual(workoutsBefore(sessions, 'd', '2026-12-10', 3).map((s) => s.session_id), ['c', 'b', 'a']);
 });

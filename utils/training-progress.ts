@@ -1,8 +1,8 @@
 /**
  * Progress helpers: what Progress, an exercise's page and the admin row show.
- *   - the five training numbers at the top of Progress (new bests are worked
- *     out here, from the same data the exercises come with)
  *   - each exercise's top set, its change and whether it's the best ever
+ *   - the small line beside an exercise, and the workouts before one (the
+ *     coach reads the last three under a done workout)
  *   - the new bests along the way (a workout whose top set beat every
  *     earlier one; a first workout never counts)
  *   - the sets lined up workout after workout ("Set 1" to "Set N")
@@ -24,7 +24,6 @@ import type {
   ProgressExercise,
   ProgressSession,
   TrainingProgress,
-  TrainingStats,
 } from '@/types/training';
 
 /** What a set holds, whichever kind of exercise it is */
@@ -48,7 +47,6 @@ const isoWeekday = (ymd: string): number => {
 
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** "3 Aug", with the year when it isn't today's year ("3 Aug 2025") */
 export function dayMonthLabel(ymd: string, today: string): string {
@@ -178,6 +176,20 @@ export function workoutTops(exercise: Pick<ProgressExercise, 'kind' | 'sessions'
   return out;
 }
 
+/**
+ * The workouts just before one, latest first: what the coach reads under a
+ * done workout's sets. The workout itself is found by its id; if it isn't in
+ * the list yet, by its date. `sessions` is oldest first.
+ */
+export function workoutsBefore(sessions: ProgressSession[], sessionId: string, date: string, count = 2): ProgressSession[] {
+  const at = sessions.findIndex((s) => s.session_id === sessionId);
+  const earlier = at >= 0 ? sessions.slice(0, at) : sessions.filter((s) => s.date < date);
+  return earlier
+    .filter((s) => s.sets.length > 0)
+    .slice(-count)
+    .reverse();
+}
+
 /** The days a view covers: a program's dates, or every day (null) */
 export type DateWindow = { from: string; to: string } | null;
 
@@ -238,12 +250,11 @@ export function exerciseSummary(exercise: Pick<ProgressExercise, 'kind' | 'sessi
  * The top set of the last few workouts as plain numbers, oldest first, for
  * the small line beside an exercise. It ends at the latest workout shown and
  * keeps to that workout's unit (a bodyweight workout among weighted ones is
- * left out). Fewer than two leaves nothing to draw.
+ * left out). One workout gives one value, drawn as a single dot.
  */
 export function sparkValues(exercise: Pick<ProgressExercise, 'kind' | 'sessions'>, summary: Pick<ExerciseSummary, 'latest' | 'unit'>, count = 10): number[] {
   const upTo = workoutTops(exercise).filter((w) => w.session.date <= summary.latest.session.date && w.unit === summary.unit);
-  const values = upTo.slice(-count).map((w) => w.value);
-  return values.length >= 2 ? values : [];
+  return upTo.slice(-count).map((w) => w.value);
 }
 
 /** `amount` is already in the unit on screen (see shownChange) */
@@ -394,43 +405,3 @@ export function niceTicks(min: number, max: number, options: { count?: number; i
   for (let v = first; v <= last + step / 1000; v += step) ticks.push(Math.round(v * 1000) / 1000);
   return ticks;
 }
-
-// ============================================
-// THE NUMBERS AT THE TOP OF PROGRESS
-// ============================================
-
-export interface StatTile {
-  label: string;
-  value: string;
-  sub: string;
-}
-
-/**
- * Five of the six numbers (body weight comes from the weigh-ins):
- * Workouts done, This month, On plan, Streak and New bests. Without stats
- * (an older server) the server's four show a dash.
- */
-export function trainingTiles(stats: TrainingStats | null | undefined, today: string): StatTile[] {
-  const month = MONTH_LONG[Number(today.slice(5, 7)) - 1];
-  const none = '–';
-  return [
-    {
-      label: 'Workouts done',
-      value: stats ? String(stats.done_total) : none,
-      sub: stats?.first_date ? `since ${dayMonthLabel(stats.first_date, today)}` : 'none yet',
-    },
-    {
-      label: 'This month',
-      value: stats ? String(stats.this_month) : none,
-      sub: `${stats?.this_month === 1 ? 'workout' : 'workouts'} in ${month}`,
-    },
-    {
-      label: 'Streak',
-      value: stats ? plural(stats.streak_weeks, 'week') : none,
-      sub: 'at least one workout a week',
-    },
-  ];
-}
-
-/** A habit over the last 4 weeks: "22 of 28 days" */
-export const habitCountLabel = (done: number, due: number): string => `${done} of ${plural(due, 'day')}`;

@@ -1,22 +1,22 @@
 /**
  * ProgressView - Progress, for a client (Train) and for a coach looking at a
- * client (their training page):
- *   - one card with six numbers: workouts done, this month, on plan, streak,
- *     new bests this month (worked out here) and body weight (latest
- *     weigh-in and its 30-day change)
- *   - habits over the last 4 weeks ("22 of 28 days"), hidden when there are none
- *   - the exercises, This program | All time: each row the last day, the
- *     change ("↑ 7.5 kg", "same as at the start") and the top set. A row
- *     opens the exercise's page (the coach gets it as a pop-up).
- * The coach also gets the body weight chart on top (the last 90 days), and
- * picks which program the exercises cover: any of the client's programs,
- * the current one to start with, or All time.
- * "Progress pictures" is one row that opens a window of its own.
+ * client (their training page). The same four things for both:
+ *   - body weight: the latest weigh-in, its 30-day change and a small line
+ *     of the last 90 days. A tap opens the full chart in place (30 days,
+ *     90 days or a year; each dot can be tapped).
+ *   - "Progress pictures", one row that opens a window of its own
+ *   - food: two small heat maps, calories and protein (FoodHeat)
+ *   - the exercises, This program | All time: each row the name and a small
+ *     line of its last workouts' top sets. A row opens the exercise's page
+ *     (the coach gets it as a pop-up).
+ * The coach picks which program the exercises cover: any of the client's
+ * programs, the current one to start with, or All time.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import ExerciseHistory, { ExerciseHistoryPage } from '@/components/training/ExerciseHistory';
+import FoodHeat, { type FoodTargets } from '@/components/training/FoodHeat';
 import ProgressPhotosRow from '@/components/training/ProgressPhotos';
 import TrendChart from '@/components/training/TrendChart';
 import { SelectBox } from '@/components/training/admin/fields';
@@ -28,19 +28,8 @@ import { db } from '@/lib/database';
 import type { WeightTrend } from '@/lib/db-weight';
 import type { ClientProgram, ProgressExercise, TrainingProgress } from '@/types/training';
 import { shortSpan } from '@/utils/client-program';
-import { addDays, dayShort, isLiveProgram, isTextOnly, relativeDay, trainingErrorMessage } from '@/utils/training';
-import {
-  changeLabel,
-  exerciseSummary,
-  habitCountLabel,
-  programPeriod,
-  setShort,
-  sparkValues,
-  trainingTiles,
-  type DateWindow,
-  type ExerciseSummary,
-  type StatTile,
-} from '@/utils/training-progress';
+import { addDays, dayShort, isLiveProgram, isTextOnly, trainingErrorMessage } from '@/utils/training';
+import { exerciseSummary, programPeriod, sparkValues, type DateWindow, type ExerciseSummary } from '@/utils/training-progress';
 import { useWeightUnit } from '@/lib/weight-unit';
 import { changeInDays, changeOver, chartPoints, formatKg, weightWords, windowed } from '@/utils/weight';
 
@@ -51,18 +40,20 @@ interface ProgressViewProps {
   refreshKey?: number;
   /** The client's own Progress, or a coach looking at a client */
   who?: 'client' | 'coach';
+  /** Coach: the client's food targets, for the food heat maps */
+  foodTargets?: FoodTargets | null;
 }
 
 type Filter = 'program' | 'all';
 
-/** The coach's chart: the last 90 days of weigh-ins */
-const CHART_DAYS = 90;
+/** The small line on the weight card: the last 90 days of weigh-ins */
+const MINI_DAYS = 90;
 const ALL_TIME = 'all';
 
 /** Weigh-ins reach back 400 days, so the change before an old last one is right too */
 const WEIGHT_DAYS = 400;
 
-/** The client's weigh-ins: their latest and the 30 days before it */
+/** The client's weigh-ins: their latest ever, and the last 400 days */
 function useBodyWeight(userId: string, today: string, refreshKey: number) {
   const [state, setState] = useState<{ trend: WeightTrend | null; loaded: boolean; failed: boolean }>({
     trend: null,
@@ -90,14 +81,13 @@ function useBodyWeight(userId: string, today: string, refreshKey: number) {
   return { ...state, reload: load };
 }
 
-export default function ProgressView({ userId, today, refreshKey = 0, who = 'client' }: ProgressViewProps) {
+export default function ProgressView({ userId, today, refreshKey = 0, who = 'client', foodTargets }: ProgressViewProps) {
   const [data, setData] = useState<TrainingProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   // null until the switch is touched: then "This program" when it has anything
   const [filter, setFilter] = useState<Filter | null>(null);
   const [open, setOpen] = useState<{ exercise: ProgressExercise; period: DateWindow } | null>(null);
   const weight = useBodyWeight(userId, today, refreshKey);
-  const unit = useWeightUnit();
   const request = useRef(0);
   // The coach's picker: the client's programs that have started, latest first
   const [programs, setPrograms] = useState<ClientProgram[]>([]);
@@ -191,40 +181,16 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     ...programs,
   ];
   const rows = view === 'program' ? lists.program : lists.all;
-  const tiles = trainingTiles(data.stats, today);
-  const habits = data.stats?.habits ?? [];
   const nothingYet = lists.all.length === 0;
 
   return (
     // A phone-sized column: on the coach's wide page it keeps rows readable
     <div className={`space-y-5 animate-fade-in ${who === 'coach' ? 'max-w-2xl' : ''}`}>
-      {who === 'coach' && <WeightChart weight={weight} today={today} />}
-
-      <Card className="grid grid-cols-2 overflow-hidden">
-        {tiles.map((tile, i) => (
-          <Tile key={tile.label} tile={tile} index={i} />
-        ))}
-        <WeightTile index={3} weight={weight} />
-      </Card>
+      <WeightCard weight={weight} today={today} />
 
       <ProgressPhotosRow userId={userId} today={today} who={who} />
 
-      {habits.length > 0 && (
-        <section>
-          <div className="flex items-baseline justify-between gap-3 mx-0.5 mb-2">
-            <h3 className="text-[13px] font-semibold text-ink">Habits</h3>
-            <span className="text-xs text-ink-muted">Last 4 weeks</span>
-          </div>
-          <Card className="divide-y divide-line-divider">
-            {habits.map((habit) => (
-              <div key={habit.name} className="flex items-center gap-3 min-h-[46px] px-4 py-2">
-                <span className="flex-1 min-w-0 text-sm text-ink break-words">{habit.name}</span>
-                <span className="text-[13px] text-ink-soft tabular-nums whitespace-nowrap">{habitCountLabel(habit.done, habit.due)}</span>
-              </div>
-            ))}
-          </Card>
-        </section>
-      )}
+      <FoodHeat userId={userId} today={today} who={who} targets={foodTargets} refreshKey={refreshKey} />
 
       <section>
         <div className="flex items-center justify-between gap-3 mx-0.5 mb-2 min-h-[28px]">
@@ -272,34 +238,17 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
           </Card>
         ) : (
           <Card className="overflow-hidden divide-y divide-line-divider">
-            {rows.map(({ exercise, summary }) => {
-              const change = changeLabel(summary, view === 'program', unit);
-              const when = relativeDay(summary.latest.session.date, today);
-              return (
-                <button
-                  key={exercise.exercise_id}
-                  type="button"
-                  onClick={() => setOpen({ exercise, period: view === 'program' ? period : null })}
-                  className="w-full flex items-center gap-2.5 min-h-[56px] pl-4 pr-2.5 py-2 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
-                >
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-medium text-ink break-words">{exercise.name}</span>
-                    <span className="block text-xs text-ink-muted mt-px">
-                      {/* The weekday names are for days ahead; a past day reads as its date */}
-                      {when === 'Today' || when === 'Yesterday' ? when : dayShort(summary.latest.session.date)}
-                      {change ? ` · ${change}` : ''}
-                    </span>
-                  </span>
-                  {who === 'coach' && <Sparkline values={sparkValues(exercise, summary)} />}
-                  <span className="text-sm font-medium text-ink tabular-nums whitespace-nowrap text-right" style={who === 'coach' ? { minWidth: 76 } : undefined}>
-                    {setShort(exercise.kind, summary.latest.top, unit)}
-                  </span>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="text-ink-faint shrink-0" aria-hidden>
-                    <path d="M9 18l6-6-6-6" />
-                  </svg>
-                </button>
-              );
-            })}
+            {rows.map(({ exercise, summary }) => (
+              <button
+                key={exercise.exercise_id}
+                type="button"
+                onClick={() => setOpen({ exercise, period: view === 'program' ? period : null })}
+                className="w-full flex items-center gap-4 min-h-[52px] px-4 py-2 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
+              >
+                <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{exercise.name}</span>
+                <Sparkline values={sparkValues(exercise, summary)} />
+              </button>
+            ))}
           </Card>
         )}
       </section>
@@ -327,11 +276,21 @@ interface Row {
   summary: ExerciseSummary;
 }
 
-const SPARK = { width: 84, height: 26, pad: 3 };
+const SPARK = { width: 96, height: 28, pad: 3 };
 
-/** The last few workouts' top sets as one small line, so a list can be skimmed. The dot is the latest. */
+/**
+ * The last few workouts' top sets as one small line, so a list can be
+ * skimmed. The dot is the latest; a lone workout is the dot on its own.
+ */
 function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return <span aria-hidden className="shrink-0" style={{ width: SPARK.width }} />;
+  if (values.length === 0) return <span aria-hidden className="shrink-0" style={{ width: SPARK.width }} />;
+  if (values.length === 1) {
+    return (
+      <svg width={SPARK.width} height={SPARK.height} viewBox={`0 0 ${SPARK.width} ${SPARK.height}`} className="shrink-0 text-ink" role="img" aria-label="One workout so far">
+        <circle cx={SPARK.width - SPARK.pad} cy={SPARK.height / 2} r={2.5} fill="currentColor" />
+      </svg>
+    );
+  }
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min;
@@ -356,117 +315,131 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-/** Hairlines between the four numbers: down the middle, and under the first row */
-const tileEdges = (index: number) =>
-  `${index % 2 === 0 ? 'border-r' : ''} ${index < 2 ? 'border-b' : ''} border-line-divider`;
+type WeightRange = '30' | '90' | '365';
 
-function Tile({ tile, index }: { tile: StatTile; index: number }) {
-  return (
-    <div className={`min-w-0 px-3.5 pt-[13px] pb-3 ${tileEdges(index)}`}>
-      <div className="text-xs text-ink-muted">{tile.label}</div>
-      <div className="text-[18px] leading-[22px] font-semibold tracking-[-0.01em] tabular-nums text-ink mt-[3px]">{tile.value}</div>
-      <div className="text-[11px] leading-[15px] text-ink-muted mt-px">{tile.sub}</div>
-    </div>
-  );
-}
+const RANGE_WORDS: Record<WeightRange, string> = { '30': 'the last 30 days', '90': 'the last 90 days', '365': 'the last year' };
 
-/** The coach's body weight card: the latest weigh-in, its 30-day change and the last 90 days as a line */
-function WeightChart({ weight, today }: { weight: ReturnType<typeof useBodyWeight>; today: string }) {
+/**
+ * Body weight: the latest weigh-in, its 30-day change and a small line of
+ * the last 90 days. A tap opens the full chart underneath; another closes it.
+ */
+function WeightCard({ weight, today }: { weight: ReturnType<typeof useBodyWeight>; today: string }) {
   const unit = useWeightUnit();
-  const trend = weight.trend;
-  const points = trend ? windowed(trend.points, today, CHART_DAYS) : [];
-  const change = trend ? changeOver(windowed(trend.points, trend.latest.date, 30), 30) : null;
-  return (
-    <Card className="p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[13px] font-semibold text-ink">Body weight</h3>
-        {trend && (
-          <span className="text-xs text-ink-muted tabular-nums">{change ? changeInDays(change, 30, unit) : weightWords(trend.latest.kg, unit)}</span>
-        )}
-      </div>
-      {!weight.loaded ? (
-        <Skeleton className="h-[110px] w-full mt-3" />
-      ) : weight.failed ? (
-        <button type="button" onClick={weight.reload} className="mt-2 text-xs text-danger underline underline-offset-2">
-          Couldn't load. Try again
-        </button>
-      ) : points.length >= 2 ? (
-        <div className="mt-3">
-          <TrendChart points={chartPoints(points, unit)} byDate height={110} unit={unit} formatValue={formatKg} />
-        </div>
-      ) : (
-        <p className="text-xs text-ink-muted mt-2">{trend ? 'One weigh-in in the last 90 days.' : 'No weigh-ins yet.'}</p>
-      )}
-    </Card>
-  );
-}
+  const [open, setOpen] = useState(false);
+  const [range, setRange] = useState<WeightRange>('90');
 
-function WeightTile({ index, weight }: { index: number; weight: ReturnType<typeof useBodyWeight> }) {
-  const unit = useWeightUnit();
-  const edges = `min-w-0 px-3.5 pt-[13px] pb-3 ${tileEdges(index)}`;
   if (!weight.loaded) {
     return (
-      <div className={edges} aria-busy="true">
-        <div className="text-xs text-ink-muted">Body weight</div>
-        <Skeleton className="h-[18px] w-16 mt-[5px]" />
-        <Skeleton className="h-[11px] w-24 mt-[5px]" />
-      </div>
+      <Card className="flex items-center gap-4 px-4 py-3.5" aria-busy="true" aria-label="Loading body weight">
+        <div className="flex-1">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-[18px] w-16 mt-[7px]" />
+          <Skeleton className="h-[11px] w-32 mt-[6px]" />
+        </div>
+        <Skeleton className="h-9 w-[120px]" />
+      </Card>
     );
   }
+
   if (weight.failed) {
     return (
-      <div className={edges}>
+      <Card className="px-4 py-3.5">
         <div className="text-xs text-ink-muted">Body weight</div>
-        <div className="text-[18px] leading-[22px] font-semibold text-ink mt-[3px]">–</div>
-        <button
-          type="button"
-          onClick={weight.reload}
-          className="text-[11px] leading-[15px] text-danger mt-px text-left underline underline-offset-2 decoration-danger/40 hover:decoration-danger"
-        >
-          Couldn't load. Try again
-        </button>
-      </div>
+        <p className="text-xs text-danger mt-1.5" role="alert">
+          Weigh-ins didn't load.{' '}
+          <button type="button" onClick={weight.reload} className="font-medium underline underline-offset-2 hover:text-ink">
+            Try again
+          </button>
+        </p>
+      </Card>
     );
   }
+
   const trend = weight.trend;
   if (!trend) {
-    return <Tile tile={{ label: 'Body weight', value: '–', sub: 'no weigh-ins yet' }} index={index} />;
+    return (
+      <Card className="px-4 py-3.5">
+        <div className="text-xs text-ink-muted">Body weight</div>
+        <div className="text-sm text-ink mt-1">No weigh-ins yet</div>
+      </Card>
+    );
   }
+
   const change = changeOver(windowed(trend.points, trend.latest.date, 30), 30);
+  const mini = windowed(trend.points, today, MINI_DAYS);
+  const shown = windowed(trend.points, today, Number(range));
+
   return (
-    <Tile
-      tile={{
-        label: 'Body weight',
-        value: weightWords(trend.latest.kg, unit),
-        sub: change ? changeInDays(change, 30, unit) : `on ${dayShort(trend.latest.date)}`,
-      }}
-      index={index}
-    />
+    <Card className="overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label={open ? 'Body weight, close the chart' : 'Body weight, open the chart'}
+        className="w-full flex items-center gap-4 px-4 py-3.5 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
+      >
+        <span className="flex-1 min-w-0">
+          <span className="block text-xs text-ink-muted">Body weight</span>
+          <span className="block text-[18px] leading-[22px] font-semibold tracking-[-0.01em] tabular-nums text-ink mt-[3px]">
+            {weightWords(trend.latest.kg, unit)}
+          </span>
+          <span className="block text-[11px] leading-[15px] text-ink-muted tabular-nums mt-px">
+            {change ? changeInDays(change, 30, unit) : `on ${dayShort(trend.latest.date)}`}
+          </span>
+        </span>
+        {open ? (
+          <span className="text-xs font-medium text-ink-soft shrink-0">Close</span>
+        ) : (
+          mini.length > 0 && <TrendChart points={chartPoints(mini, unit)} compact byDate tone="ink" height={36} width={120} />
+        )}
+      </button>
+
+      {open && (
+        <div className="px-4 pb-4 pt-1 animate-fade-in">
+          <div className="flex justify-end mb-3">
+            <SegmentedControl
+              options={[
+                { value: '30', label: '30 days' },
+                { value: '90', label: '90 days' },
+                { value: '365', label: 'Year' },
+              ]}
+              value={range}
+              onChange={(v) => setRange(v as WeightRange)}
+            />
+          </div>
+          {shown.length >= 2 ? (
+            // Keyed by its range, so the chosen dot starts on the latest weigh-in
+            <TrendChart key={range} points={chartPoints(shown, unit)} byDate height={150} unit={unit} formatValue={formatKg} />
+          ) : (
+            <p className="text-xs text-ink-muted py-6 text-center">
+              {shown.length === 1 ? `One weigh-in in ${RANGE_WORDS[range]}.` : `No weigh-ins in ${RANGE_WORDS[range]}.`}
+            </p>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }
 
 function ProgressSkeleton({ narrow }: { narrow: boolean }) {
   return (
     <div className={`space-y-5 ${narrow ? 'max-w-2xl' : ''}`} aria-busy="true" aria-label="Loading progress">
-      <div className="bg-paper-raised border border-line rounded-card grid grid-cols-2 overflow-hidden">
-        {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className={`px-3.5 pt-[13px] pb-3 ${tileEdges(i)}`}>
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="h-[18px] w-14 mt-[5px]" />
-            <Skeleton className="h-[11px] w-24 mt-[5px]" />
-          </div>
-        ))}
+      <div className="bg-paper-raised border border-line rounded-card flex items-center gap-4 px-4 py-3.5">
+        <div className="flex-1">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-[18px] w-16 mt-[7px]" />
+          <Skeleton className="h-[11px] w-32 mt-[6px]" />
+        </div>
+        <Skeleton className="h-9 w-[120px]" />
       </div>
       <div>
         <Skeleton className="h-3.5 w-20 mb-2 mx-0.5" />
         <div className="bg-paper-raised border border-line rounded-card divide-y divide-line-divider">
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="min-h-[56px] flex items-center gap-3 px-4">
-              <div className="flex-1">
-                <Skeleton className="h-3.5 w-36" />
-                <Skeleton className="h-3 w-24 mt-1.5" />
-              </div>
-              <Skeleton className="h-3.5 w-14" />
+            <div key={i} className="min-h-[52px] flex items-center gap-4 px-4">
+              <Skeleton className="h-3.5 w-36" />
+              <span className="flex-1" />
+              <Skeleton className="h-5 w-24" />
             </div>
           ))}
         </div>
