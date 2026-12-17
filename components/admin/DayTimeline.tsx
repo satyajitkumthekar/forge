@@ -2,15 +2,16 @@
  * DayTimeline - one day column of an open client row on the Admin page:
  * the day and its weigh-in, the calorie and protein pills in their faint
  * adherence colours, then each meal ("Meal 1 · 8:05 AM", in the same meal
- * segments the client sees) with each food and its calories and protein.
- * (The meal's own total isn't repeated: the narrow column reads cleaner.)
+ * segments the client sees) with the meal's own calories and protein on the
+ * right of that line, then each food and its calories and protein.
  * Display-only: totals and colours are pure derivations.
  *
  * Table shows each food's name. Log shows what the client typed, the time,
  * and under it how the app worked the food out: the amount it took and what
  * it assumed (foods the app analysed carry this; shortcuts have none).
  * Staff always see calories and protein. Carbs and fat appear only for a
- * client who is shown them, as one quiet line under the day and each food.
+ * client who is shown them, as one quiet line under the day, each meal and
+ * each food.
  * A meal logged from a photo shows it as a small picture under the meal's
  * name, which opens large (kept 30 days, see utils/food-photos.ts).
  * A future day shows only its plan: no food part, no "No food logged".
@@ -23,7 +24,7 @@ import FoodPhotoViewer from '@/components/FoodPhotoViewer';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatLogTime, getCaloriesColor, getProteinColor } from '@/components/admin/helpers';
 import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
-import { carbsFatLine, carbsFatTotalLine, summarizeCarbsFat } from '@/utils/macros';
+import { carbsFatLine, carbsFatTotalLine, groupCarbsFatLine, summarizeCarbsFat } from '@/utils/macros';
 import { photosOf } from '@/utils/food-photos';
 import { staffWorkedOutLine } from '@/utils/plate';
 import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
@@ -125,12 +126,23 @@ export default function DayTimeline({
           {meals.map((meal, mealIdx) => {
             // A link that is null is a file that is gone: nothing is drawn for it
             const mealPhotos = photosOf(meal.entries).filter((photo) => photoUrls[photo.path] !== null);
+            // Null unless this client is shown carbs or fat and the meal has them
+            const mealCarbsFat = groupCarbsFatLine(meal.entries, carbsFat);
             return (
               <div key={meal.id} className={mealIdx === 0 ? 'mt-2' : 'mt-2.5'}>
-                {/* The meal and its time; each food below carries its own numbers */}
-                <div className="text-[11px] leading-[1.35] text-ink-muted tabular-nums">
-                  Meal {meal.number} · {formatMealTime(meal, timezone)}
+                {/* The meal and its time, with the meal's own total on the right.
+                    In a narrow column the total drops to its own line, still right */}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-[11px] leading-[1.35] tabular-nums">
+                  <span className="text-ink-muted">
+                    Meal {meal.number} · {formatMealTime(meal, timezone)}
+                  </span>
+                  <span className="ml-auto whitespace-nowrap font-medium text-ink">
+                    {meal.calories.toLocaleString('en-US')} · {meal.protein.toFixed(0)}g
+                  </span>
                 </div>
+                {mealCarbsFat && (
+                  <div className="text-right text-[11px] leading-[1.35] text-ink-muted tabular-nums">{mealCarbsFat}</div>
+                )}
                 {mealPhotos.length > 0 && (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {mealPhotos.map((photo) => {
