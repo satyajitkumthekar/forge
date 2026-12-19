@@ -55,7 +55,7 @@ interface CoachTableProps {
   onUpdateViewMode: (userId: string, mode: 'table' | 'log') => void;
   /** Client timezone lookup: timelines show log times in the client's clock */
   getTimezone?: (userId: string) => string | null | undefined;
-  /** Client number-switch lookup: the day view shows carbs and fat only for
+  /** Client number-switch lookup: the day view shows the optional numbers only for
    *  a client who is shown them. The weekly grid stays calories and protein. */
   getMacroVisibility?: (userId: string) => MacroVisibility;
   /** Opens the cookbook (PDF) panel for a client */

@@ -11,7 +11,7 @@ import { ProgressReader, type AnalysisProgress, type AnalysisResult } from '../u
 /**
  * The analyser a typed or photographed food goes to: the one that lists
  * each food on the plate separately. The original 'analyze-food' stays
- * deployed beside it and still serves estimateCarbsFat below, so pointing
+ * deployed beside it and still serves estimateOptional below, so pointing
  * this back at 'analyze-food' is all it takes to return to one total per
  * log.
  */
@@ -178,23 +178,27 @@ export const api = {
   },
 
   /**
-   * Carbs and fat for foods whose calories and protein are already known
-   * (shortcuts copying a food logged before carbs and fat were tracked).
-   * Same Edge Function and daily limit as analyzeFood; calories and protein
-   * are never re-estimated.
-   * @param items - The foods, each with its name, calories and protein
-   * @returns One { carbs, fat } per food, in the order sent; null where the
-   *   AI gave nothing usable
+   * Carbs, fat and saturated fat for foods whose calories and protein are
+   * already known (shortcuts copying a food logged before the app tracked
+   * them). Same Edge Function and daily limit as analyzeFood; calories and
+   * protein are never re-estimated, and carbs or fat that are sent along
+   * come back as they were.
+   * @param items - The foods, each with its name, calories and protein, and
+   *   its carbs and fat when it has them
+   * @returns One { carbs, fat, saturated_fat } per food, in the order sent;
+   *   null where the AI gave nothing usable
    */
-  estimateCarbsFat: async (
+  estimateOptional: async (
     items: Array<{
       name: string;
       description?: string | null;
       calories: number;
       protein: number;
+      carbs?: number | null;
+      fat?: number | null;
     }>
   ): Promise<{
-    items: Array<{ carbs: number | null; fat: number | null }>;
+    items: Array<{ carbs: number | null; fat: number | null; saturated_fat?: number | null }>;
   }> => {
     return invokeFunction('analyze-food', {
       mode: 'carbs_fat',

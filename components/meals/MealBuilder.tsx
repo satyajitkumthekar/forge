@@ -11,7 +11,7 @@ import { db, type FoodItemInput } from '@/lib/database';
 import { toast } from '@/lib/toast';
 import { useCountUp } from '@/utils/use-count-up';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
-import { carbsFatLine, groupCarbsFatLine } from '@/utils/macros';
+import { groupOptionalLine, optionalLine } from '@/utils/macros';
 import { foodsFromAnalysis } from '@/utils/plate';
 import { compressForAnalysis } from '@/utils/image';
 import Button from '@/components/ui/Button';
@@ -45,18 +45,19 @@ const fileToBase64 = (file: Blob): Promise<string> => {
 };
 
 export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProps) {
-  // Which of the four numbers staff let this person see
+  // Which of the five numbers staff let this person see
   const visibility = useMacroVisibility();
   const showsCalPro = visibility.calories || visibility.protein;
   const [name, setName] = useState(meal?.name ?? '');
   const [items, setItems] = useState<DraftItem[]>(() =>
-    (meal?.items ?? []).map(({ name: itemName, calories, protein, carbs, fat, description }) => ({
+    (meal?.items ?? []).map(({ name: itemName, calories, protein, carbs, fat, saturated_fat, description }) => ({
       uid: makeUid(),
       name: itemName,
       calories,
       protein,
       carbs,
       fat,
+      saturated_fat,
       description,
     }))
   );
@@ -89,7 +90,7 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
   const shownProtein = useCountUp(totalProtein, { decimals: 1 });
   // Only when every item has the numbers; a partial total would read as the
   // whole meal
-  const totalCarbsFat = groupCarbsFatLine(items, visibility);
+  const totalOptional = groupOptionalLine(items, visibility);
 
   const canSave = name.trim().length > 0 && items.length >= 1;
 
@@ -159,8 +160,9 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
       const analysis = await api.analyzeFood(description, image || undefined);
 
       // Success - append to the local draft instead of logging: one item
-      // per food the analyser found. Carbs and fat are kept for everyone and
-      // shown only to those switched on; unknown stays null, never zero.
+      // per food the analyser found. Carbs, fat and saturated fat are kept for
+      // everyone and shown only to those switched on; unknown stays null,
+      // never zero.
       const found = foodsFromAnalysis(analysis, description);
       setItems((prev) => [
         ...prev,
@@ -171,6 +173,7 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
           protein: food.protein,
           carbs: food.carbs,
           fat: food.fat,
+          saturated_fat: food.saturated_fat,
           description: food.description,
         })),
       ]);
@@ -199,12 +202,13 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
 
     setSaving(true);
     try {
-      const payload: FoodItemInput[] = items.map(({ name: itemName, calories, protein, carbs, fat, description: itemDescription }) => ({
+      const payload: FoodItemInput[] = items.map(({ name: itemName, calories, protein, carbs, fat, saturated_fat, description: itemDescription }) => ({
         name: itemName,
         calories,
         protein,
         carbs,
         fat,
+        saturated_fat,
         description: itemDescription,
       }));
 
@@ -252,8 +256,8 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
           />
 
           {/* Running totals strip: one number per visible switch, then the
-              small carbs and fat line beneath */}
-          {items.length >= 1 && (showsCalPro || totalCarbsFat) && (
+              small line of optional numbers beneath */}
+          {items.length >= 1 && (showsCalPro || totalOptional) && (
             <div className="animate-fade-in">
               {showsCalPro && (
                 <div className="flex items-baseline gap-1.5">
@@ -272,9 +276,9 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
                   )}
                 </div>
               )}
-              {totalCarbsFat && (
+              {totalOptional && (
                 <div className="mt-0.5 text-xs text-ink-muted tabular-nums">
-                  {showsCalPro ? totalCarbsFat : `Total · ${totalCarbsFat}`}
+                  {showsCalPro ? totalOptional : `Total · ${totalOptional}`}
                 </div>
               )}
             </div>
@@ -310,13 +314,13 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
                 </thead>
                 <tbody>
                   {items.map((item) => {
-                    const itemCarbsFat = carbsFatLine(item, visibility);
+                    const itemOptional = optionalLine(item, visibility);
                     return (
                     <tr key={item.uid} className="border-b border-line-divider last:border-b-0 hover:bg-paper-inset/50 transition-colors animate-entry-in">
                       <td className="py-3 px-3">
                         <div className="text-ink text-sm">{item.name}</div>
-                        {itemCarbsFat && (
-                          <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{itemCarbsFat}</div>
+                        {itemOptional && (
+                          <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{itemOptional}</div>
                         )}
                       </td>
                       {visibility.calories && (

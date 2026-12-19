@@ -11,9 +11,9 @@
  * it assumed (foods the app analysed carry this; shortcuts have none).
  * A note or photo that became several foods shows the client's own sentence
  * once, in quotes, above the first of them.
- * Staff always see calories and protein. Carbs and fat appear only for a
- * client who is shown them, as one quiet line under the day, each meal and
- * each food.
+ * Staff always see calories and protein. Carbs, fat and saturated fat appear
+ * only for a client who is shown them, as one quiet line under the day, each
+ * meal and each food.
  * A meal logged from a photo shows it as a small picture under the meal's
  * name, which opens large (kept 30 days, see utils/food-photos.ts).
  * A future day shows only its plan: no food part, no "No food logged".
@@ -26,7 +26,7 @@ import FoodPhotoViewer from '@/components/FoodPhotoViewer';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatLogTime, getCaloriesColor, getProteinColor } from '@/components/admin/helpers';
 import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
-import { carbsFatLine, carbsFatTotalLine, groupCarbsFatLine, summarizeCarbsFat } from '@/utils/macros';
+import { groupOptionalLine, onlyOptional, optionalLine, optionalTotalLine, summarizeOptional } from '@/utils/macros';
 import { photosOf } from '@/utils/food-photos';
 import { staffWorkedOutLine, typedNotes } from '@/utils/plate';
 import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
@@ -43,7 +43,7 @@ interface DayTimelineProps {
   maintenanceCalories: number;
   /** Client's IANA timezone: log times read in THEIR clock */
   timezone?: string | null;
-  /** The client's number switches; only carbs and fat matter here */
+  /** The client's number switches; only the optional numbers matter here */
   clientVisibility?: MacroVisibility;
   /** The day's weigh-in in kg; null or left out: none that day */
   weightKg?: number | null;
@@ -84,15 +84,10 @@ export default function DayTimeline({
   const photoUrls = useFoodPhotoUrls(photoPaths);
   const viewingUrl = viewing ? photoUrls[viewing.path] : null;
 
-  // Just the optional pair, and only what this client is shown
-  const carbsFat: MacroVisibility = {
-    calories: false,
-    protein: false,
-    carbs: clientVisibility?.carbs === true,
-    fat: clientVisibility?.fat === true,
-  };
+  // Just the optional numbers, and only what this client is shown
+  const optional = onlyOptional(clientVisibility);
   // Null when the switches are off or none of the day's food has the numbers
-  const dayCarbsFat = entries.length > 0 ? summarizeCarbsFat(entries, carbsFat) : null;
+  const dayOptional = entries.length > 0 ? summarizeOptional(entries, optional) : null;
 
   const calColor = getCaloriesColor(totalCal, targetCalories, maintenanceCalories);
   const proColor = getProteinColor(totalPro, targetProtein);
@@ -115,11 +110,11 @@ export default function DayTimeline({
             <span className={`${pill} ${calColor}`}>{totalCal.toLocaleString('en-US')}</span>
             <span className={`${pill} ${proColor}`}>{totalPro.toFixed(0)}g</span>
           </div>
-          {dayCarbsFat && (
+          {dayOptional && (
             <div className="mt-1 text-[11px] text-ink-muted tabular-nums animate-fade-in">
-              {carbsFatTotalLine(dayCarbsFat, carbsFat)}
+              {optionalTotalLine(dayOptional, dayOptional.keys)}
               {/* A total that only covers some of the day's food says so */}
-              {dayCarbsFat.note && <div>{dayCarbsFat.note}</div>}
+              {dayOptional.note && <div>{dayOptional.note}</div>}
             </div>
           )}
 
@@ -128,8 +123,8 @@ export default function DayTimeline({
           {meals.map((meal, mealIdx) => {
             // A link that is null is a file that is gone: nothing is drawn for it
             const mealPhotos = photosOf(meal.entries).filter((photo) => photoUrls[photo.path] !== null);
-            // Null unless this client is shown carbs or fat and the meal has them
-            const mealCarbsFat = groupCarbsFatLine(meal.entries, carbsFat);
+            // Null unless this client is shown an optional number and the meal has it
+            const mealOptional = groupOptionalLine(meal.entries, optional);
             // What the client wrote for a log that became several foods
             const said = viewMode === 'log' ? typedNotes(meal.entries) : [];
             return (
@@ -144,8 +139,8 @@ export default function DayTimeline({
                     {meal.calories.toLocaleString('en-US')} · {meal.protein.toFixed(0)}g
                   </span>
                 </div>
-                {mealCarbsFat && (
-                  <div className="text-right text-[11px] leading-[1.35] text-ink-muted tabular-nums">{mealCarbsFat}</div>
+                {mealOptional && (
+                  <div className="text-right text-[11px] leading-[1.35] text-ink-muted tabular-nums">{mealOptional}</div>
                 )}
                 {mealPhotos.length > 0 && (
                   <div className="mt-1 flex flex-wrap gap-1">
@@ -170,7 +165,7 @@ export default function DayTimeline({
                   </div>
                 )}
                 {meal.entries.map((entry, i) => {
-                  const entryCarbsFat = carbsFatLine(entry, carbsFat);
+                  const entryOptional = optionalLine(entry, optional);
                   const shown = viewMode === 'log' ? entry.description || entry.name : entry.name;
                   const worked = viewMode === 'log' ? staffWorkedOutLine(entry.analysis, shown) : null;
                   return (
@@ -186,7 +181,7 @@ export default function DayTimeline({
                         {entry.calories.toLocaleString('en-US')} · {Number(entry.protein).toFixed(0)}g
                         {viewMode === 'log' && ` · ${formatLogTime(entry.created_at, timezone)}`}
                       </div>
-                      {entryCarbsFat && <div className="text-[11px] text-ink-muted tabular-nums">{entryCarbsFat}</div>}
+                      {entryOptional && <div className="text-[11px] text-ink-muted tabular-nums">{entryOptional}</div>}
                       {/* What the app took the food to be and what it assumed */}
                       {worked && <div className="mt-0.5 text-[11px] leading-[1.35] text-ink-muted break-words">{worked}</div>}
                     </div>

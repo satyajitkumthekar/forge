@@ -1,9 +1,12 @@
 // Type Definitions for Food Tracker
 
-/** The four numbers the app knows about a food */
-export type MacroKey = 'calories' | 'protein' | 'carbs' | 'fat';
+/** The numbers a client is shown only once staff switch them on */
+export type OptionalMacro = 'carbs' | 'fat' | 'saturated_fat';
 
-/** Which of the four numbers staff let a client see (see utils/macros.ts) */
+/** The five numbers the app knows about a food */
+export type MacroKey = 'calories' | 'protein' | OptionalMacro;
+
+/** Which of the five numbers staff let a client see (see utils/macros.ts) */
 export type MacroVisibility = Record<MacroKey, boolean>;
 
 /**
@@ -34,6 +37,8 @@ export interface FoodEntry {
    *  estimate failed), which is never the same as zero */
   carbs?: number | null;
   fat?: number | null;
+  /** The saturated part of the fat, so never more than it */
+  saturated_fat?: number | null;
   image_data?: string;
   description?: string;
   created_at: string;
@@ -58,6 +63,7 @@ export interface MealItem {
   /** Grams; null = unknown (see FoodEntry) */
   carbs?: number | null;
   fat?: number | null;
+  saturated_fat?: number | null;
   description?: string | null;
   position: number;
 }
@@ -165,11 +171,12 @@ export interface UserMetric {
   timezone?: string | null;
   /** Older single switch; equals NOT (show_calories AND show_protein) */
   macros_hidden?: boolean;
-  /** The four numbers staff let this client see (defaults: on, on, off, off) */
+  /** The five numbers staff let this client see (defaults: on, on, off, off, off) */
   show_calories?: boolean;
   show_protein?: boolean;
   show_carbs?: boolean;
   show_fat?: boolean;
+  show_saturated_fat?: boolean;
   /** The owner shows the Program part (training) to this client */
   program_enabled?: boolean;
   access_granted: boolean;

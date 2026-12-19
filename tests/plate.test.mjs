@@ -60,6 +60,18 @@ test('one food logs as one row that keeps what the client typed, plus its note',
   });
 });
 
+test('saturated fat rides along with each food when the analyser gives it', () => {
+  const paneer = { ...dal, name: 'Paneer bhurji', calories: 320, protein: 18, carbs: 6, fat: 24, saturated_fat: 14.04 };
+  const rows = foodsFromAnalysis(totals([paneer, { ...rice, saturated_fat: 0 }, rotis]), 'paneer, rice, 2 rotis');
+  assert.deepEqual(rows.map((row) => row.saturated_fat), [14, 0, undefined]);
+  // Unknown is left off the row, never written as zero
+  assert.equal('saturated_fat' in rows[2], false);
+  for (const nonsense of [null, -1, 'a lot', NaN]) {
+    const [row] = foodsFromAnalysis(totals([{ ...dal, saturated_fat: nonsense }]), 'dal');
+    assert.equal('saturated_fat' in row, false, String(nonsense));
+  }
+});
+
 test('a photo with no note falls back to the food name, and records nothing typed', () => {
   const [row] = foodsFromAnalysis(totals([dal]), '   ');
   assert.equal(row.description, 'Dal');

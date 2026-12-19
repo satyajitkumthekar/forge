@@ -31,8 +31,16 @@ export interface FoodItemInput {
   /** Grams; null or absent = unknown, stored as NULL (never zero) */
   carbs?: number | null;
   fat?: number | null;
+  saturated_fat?: number | null;
   description?: string | null;
 }
+
+/**
+ * Saturated fat for a row being saved: named only when there is a value, so
+ * a food without one never depends on the column (it stays NULL).
+ */
+const saturatedFat = (food: { saturated_fat?: number | null }): { saturated_fat?: number } =>
+  food.saturated_fat != null ? { saturated_fat: food.saturated_fat } : {};
 
 import { appToday, formatYMD } from '../utils/date';
 
@@ -85,12 +93,14 @@ export const db = {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
+      const { saturated_fat, ...food } = entry;
       const { data, error } = await supabase
         .from('food_entries')
         .insert({
           entry_date: date,
           user_id: user.id,
-          ...entry,
+          ...food,
+          ...saturatedFat({ saturated_fat }),
         })
         .select()
         .single();
@@ -123,6 +133,7 @@ export const db = {
         protein: item.protein,
         carbs: item.carbs ?? null,
         fat: item.fat ?? null,
+        ...saturatedFat(item),
         description: item.description ?? null,
         meal_id: mealId ?? null,
         ...(group ? { meal_group_id: group.mealGroupId } : {}),
@@ -161,6 +172,7 @@ export const db = {
         protein: food.protein,
         carbs: food.carbs ?? null,
         fat: food.fat ?? null,
+        ...saturatedFat(food),
         description: food.description ?? null,
         analysis: food.analysis ?? null,
         // Named only when there is a photo, so a typed log never depends
@@ -250,6 +262,7 @@ export const db = {
           protein: item.protein,
           carbs: item.carbs ?? null,
           fat: item.fat ?? null,
+          ...saturatedFat(item),
           description: item.description ?? null,
           position: index,
         })))
@@ -298,6 +311,7 @@ export const db = {
           protein: item.protein,
           carbs: item.carbs ?? null,
           fat: item.fat ?? null,
+          ...saturatedFat(item),
           description: item.description ?? null,
           position: index,
         })))
@@ -543,8 +557,8 @@ export const db = {
     },
 
     /**
-     * Which of the four numbers (calories, protein, carbs, fat) staff let
-     * this user see. Throws on failure so callers keep the last known value
+     * Which of the five numbers (calories, protein, carbs, fat, saturated
+     * fat) staff let this user see. Throws on failure so callers keep the last known value
      * instead of flashing numbers on a network blip.
      */
     getMacroVisibility: async (): Promise<MacroVisibility> => {
@@ -553,18 +567,19 @@ export const db = {
 
       const { data, error } = await supabase
         .from('user_profiles')
-        .select('show_calories, show_protein, show_carbs, show_fat')
+        .select('show_calories, show_protein, show_carbs, show_fat, show_saturated_fat')
         .eq('user_id', user.id)
         .single();
 
       if (error) throw error;
-      // Calories and protein show unless switched off; carbs and fat stay
-      // hidden unless switched on
+      // Calories and protein show unless switched off; the optional numbers
+      // stay hidden unless switched on
       return {
         calories: data?.show_calories !== false,
         protein: data?.show_protein !== false,
         carbs: data?.show_carbs === true,
         fat: data?.show_fat === true,
+        saturated_fat: data?.show_saturated_fat === true,
       };
     },
 
@@ -757,8 +772,8 @@ export const db = {
     },
 
     /**
-     * Show or hide one of the four numbers (calories, protein, carbs, fat)
-     * in a client's app (staff only)
+     * Show or hide one of the five numbers (calories, protein, carbs, fat,
+     * saturated fat) in a client's app (staff only)
      */
     setMacroVisibility: async (userId: string, macro: MacroKey, visible: boolean): Promise<void> => {
       const { error } = await supabase

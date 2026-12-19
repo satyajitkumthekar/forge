@@ -21,13 +21,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
 import type { FoodEntry, Meal } from '@/types';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
-import {
-  carbsFatLine,
-  ensureCarbsFat,
-  groupCarbsFatLine,
-  showsCarbsOrFat,
-  CARBS_FAT_MISSED_MESSAGE,
-} from '@/utils/macros';
+import { groupOptionalLine, optionalLine, optionalMissedMessage } from '@/utils/macros';
+import { ensureOptional } from '@/utils/optional-estimate';
 
 type BuilderState = null | { mode: 'new' } | { mode: 'edit'; meal: Meal };
 
@@ -182,25 +177,25 @@ export default function MealsScreen() {
   };
 
   /**
-   * What adding a saved meal logs. For someone who sees carbs or
-   * fat, a meal saved before the app tracked them gets those two worked out
-   * first, in one request while the button reads "Adding". Calories and
-   * protein are never touched and the saved meal itself is left as it is.
-   * Everyone else, and any meal that already has them, makes no request.
+   * What adding a saved meal logs. For someone who sees carbs, fat or
+   * saturated fat, a meal saved before the app tracked one of them gets
+   * what it lacks worked out first, in one request while the button reads
+   * "Adding". Calories and protein are never touched and the saved meal
+   * itself is left as it is. Everyone else, and any meal that already has
+   * them, makes no request.
    */
-  const itemsToLog = async (meal: Meal): Promise<{ items: FoodItemInput[]; carbsFatMissed: boolean }> => {
-    const items: FoodItemInput[] = meal.items.map(({ name, calories, protein, carbs, fat, description }) => ({
+  const itemsToLog = async (meal: Meal): Promise<{ items: FoodItemInput[]; optionalMissed: boolean }> => {
+    const items: FoodItemInput[] = meal.items.map(({ name, calories, protein, carbs, fat, saturated_fat, description }) => ({
       name,
       calories,
       protein,
       carbs,
       fat,
+      saturated_fat,
       description,
     }));
-    if (!showsCarbsOrFat(visibility)) return { items, carbsFatMissed: false };
-
-    const { foods, complete } = await ensureCarbsFat(items);
-    return { items: foods, carbsFatMissed: !complete };
+    const { foods, complete } = await ensureOptional(items, visibility);
+    return { items: foods, optionalMissed: !complete };
   };
 
   const handleAdd = async (meal: Meal) => {
@@ -209,15 +204,15 @@ export default function MealsScreen() {
     setAddingMealId(meal.id);
     try {
       const date = appToday();
-      const { items, carbsFatMissed } = await itemsToLog(meal);
+      const { items, optionalMissed } = await itemsToLog(meal);
       await db.food.addMany(date, items, meal.id);
 
       // Warm Track's cache so the entries are already there on tab switch
       const fresh = await db.food.getByDate(date);
       setCached<FoodEntry[]>(CACHE_KEYS.entries(date), fresh);
 
-      if (carbsFatMissed) {
-        toast.info(CARBS_FAT_MISSED_MESSAGE);
+      if (optionalMissed) {
+        toast.info(optionalMissedMessage(visibility));
       } else {
         toast.success(`${meal.name} added to today · ${meal.items.length} items`);
       }
@@ -381,7 +376,7 @@ export default function MealsScreen() {
                 .join(' · ');
               // Only when every item has the numbers; a partial total would
               // read as the whole meal
-              const mealCarbsFat = groupCarbsFatLine(meal.items, visibility);
+              const mealOptional = groupOptionalLine(meal.items, visibility);
 
               return (
                 <Card key={meal.id} className="animate-fade-in overflow-hidden">
@@ -395,8 +390,8 @@ export default function MealsScreen() {
                     <div className="min-w-0 flex-1">
                       <div className="text-[15px] font-medium text-ink break-words">{meal.name}</div>
                       <div className="text-xs text-ink-muted tabular-nums mt-0.5">{summary}</div>
-                      {mealCarbsFat && (
-                        <div className="text-xs text-ink-muted tabular-nums mt-0.5">{mealCarbsFat}</div>
+                      {mealOptional && (
+                        <div className="text-xs text-ink-muted tabular-nums mt-0.5">{mealOptional}</div>
                       )}
                     </div>
                     <svg
@@ -420,13 +415,13 @@ export default function MealsScreen() {
                         ]
                           .filter(Boolean)
                           .join(' · ');
-                        const itemCarbsFat = carbsFatLine(item, visibility);
+                        const itemOptional = optionalLine(item, visibility);
                         return (
                           <div key={item.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
                             <div className="min-w-0 flex-1">
                               <div className="text-sm text-ink break-words">{item.name}</div>
-                              {itemCarbsFat && (
-                                <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{itemCarbsFat}</div>
+                              {itemOptional && (
+                                <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{itemOptional}</div>
                               )}
                             </div>
                             {itemNumbers && (

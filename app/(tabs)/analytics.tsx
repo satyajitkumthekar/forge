@@ -36,7 +36,7 @@ import type { RowTraining, TrainingDayMarker } from '@/components/admin/CoachTab
 import type { TrainingProgress, TrainingRange, WeekTrainingMarker } from '@/types/training';
 import { weekRangeLabel } from '@/utils/training';
 import type { WeightTrend } from '@/lib/db-weight';
-import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
+import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, flagsFromVisibility, visibilityFromFlags } from '@/utils/macros';
 import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, AccessPass } from '@/types';
 
 type AdminTab = 'clients' | 'library' | 'manage';
@@ -393,7 +393,7 @@ export default function AnalyticsScreen() {
     }
   };
 
-  // Four switches per client: calories, protein, carbs, fat. The button
+  // Five switches per client: calories, protein, carbs, fat, saturated fat. The button
   // flips the moment it is tapped and goes back if the save fails. The
   // cached copy is patched too, so nothing reloads and the table never
   // blinks between two taps.
@@ -405,15 +405,7 @@ export default function AnalyticsScreen() {
       const patch = (list: UserMetric[]) =>
         list.map((row) => {
           if (row.user_id !== user.user_id) return row;
-          const shown = { ...visibilityFromFlags(row), [macro]: visible };
-          return {
-            ...row,
-            show_calories: shown.calories,
-            show_protein: shown.protein,
-            show_carbs: shown.carbs,
-            show_fat: shown.fat,
-            macros_hidden: !(shown.calories && shown.protein),
-          };
+          return { ...row, ...flagsFromVisibility({ ...visibilityFromFlags(row), [macro]: visible }) };
         });
       setUserMetrics(patch);
       const cached = getCached<{ users: UserMetric[] }>(CACHE_KEYS.analytics);
@@ -802,8 +794,8 @@ export default function AnalyticsScreen() {
   const retryTraining = (userId: string) =>
     loadRowTraining(userId, format(weekStart, 'yyyy-MM-dd'), format(addDays(weekStart, 6), 'yyyy-MM-dd'));
 
-  // A client's four number switches. Staff views show carbs and fat only
-  // for a client who is shown them.
+  // A client's number switches. Staff views show carbs, fat and saturated
+  // fat only for a client who is shown them.
   const macroVisibilityFor = (userId: string) => {
     const user = userMetrics.find(u => u.user_id === userId);
     return user ? visibilityFromFlags(user) : DEFAULT_MACRO_VISIBILITY;

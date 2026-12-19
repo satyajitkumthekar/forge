@@ -8,8 +8,8 @@
  * - default: a description and/or image in; name, calories, protein, carbs
  *   and fat out, in one request
  * - mode 'carbs_fat': foods whose calories and protein are already known in;
- *   carbs and fat for each out. For shortcuts that copy a food logged before
- *   the app tracked carbs and fat. Calories and protein are never
+ *   carbs, fat and saturated fat for each out. For shortcuts that copy a
+ *   food logged before the app tracked them. Calories and protein are never
  *   re-estimated here, and it skips the week memory to stay fast.
  */
 
@@ -93,12 +93,14 @@ const ANALYSIS_SCHEMA = {
   },
 };
 
-const CARBS_FAT_PROMPT = `You are an expert nutrition analyst specializing in Indian and South Asian cuisine. You will get a list of foods a person has already logged. The calories and protein of each food are settled and must not be changed. Estimate only the total carbohydrates and total fat of each food, in grams.
+const CARBS_FAT_PROMPT = `You are an expert nutrition analyst specializing in Indian and South Asian cuisine. You will get a list of foods a person has already logged. The calories and protein of each food are settled and must not be changed. Estimate only the total carbohydrates, the total fat and the saturated fat of each food, in grams.
 
 RULES:
 - Use each food's name and description to judge what it is, how much of it there is, and how it was cooked
 - Fit the numbers to what is known: protein x 4 + carbs x 4 + fat x 9 should land close to the food's calories (alcohol and fibre can leave a small gap)
 - Account for cooking fat: curries, fried items and restaurant food carry more fat than plain or tandoor items
+- When a food comes with its carbs or fat, those are settled too: return them unchanged and fit the rest to them
+- Saturated fat is the saturated part of the food's fat, so it is never more than the fat. Ghee, butter, cream, cheese, paneer, whole milk, coconut, palm oil and fatty meat are high in it. Most cooking oils, nuts, seeds and fish are low. A food with no fat has none
 - Round to realistic numbers (avoid 31.7, use 32)
 - Return exactly one result per food, with the same index it was given`;
 
@@ -116,8 +118,9 @@ const CARBS_FAT_SCHEMA = {
             index: { type: 'integer' },
             carbs: { type: 'number' },
             fat: { type: 'number' },
+            saturated_fat: { type: 'number' },
           },
-          required: ['index', 'carbs', 'fat'],
+          required: ['index', 'carbs', 'fat', 'saturated_fat'],
           additionalProperties: false,
         },
       },
@@ -146,8 +149,20 @@ function grams(value: unknown): number | null {
 }
 
 /**
- * Mode 'carbs_fat': carbs and fat for foods whose calories and protein are
- * already known. Replies in the order the foods were sent.
+ * Saturated fat is part of a food's fat: without a fat number, or above it,
+ * it is unknown. A rounding step over (half a gram) is the fat itself.
+ */
+function saturatedWithin(saturated: number | null, fat: number | null): number | null {
+  if (saturated === null || fat === null) return null;
+  if (saturated <= fat) return saturated;
+  return saturated - fat <= 0.5 ? fat : null;
+}
+
+/**
+ * Mode 'carbs_fat': carbs, fat and saturated fat for foods whose calories
+ * and protein are already known. A food may come with its carbs and fat,
+ * which then come back as they were. Replies in the order the foods were
+ * sent.
  */
 async function estimateCarbsFat(rawItems: unknown, userId: string, supabaseAdmin: any): Promise<Response> {
   const items = Array.isArray(rawItems)
@@ -179,12 +194,17 @@ async function estimateCarbsFat(rawItems: unknown, userId: string, supabaseAdmin
       typeof item.description === 'string' && item.description.trim() !== '' && item.description !== item.name
         ? item.description.slice(0, 500)
         : undefined;
+    // Carbs and fat the food already has: settled, like calories and protein
+    const carbs = grams(item.carbs);
+    const fat = grams(item.fat);
     return {
       index,
       name: item.name.slice(0, 300),
       ...(description ? { description } : {}),
       calories: item.calories,
       protein: item.protein,
+      ...(carbs !== null ? { carbs } : {}),
+      ...(fat !== null ? { fat } : {}),
     };
   });
 
@@ -202,7 +222,7 @@ async function estimateCarbsFat(rawItems: unknown, userId: string, supabaseAdmin
       ],
       response_format: { type: 'json_schema', json_schema: CARBS_FAT_SCHEMA },
       temperature: 0.3,
-      max_tokens: 150 + foods.length * 40,
+      max_tokens: 150 + foods.length * 60,
     }),
   });
 
@@ -218,7 +238,7 @@ async function estimateCarbsFat(rawItems: unknown, userId: string, supabaseAdmin
     throw new Error('Invalid response from OpenAI');
   }
 
-  const byIndex = new Map<number, { carbs: unknown; fat: unknown }>();
+  const byIndex = new Map<number, { carbs: unknown; fat: unknown; saturated_fat: unknown }>();
   for (const estimate of result.items) {
     if (estimate && Number.isInteger(estimate.index)) byIndex.set(estimate.index, estimate);
   }
@@ -234,7 +254,10 @@ async function estimateCarbsFat(rawItems: unknown, userId: string, supabaseAdmin
     JSON.stringify({
       items: foods.map((food) => {
         const estimate = byIndex.get(food.index);
-        return { carbs: grams(estimate?.carbs), fat: grams(estimate?.fat) };
+        // What the food came with wins over anything the model wrote
+        const carbs = food.carbs ?? grams(estimate?.carbs);
+        const fat = food.fat ?? grams(estimate?.fat);
+        return { carbs, fat, saturated_fat: saturatedWithin(grams(estimate?.saturated_fat), fat) };
       }),
     }),
     { headers: JSON_HEADERS }
@@ -330,7 +353,7 @@ serve(async (req) => {
     // Parse request body
     const { description, image, mode, items } = await req.json();
 
-    // Shortcut mode: only carbs and fat, for foods already logged
+    // Shortcut mode: only carbs, fat and saturated fat, for foods already logged
     if (mode === 'carbs_fat') {
       return await estimateCarbsFat(items, user.id, supabaseAdmin);
     }

@@ -25,7 +25,7 @@ import type { FoodItemInput } from '@/lib/database';
 import type { FoodEntry, MacroVisibility } from '@/types';
 import { formatMealTime, type MealGroup } from '@/utils/meal-groups';
 import { useCountUp } from '@/utils/use-count-up';
-import { carbsFatLine, groupCarbsFatLine, showsCarbsOrFat, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
+import { groupOptionalLine, optionalLine, showsOptional, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
 import { workedOutLine } from '@/utils/plate';
 import { deletedInLine, photoPathOf } from '@/utils/food-photos';
 import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
@@ -46,7 +46,8 @@ interface MacroTableProps {
   pinned: boolean;
   onPickMeal: (groupId: string) => void;
   /** Which numbers this person sees. Calories and protein are the two
-   *  columns; carbs and fat are one small line under each food and meal. */
+   *  columns; carbs, fat and saturated fat are one small line under each
+   *  food and meal. */
   visibility?: MacroVisibility;
   /** Remove the photo some foods were logged from (the foods stay as
    *  they are). Left out, a photo can only be looked at. */
@@ -76,7 +77,7 @@ function MealHeader({ meal, isAutoTarget, isPinned, selecting, onClick, visibili
   const time = formatMealTime(meal);
   // Only once every food in the meal has the numbers (a row still loading,
   // or an older food without them, would make this a partial total)
-  const carbsFat = groupCarbsFatLine(meal.entries, visibility);
+  const optional = groupOptionalLine(meal.entries, visibility);
   // "8:12 AM · 445 kcal · 37g", each part kept whole if the line wraps
   const meta = [
     time,
@@ -118,7 +119,7 @@ function MealHeader({ meal, isAutoTarget, isPinned, selecting, onClick, visibili
           )}
           <span className="text-[13px] font-semibold text-ink">Meal {meal.number}</span> · {meta}
         </div>
-        {carbsFat && <div className="mt-0.5 text-xs text-ink-muted tabular-nums animate-fade-in">{carbsFat}</div>}
+        {optional && <div className="mt-0.5 text-xs text-ink-muted tabular-nums animate-fade-in">{optional}</div>}
       </div>
 
       {/* The whole header is the tap target; the words name the action */}
@@ -269,12 +270,13 @@ export default function MacroTable({
   const handleNameSave = (name: string) => {
     const items: FoodItemInput[] = entries
       .filter((entry) => selectedIds.has(entry.id))
-      .map(({ name: entryName, calories, protein, carbs, fat, description }) => ({
+      .map(({ name: entryName, calories, protein, carbs, fat, saturated_fat, description }) => ({
         name: entryName,
         calories,
         protein,
         carbs,
         fat,
+        saturated_fat,
         description,
       }));
 
@@ -284,7 +286,7 @@ export default function MacroTable({
   };
 
   // Numbers still on the way. A food sent from the chat box shows the
-  // analyser's working. A shortcut waiting on its carbs and fat shows the
+  // analyser's working. A shortcut waiting on its optional numbers shows the
   // text with a spinner, and shimmer wherever this person's numbers will land.
   const renderPendingRow = (entry: FoodEntry) => {
     const live = liveWorking[entry.id];
@@ -311,7 +313,7 @@ export default function MacroTable({
             <span className="text-sm text-ink-muted leading-[1.3] break-words min-w-0">{entry.name}</span>
           </div>
           {/* Indented past the spinner so it sits where the line will */}
-          {showsCarbsOrFat(visibility) && <Skeleton className="mt-1.5 ml-[22px] h-3 w-28" />}
+          {showsOptional(visibility) && <Skeleton className="mt-1.5 ml-[22px] h-3 w-28" />}
         </div>
 
         {(visibility.calories || visibility.protein) && (
@@ -338,7 +340,7 @@ export default function MacroTable({
   const renderEntryRow = (entry: FoodEntry, mealNumber: number) => {
     if (pendingIds.has(entry.id)) return renderPendingRow(entry);
     const isSelected = selectedIds.has(entry.id);
-    const carbsFat = carbsFatLine(entry, visibility);
+    const optional = optionalLine(entry, visibility);
     // How the AI worked this food out (the portion, and anything else it
     // assumed). Opened by tapping the food's name; shortcuts and older rows
     // have none, so their name stays plain text.
@@ -391,12 +393,12 @@ export default function MacroTable({
                   </svg>
                 </span>
               </span>
-              {carbsFat && <span className="block mt-0.5 text-xs text-ink-muted tabular-nums">{carbsFat}</span>}
+              {optional && <span className="block mt-0.5 text-xs text-ink-muted tabular-nums">{optional}</span>}
             </button>
           ) : (
             <div className="flex-1 min-w-0 py-[7px] pr-2">
               <div className="text-sm text-ink leading-[1.3] break-words">{entry.name}</div>
-              {carbsFat && <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{carbsFat}</div>}
+              {optional && <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{optional}</div>}
             </div>
           )}
 

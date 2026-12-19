@@ -171,9 +171,9 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
       });
 
       // Success - pass the foods to the parent: one row per food on the
-      // plate, each with its own numbers (carbs and fat are saved for
-      // everyone and shown only to those switched on; unknown stays null,
-      // never zero).
+      // plate, each with its own numbers (carbs, fat and saturated fat are
+      // saved for everyone and shown only to those switched on; unknown stays
+      // null, never zero).
       let foods = foodsFromAnalysis(analysis, sentDescription);
 
       // The photo is kept with the log, now that the numbers are back: the

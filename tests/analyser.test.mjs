@@ -34,6 +34,7 @@ import {
   proteinFits,
   readBrandCheck,
   readPlate,
+  saturatedWithin,
   searchThisLog,
   webSearchSwitchOn,
 } from '../supabase/functions/analyze-food-v2/plate.ts';
@@ -58,6 +59,7 @@ const food = (over = {}) => ({
   protein: 10,
   carbs: 26,
   fat: 5,
+  saturated_fat: 1,
   ...over,
 });
 
@@ -69,13 +71,13 @@ test('a plate of three foods comes back as three foods, added up in code', () =>
   const outcome = readPlate(
     plate([
       food(),
-      food({ name: 'Rice', portion: '1 cup cooked', assumed: '', calories: 210, protein: 4, carbs: 46, fat: 0.5 }),
-      food({ name: '2 rotis', portion: 'about 40 g each', assumed: '', calories: 200, protein: 6, carbs: 40, fat: 2 }),
+      food({ name: 'Rice', portion: '1 cup cooked', assumed: '', calories: 210, protein: 4, carbs: 46, fat: 0.5, saturated_fat: 0.1 }),
+      food({ name: '2 rotis', portion: 'about 40 g each', assumed: '', calories: 200, protein: 6, carbs: 40, fat: 2, saturated_fat: 0.4 }),
     ])
   );
   assert.equal(outcome.ok, true);
   assert.equal(outcome.items.length, 3);
-  assert.deepEqual(outcome.totals, { name: 'Dal, Rice, 2 rotis', calories: 600, protein: 20, carbs: 112, fat: 7.5 });
+  assert.deepEqual(outcome.totals, { name: 'Dal, Rice, 2 rotis', calories: 600, protein: 20, carbs: 112, fat: 7.5, saturated_fat: 1.5 });
 });
 
 test('totals do not pick up floating point dust', () => {
@@ -661,6 +663,50 @@ test('OpenAI: cut off, refused, failed and empty replies are reported, never gue
   assert.deepEqual(readOpenAIReply(null), { ok: false, why: 'empty reply' });
 });
 
+// ---------- saturated fat ----------
+
+test('saturated fat is asked for with every food, after its fat', () => {
+  const item = PLATE_SCHEMA.properties.items.items;
+  const keys = Object.keys(item.properties);
+  assert.deepEqual(keys.slice(-4), ['protein', 'carbs', 'fat', 'saturated_fat']);
+  assert.equal(item.required.includes('saturated_fat'), true);
+  assert.match(PLATE_PROMPT, /saturated_fat is the saturated part of the item's fat, so it is never more than fat/);
+});
+
+test('saturated fat is kept to one decimal, and is never more than the fat', () => {
+  const read = (over) => readPlate(plate([food(over)])).items[0].saturated_fat;
+  assert.equal(read({ name: 'Paneer bhurji', calories: 320, protein: 18, carbs: 6, fat: 24, saturated_fat: 14.04 }), 14);
+  assert.equal(read({ fat: 0, saturated_fat: 0 }), 0);
+  // A rounding step over is the fat itself
+  assert.equal(read({ fat: 5, saturated_fat: 5.4 }), 5);
+  // Above the fat it cannot be true: unknown, and the food still logs
+  assert.equal(read({ fat: 5, saturated_fat: 20 }), null);
+  for (const nonsense of [undefined, null, -1, 'lots', 1000]) {
+    assert.equal(read({ saturated_fat: nonsense }), null, String(nonsense));
+  }
+  assert.equal(saturatedWithin(3, null), null);
+  assert.equal(saturatedWithin(null, 10), null);
+});
+
+test('saturated fat goes unknown with the fat it belongs to', () => {
+  // Carbs and fat that cannot fit are dropped, and the saturated part with them
+  const [dropped] = readPlate(plate([food({ calories: 100, protein: 10, carbs: 40, fat: 20, saturated_fat: 8 })])).items;
+  assert.deepEqual([dropped.carbs, dropped.fat, dropped.saturated_fat], [null, null, null]);
+  // Numbers the client typed are kept, yet the saturated part still cannot outgrow the fat
+  const [typed] = readPlate(
+    plate([food({ name: 'Protein bar', numbers_from: 'client', calories: 196, protein: 22, carbs: 20, fat: 7, saturated_fat: 30 })])
+  ).items;
+  assert.deepEqual([typed.fat, typed.saturated_fat], [7, null]);
+});
+
+test('a saturated fat total stays unknown when any food lacks it', () => {
+  const outcome = readPlate(plate([food(), food({ name: 'Mystery sweet', saturated_fat: -1 })]));
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.totals.fat, 10);
+  assert.equal(outcome.totals.saturated_fat, null);
+  assert.equal(addUp(readPlate(plate([food(), food({ name: 'Ghee', fat: 5, saturated_fat: 3.2 })])).items).saturated_fat, 4.2);
+});
+
 // ---------- progress while the answer is still being written ----------
 
 const sampleAnswer = JSON.stringify({
@@ -668,8 +714,8 @@ const sampleAnswer = JSON.stringify({
   ask: '',
   items: [
     food(),
-    food({ name: 'Rice', portion: '1 cup cooked', assumed: '', calories: 210, protein: 4, carbs: 46, fat: 0.5 }),
-    food({ name: '2 rotis', portion: 'about 40 g each', assumed: '', calories: 200, protein: 6, carbs: 40, fat: 2 }),
+    food({ name: 'Rice', portion: '1 cup cooked', assumed: '', calories: 210, protein: 4, carbs: 46, fat: 0.5, saturated_fat: 0.1 }),
+    food({ name: '2 rotis', portion: 'about 40 g each', assumed: '', calories: 200, protein: 6, carbs: 40, fat: 2, saturated_fat: 0.4 }),
   ],
 });
 
@@ -795,7 +841,7 @@ test('a whole streamed reply: foods along the way, then the same checked plate a
   assert.equal(written.ok, true);
   const outcome = readPlate(JSON.parse(written.text));
   assert.equal(outcome.ok, true);
-  assert.deepEqual(outcome.totals, { name: 'Dal, Rice, 2 rotis', calories: 600, protein: 20, carbs: 112, fat: 7.5 });
+  assert.deepEqual(outcome.totals, { name: 'Dal, Rice, 2 rotis', calories: 600, protein: 20, carbs: 112, fat: 7.5, saturated_fat: 1.5 });
 });
 
 // ---------- label lookups on the web ----------

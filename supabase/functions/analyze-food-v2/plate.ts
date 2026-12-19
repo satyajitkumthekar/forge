@@ -45,9 +45,10 @@ NUMBERS THE CLIENT TYPED WIN
 - Otherwise set numbers_from to "estimate".
 
 THE NUMBERS
-- calories: a whole number. protein, carbs and fat: grams.
+- calories: a whole number. protein, carbs, fat and saturated_fat: grams.
 - For each item, protein x 4 + carbs x 4 + fat x 9 should land close to its calories. Alcohol (7 per gram) and fibre can leave a gap, and that is fine.
 - Use standard values for the food as cooked. Paneer is about 20 percent fat. Tandoor and grilled foods carry less fat than curries. Creamy gravies (makhani, korma, malai) carry more.
+- saturated_fat is the saturated part of the item's fat, so it is never more than fat. Settle fat first, then say how much of it is saturated, counting any cooking fat you counted. Ghee, butter, cream, cheese, paneer, whole milk, coconut, palm oil and fatty meat are high in it. Most cooking oils, nuts, seeds and fish are low. A food with no fat has none.
 - Round estimates to sensible numbers (350, not 347). Never round numbers the client typed.
 - Do not pad. Being generous is allowed only where the lists above say so.
 
@@ -147,8 +148,20 @@ export const PLATE_SCHEMA = {
           protein: { type: 'number' },
           carbs: { type: 'number' },
           fat: { type: 'number' },
+          saturated_fat: { type: 'number' },
         },
-        required: ['name', 'portion', 'amount_from', 'assumed', 'numbers_from', 'calories', 'protein', 'carbs', 'fat'],
+        required: [
+          'name',
+          'portion',
+          'amount_from',
+          'assumed',
+          'numbers_from',
+          'calories',
+          'protein',
+          'carbs',
+          'fat',
+          'saturated_fat',
+        ],
         additionalProperties: false,
       },
     },
@@ -179,6 +192,8 @@ export interface PlateItem {
   /** Grams, or null when unknown. Unknown is never the same as zero. */
   carbs: number | null;
   fat: number | null;
+  /** The saturated part of the fat: never more than it */
+  saturated_fat: number | null;
 }
 
 export interface PlateTotals {
@@ -187,6 +202,7 @@ export interface PlateTotals {
   protein: number;
   carbs: number | null;
   fat: number | null;
+  saturated_fat: number | null;
 }
 
 export type PlateOutcome =
@@ -246,10 +262,24 @@ export function cleanText(value: unknown, max: number): string {
     .trim();
 }
 
-/** Carbs or fat as stored (one decimal), or null when missing or nonsense */
+/** Carbs, fat or saturated fat as stored (one decimal), or null when missing or nonsense */
 function optionalGrams(value: unknown): number | null {
   if (!isNumber(value) || value < 0 || value > MAX_ITEM_GRAMS) return null;
   return round1(value);
+}
+
+/** How far saturated fat may sit above the fat and still be a rounding step */
+const SATURATED_ROUNDING = 0.5;
+
+/**
+ * Saturated fat is part of a food's fat. Without a fat number it cannot be
+ * checked, and above the fat it cannot be true, so both are unknown; a
+ * rounding step over is the fat itself.
+ */
+export function saturatedWithin(saturated: number | null, fat: number | null): number | null {
+  if (saturated === null || fat === null) return null;
+  if (saturated <= fat) return saturated;
+  return saturated - fat <= SATURATED_ROUNDING ? fat : null;
 }
 
 /** Protein alone cannot carry more energy than the food has */
@@ -301,6 +331,8 @@ function readItem(entry: unknown): PlateItem | null {
       fat = null;
     }
   }
+  // Whoever the numbers came from, the saturated part cannot outgrow the fat
+  const saturated_fat = saturatedWithin(optionalGrams(raw.saturated_fat), fat);
 
   return {
     name,
@@ -312,12 +344,13 @@ function readItem(entry: unknown): PlateItem | null {
     protein,
     carbs,
     fat,
+    saturated_fat,
   };
 }
 
 /** The adding up, done here and never by the AI */
 export function addUp(items: PlateItem[]): PlateTotals {
-  const total = (key: 'carbs' | 'fat'): number | null =>
+  const total = (key: 'carbs' | 'fat' | 'saturated_fat'): number | null =>
     items.every((item) => item[key] !== null)
       ? round1(items.reduce((sum, item) => sum + (item[key] as number), 0))
       : null;
@@ -330,6 +363,7 @@ export function addUp(items: PlateItem[]): PlateTotals {
     // plate, so it stays unknown instead
     carbs: total('carbs'),
     fat: total('fat'),
+    saturated_fat: total('saturated_fat'),
   };
 }
 

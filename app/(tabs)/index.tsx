@@ -13,14 +13,15 @@ import { queueOperation, processQueue, checkOnlineStatus } from '@/utils/offline
 import { getFrequentItems } from '@/utils/frequent-items';
 import { groupIntoMeals, resolveTargetMeal, type MealPin } from '@/utils/meal-groups';
 import { useMacroVisibility, refreshMacroVisibility } from '@/utils/use-macro-visibility';
-import { ensureCarbsFat, hasCarbsFat, showsCarbsOrFat, CARBS_FAT_MISSED_MESSAGE } from '@/utils/macros';
+import { missingOptional, optionalMissedMessage, showsOptional } from '@/utils/macros';
+import { ensureOptional } from '@/utils/optional-estimate';
 import { withLookup, type AnalysisProgress, type FoodDraft } from '@/utils/plate';
 import type { WorkingState } from '@/components/WorkingBlock';
 import { photoIsUnused } from '@/utils/food-photos';
 import { forgetFoodPhotoUrl } from '@/utils/use-food-photo-urls';
 import ChatInput from '@/components/ChatInput';
 import MacroTable from '@/components/MacroTable';
-import Totals, { CarbsFatTotals } from '@/components/Totals';
+import Totals, { OptionalTotals } from '@/components/Totals';
 import FrequentItems from '@/components/FrequentItems';
 import CalendarSheet from '@/components/CalendarSheet';
 import FeatureAnnouncement from '@/components/FeatureAnnouncement';
@@ -133,11 +134,12 @@ export default function TrackScreen() {
   // The rows that landed together from the last analysed log, in order, so
   // they come in one after another instead of all at once
   const [landed, setLanded] = useState<string[]>([]);
-  // Staff choose which of the four numbers this person sees: calories and
-  // protein (with their status colours) by default, carbs and fat when on
+  // Staff choose which of the five numbers this person sees: calories and
+  // protein (with their status colours) by default; carbs, fat and
+  // saturated fat when on
   const visibility = useMacroVisibility();
   const showsRings = visibility.calories || visibility.protein;
-  const wantsCarbsFat = showsCarbsOrFat(visibility);
+  const wantsOptional = showsOptional(visibility);
   // Ticks each minute so the auto target rolls to "Starting Meal N" once
   // an hour passes without a log, even if nothing else re-renders
   const [clock, setClock] = useState(() => Date.now());
@@ -446,7 +448,7 @@ export default function TrackScreen() {
     pendingRef.current = [...pendingRef.current, pending];
     setPendingEntries(pendingRef.current);
     // A log on its way to the analyser shows its working in the list. A
-    // shortcut waiting on carbs and fat has none: it keeps the plain
+    // shortcut waiting on its optional numbers has none: it keeps the plain
     // loading row.
     if (sent) {
       setWorking((prev) => ({ ...prev, [id]: { ...sent, foods: [], lookups: [], stage: 'reading' } }));
@@ -646,21 +648,22 @@ export default function TrackScreen() {
   };
 
   // Shortcuts (Quick Add, Duplicate) copy a food's numbers instead of asking
-  // the AI. For someone who sees carbs or fat, a copy that lacks them gets
-  // just those two worked out first, behind the same loading row a typed
-  // food shows; calories and protein stay exactly as they were. Everyone
-  // else, and any food that already has both, logs instantly with no request.
+  // the AI. For someone who sees carbs, fat or saturated fat, a copy that
+  // lacks one of the numbers they see gets what it lacks worked out first,
+  // behind the same loading row a typed food shows; calories and protein
+  // stay exactly as they were. Everyone else, and any food that already has
+  // them, logs instantly with no request.
   const logShortcut = async (foodData: Omit<FoodEntry, 'id' | 'entry_date' | 'created_at' | 'user_id'>) => {
-    if (!wantsCarbsFat || hasCarbsFat(foodData) || !checkOnlineStatus()) {
+    if (missingOptional(foodData, visibility).length === 0 || !checkOnlineStatus()) {
       await handleFoodLogged(foodData);
       return;
     }
 
     const pendingId = handleAnalyzeStart(foodData.name);
-    const { foods, complete } = await ensureCarbsFat([foodData]);
+    const { foods, complete } = await ensureOptional([foodData], visibility);
     const logged = await handleFoodLogged(foods[0], pendingId);
     // Logging is never blocked by an optional number: say so plainly instead
-    if (logged && !complete) toast.info(CARBS_FAT_MISSED_MESSAGE);
+    if (logged && !complete) toast.info(optionalMissedMessage(visibility));
   };
 
   // Remove the photo some foods were logged from. The file goes first, so
@@ -698,21 +701,22 @@ export default function TrackScreen() {
     const listFor = () =>
       date === currentDateRef.current ? entriesRef.current : getCached<FoodEntry[]>(cacheKey) ?? [];
 
-    let items: FoodItemInput[] = meal.items.map(({ name, calories, protein, carbs, fat, description }) => ({
+    let items: FoodItemInput[] = meal.items.map(({ name, calories, protein, carbs, fat, saturated_fat, description }) => ({
       name,
       calories,
       protein,
       carbs,
       fat,
+      saturated_fat,
       description,
     }));
-    let carbsFatMissed = false;
+    let optionalMissed = false;
 
-    // For someone who sees carbs or fat, a meal saved before the app tracked
-    // them gets those two worked out first: one request for the whole meal,
-    // behind loading rows. Calories and protein are never touched, and the
-    // saved meal itself is left as it is.
-    if (wantsCarbsFat && !items.every(hasCarbsFat) && checkOnlineStatus()) {
+    // For someone who sees carbs, fat or saturated fat, a meal saved before
+    // the app tracked one of them gets what it lacks worked out first: one
+    // request for the whole meal, behind loading rows. Calories and protein
+    // are never touched, and the saved meal itself is left as it is.
+    if (items.some((item) => missingOptional(item, visibility).length > 0) && checkOnlineStatus()) {
       const stamp = Date.now();
       const loadingRows: FoodEntry[] = items.map((item, i) => ({
         id: `pending_${stamp}_${i}_${Math.random().toString(36).substring(2, 11)}`,
@@ -728,9 +732,9 @@ export default function TrackScreen() {
       pendingRef.current = [...pendingRef.current, ...loadingRows];
       setPendingEntries(pendingRef.current);
 
-      const estimate = await ensureCarbsFat(items);
+      const estimate = await ensureOptional(items, visibility);
       items = estimate.foods;
-      carbsFatMissed = !estimate.complete;
+      optionalMissed = !estimate.complete;
 
       pendingRef.current = pendingRef.current.filter((row) => !loadingIds.has(row.id));
       setPendingEntries(pendingRef.current);
@@ -750,6 +754,7 @@ export default function TrackScreen() {
         protein: item.protein,
         carbs: item.carbs ?? null,
         fat: item.fat ?? null,
+        saturated_fat: item.saturated_fat ?? null,
         description: item.description ?? undefined,
         created_at: createdAt,
         user_id: settings.user_id,
@@ -786,8 +791,8 @@ export default function TrackScreen() {
         commitEntries(date, await db.food.getByDate(date));
         setDataVersion((prev) => prev + 1);
 
-        if (carbsFatMissed) {
-          toast.info(CARBS_FAT_MISSED_MESSAGE);
+        if (optionalMissed) {
+          toast.info(optionalMissedMessage(visibility));
         } else {
           toast.success(`${meal.name} added · ${meal.items.length} items`);
         }
@@ -1061,7 +1066,7 @@ export default function TrackScreen() {
                   </div>
                 )}
               </div>
-              {wantsCarbsFat && <Skeleton className="h-3 w-36 mx-auto mt-2.5" />}
+              {wantsOptional && <Skeleton className="h-3 w-36 mx-auto mt-2.5" />}
             </div>
           ) : (
             <div className="animate-fade-in">
@@ -1080,7 +1085,7 @@ export default function TrackScreen() {
                   isToday={currentDate === appToday()}
                 />
               )}
-              <CarbsFatTotals entries={entries} visibility={visibility} />
+              <OptionalTotals entries={entries} visibility={visibility} />
             </div>
           )}
         </div>

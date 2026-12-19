@@ -13,7 +13,7 @@ interface FrequentItemsProps {
   items: FrequentItem[];
   onItemClick: (item: FrequentItem) => void;
   /** Which numbers this person sees. Chips stay compact: calories and
-   *  protein only, never carbs and fat. */
+   *  protein only, never the optional numbers. */
   visibility?: MacroVisibility;
 }
 

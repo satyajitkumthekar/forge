@@ -9,14 +9,14 @@
  * unchanged from the original design (see getCalorieStatus and
  * getProteinStatus); only the colours they map to changed.
  *
- * CarbsFatTotals is the day's optional carbs and fat: one quiet line that
+ * OptionalTotals is the day's optional carbs, fat and saturated fat: one quiet line that
  * sits under the rings, with no ring, target or status colour of its own.
  */
 
 import React from 'react';
 import { tokens } from '@/lib/design-tokens';
 import { useCountUp } from '@/utils/use-count-up';
-import { carbsFatTotalLine, summarizeCarbsFat, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
+import { optionalTotalLine, summarizeOptional, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
 import type { FoodEntry, MacroVisibility } from '@/types';
 
 interface TotalsProps {
@@ -29,22 +29,24 @@ interface TotalsProps {
 }
 
 /**
- * "Carbs 182g · Fat 61g" for the day. Renders nothing when the person is
- * not shown carbs or fat, or when none of the day's food has the numbers.
- * A day where only some food has them says so ("counting 3 of 5 foods"),
- * so a partial total never passes for the whole day.
+ * "Carbs 182g · Fat 61g · Sat fat 20g" for the day, with whichever of them
+ * the person is shown. Renders nothing when they are shown none, or when
+ * none of the day's food has the numbers. A day where only some food has
+ * them says so ("counting 3 of 5 foods"), so a partial total never passes
+ * for the whole day.
  */
-export function CarbsFatTotals({ entries, visibility }: { entries: FoodEntry[]; visibility: MacroVisibility }) {
-  const summary = summarizeCarbsFat(entries, visibility);
+export function OptionalTotals({ entries, visibility }: { entries: FoodEntry[]; visibility: MacroVisibility }) {
+  const summary = summarizeOptional(entries, visibility);
   // Display-only animated values (hooks run every render, line or not)
-  const shownCarbs = useCountUp(Math.round(summary?.carbs ?? 0));
-  const shownFat = useCountUp(Math.round(summary?.fat ?? 0));
+  const carbs = useCountUp(Math.round(summary?.carbs ?? 0));
+  const fat = useCountUp(Math.round(summary?.fat ?? 0));
+  const saturated_fat = useCountUp(Math.round(summary?.saturated_fat ?? 0));
 
   if (!summary) return null;
 
   return (
     <div className="mt-2 text-center text-xs text-ink-muted tabular-nums animate-fade-in">
-      {carbsFatTotalLine({ carbs: shownCarbs, fat: shownFat }, visibility)}
+      {optionalTotalLine({ carbs, fat, saturated_fat }, summary.keys)}
       {summary.note && <span>, {summary.note}</span>}
     </div>
   );

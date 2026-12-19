@@ -37,7 +37,7 @@ interface UserActivityTableProps {
   updatingMacros: string | null;
   onTierChange: (userId: string, newTier: 'basic' | 'pro' | 'admin' | 'coach') => void;
   onClientToggle: (userId: string, currentValue: boolean) => void;
-  /** Flip one of the four numbers (calories, protein, carbs, fat) for a client */
+  /** Flip one of the five numbers (calories, protein, carbs, fat, saturated fat) for a client */
   onMacroVisibilityToggle: (user: UserMetric, macro: MacroKey) => void;
   /** Show or hide the Program part (training) for a client (admin only) */
   onProgramToggle: (user: UserMetric) => void;
@@ -194,7 +194,7 @@ export default function UserActivityTable({
                       </td>
                     )}
                     <td className="px-4 py-3">
-                      {/* Which of the four numbers this client sees in their app.
+                      {/* Which of the five numbers this client sees in their app.
                           Green = shown, grey = hidden. Each flips on its own,
                           straight away. */}
                       <div className="flex items-center gap-1">

@@ -26,6 +26,7 @@ export interface AnalysedFood {
   protein: number;
   carbs?: number | null;
   fat?: number | null;
+  saturated_fat?: number | null;
 }
 
 /**
@@ -154,6 +155,15 @@ function gramsOrNull(value: unknown): number | null {
   return Math.round(value * 10) / 10;
 }
 
+/**
+ * Saturated fat rides along only when the analyser gave it: a food without
+ * it is a row exactly as it was before the app tracked it.
+ */
+function saturatedFat(value: unknown): { saturated_fat?: number } {
+  const grams = gramsOrNull(value);
+  return grams === null ? {} : { saturated_fat: grams };
+}
+
 function noteFor(food: AnalysedFood, typed: string): FoodAnalysis {
   const portion = text(food.portion);
   const assumed = text(food.assumed);
@@ -184,6 +194,7 @@ export function foodsFromAnalysis(result: AnalysisResult, typedText: string): Fo
         protein: result.protein,
         carbs: gramsOrNull(result.carbs),
         fat: gramsOrNull(result.fat),
+        ...saturatedFat(result.saturated_fat),
         description: typed || result.name,
       },
     ];
@@ -198,6 +209,7 @@ export function foodsFromAnalysis(result: AnalysisResult, typedText: string): Fo
       protein: food.protein,
       carbs: gramsOrNull(food.carbs),
       fat: gramsOrNull(food.fat),
+      ...saturatedFat(food.saturated_fat),
       // One food: what the client typed, as before. Several: the sentence
       // covers them all, so each row says which food it is and how much.
       description: single ? typed || food.name : portion ? `${food.name} (${portion})` : food.name,
