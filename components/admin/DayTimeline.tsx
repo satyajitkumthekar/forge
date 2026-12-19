@@ -9,6 +9,8 @@
  * Table shows each food's name. Log shows what the client typed, the time,
  * and under it how the app worked the food out: the amount it took and what
  * it assumed (foods the app analysed carry this; shortcuts have none).
+ * A note or photo that became several foods shows the client's own sentence
+ * once, in quotes, above the first of them.
  * Staff always see calories and protein. Carbs and fat appear only for a
  * client who is shown them, as one quiet line under the day, each meal and
  * each food.
@@ -26,7 +28,7 @@ import { formatLogTime, getCaloriesColor, getProteinColor } from '@/components/a
 import { groupIntoMeals, formatMealTime } from '@/utils/meal-groups';
 import { carbsFatLine, carbsFatTotalLine, groupCarbsFatLine, summarizeCarbsFat } from '@/utils/macros';
 import { photosOf } from '@/utils/food-photos';
-import { staffWorkedOutLine } from '@/utils/plate';
+import { staffWorkedOutLine, typedNotes } from '@/utils/plate';
 import { useFoodPhotoUrls } from '@/utils/use-food-photo-urls';
 import { useWeightUnit } from '@/lib/weight-unit';
 import { weightWords } from '@/utils/weight';
@@ -128,6 +130,8 @@ export default function DayTimeline({
             const mealPhotos = photosOf(meal.entries).filter((photo) => photoUrls[photo.path] !== null);
             // Null unless this client is shown carbs or fat and the meal has them
             const mealCarbsFat = groupCarbsFatLine(meal.entries, carbsFat);
+            // What the client wrote for a log that became several foods
+            const said = viewMode === 'log' ? typedNotes(meal.entries) : [];
             return (
               <div key={meal.id} className={mealIdx === 0 ? 'mt-2' : 'mt-2.5'}>
                 {/* The meal and its time, with the meal's own total on the right.
@@ -171,6 +175,9 @@ export default function DayTimeline({
                   const worked = viewMode === 'log' ? staffWorkedOutLine(entry.analysis, shown) : null;
                   return (
                     <div key={entry.id} className={`py-[5px] animate-entry-in ${i > 0 ? 'border-t border-line-divider' : ''}`}>
+                      {said[i] && (
+                        <div className="mb-1 text-[11px] leading-[1.35] text-ink-muted break-words">“{said[i]}”</div>
+                      )}
                       {/* break-words, never truncate: the coach must see full item names */}
                       <div className="text-xs leading-[1.3] text-ink break-words">
                         {shown}

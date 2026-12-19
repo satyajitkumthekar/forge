@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ProgressReader, foodsFromAnalysis, hasWorking, lookupLine, staffWorkedOutLine, withLookup, workedOutLine } from '../utils/plate.ts';
+import { ProgressReader, foodsFromAnalysis, hasWorking, lookupLine, staffWorkedOutLine, typedNotes, withLookup, workedOutLine } from '../utils/plate.ts';
 
 const dal = {
   name: 'Dal',
@@ -166,6 +166,37 @@ test('staff read the same note, worded about the client', () => {
   // Shortcuts and older rows: no line
   for (const empty of [null, undefined, {}, { v: 1, from: 'estimate' }, 'text']) {
     assert.equal(staffWorkedOutLine(empty, 'eggs'), null, JSON.stringify(empty));
+  }
+});
+
+test('the sentence behind several foods is given once, above the first of them', () => {
+  const at = (ms) => new Date(Date.UTC(2026, 11, 19, 8, 0, 0, ms)).toISOString();
+  const saved = (typed, photo, start) =>
+    foodsFromAnalysis(totals([dal, rice, rotis]), typed).map((row, index) => ({
+      ...row,
+      ...(photo ? { photo_path: photo } : {}),
+      created_at: at(start + index),
+    }));
+
+  // A photo with a note: the note once, then nothing for the other foods
+  const lunch = saved('my lunch thali, small portions', 'a/b.jpg', 0);
+  assert.deepEqual(typedNotes(lunch), ['my lunch thali, small portions', null, null]);
+
+  // A second log in the same meal gets its own note, even with the same words
+  const again = saved('my lunch thali, small portions', null, 60_000);
+  assert.deepEqual(typedNotes([...lunch, ...again]), ['my lunch thali, small portions', null, null, 'my lunch thali, small portions', null, null]);
+
+  // The first food was deleted: the note moves to the next one
+  assert.deepEqual(typedNotes(lunch.slice(1)), ['my lunch thali, small portions', null]);
+
+  // One food already reads as what was typed: no note
+  const [single] = foodsFromAnalysis(totals([dal]), 'dal for lunch');
+  assert.deepEqual(typedNotes([{ ...single, created_at: at(0) }]), [null]);
+
+  // A photo with no words, shortcuts and older rows: nothing to show
+  assert.deepEqual(typedNotes(saved('', 'a/c.jpg', 0)), [null, null, null]);
+  for (const analysis of [null, undefined, {}, 'text', { v: 1, typed: '  ' }]) {
+    assert.deepEqual(typedNotes([{ name: 'Eggs', description: 'Eggs', analysis, created_at: at(0) }]), [null], JSON.stringify(analysis));
   }
 });
 

@@ -245,6 +245,33 @@ export function staffWorkedOutLine(analysis: FoodAnalysis | null | undefined, sh
   return workedOut(analysis, 'they', shownAbove);
 }
 
+/**
+ * What the client wrote, for the coach's Log view. A log that became
+ * several foods shows each as "Dal (1 katori)", so the sentence the client
+ * sent is given once, above the first of those foods. One entry per food, in
+ * the order given: the sentence for the first food of such a log, null for
+ * the rest. A log that became one food already reads as what was typed, so
+ * it gets none.
+ */
+export function typedNotes(
+  foods: Array<Pick<FoodEntry, 'name' | 'description' | 'analysis' | 'photo_path' | 'created_at'>>
+): Array<string | null> {
+  let previous: { typed: string; photo: string; at: number } | null = null;
+  return foods.map((food) => {
+    const analysis = food.analysis && typeof food.analysis === 'object' ? food.analysis : null;
+    const typed = text(analysis?.typed);
+    const log = { typed, photo: food.photo_path ?? '', at: new Date(food.created_at).getTime() };
+    // The foods of one log are saved a millisecond apart, with the same
+    // sentence and the same photo
+    const sameLog =
+      previous !== null && previous.typed === log.typed && previous.photo === log.photo && Math.abs(log.at - previous.at) < 1000;
+    previous = log;
+    if (!typed || sameLog) return null;
+    const shown = text(food.description) || food.name;
+    return shown.startsWith(typed) ? null : typed;
+  });
+}
+
 /** The food carries a note worth showing */
 export const hasWorking = (food: { analysis?: FoodAnalysis | null }): boolean =>
   workedOutLine(food.analysis) !== null;
