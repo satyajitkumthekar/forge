@@ -18,11 +18,11 @@
  * header; everything else (a walk, a single exercise, a fourth superset)
  * sits in plain cards between them. While the workout is being done (its own
  * day, from the first tick to Finish) the progress line also shows the
- * workout time, and ticking a set starts the rest above Finish workout: the
- * time left, a line that drains, and Skip. The rest is the name's (2 min
- * 30 sec, 1 min 30 sec, 1 min); a line outside the named supersets rests for
- * its own time when it has one. The clocks live on this screen only: nothing
- * about them is saved.
+ * workout time, and ticking a set starts the rest: a small "Rest 2:28" at the
+ * top of the screen beside the ⋯ menu, with nothing to press (the next tick
+ * starts the next rest). The rest is the name's (2 min 30 sec, 1 min 30 sec,
+ * 1 min); a line outside the named supersets rests for its own time when it
+ * has one. The clocks live on this screen only: nothing about them is saved.
  *
  * Each tick saves that set on the spot; a failed save says so on the row and
  * nothing is held back to retry later. A future workout opens as a preview
@@ -210,8 +210,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [summary, setSummary] = useState<Summary | null>(null);
   /** A finished workout opens to look at; Edit workout unlocks its numbers */
   const [editing, setEditing] = useState(false);
-  /** The rest running after the set just ticked: the row that started it, when it ends and how long it is */
-  const [rest, setRest] = useState<{ row: string; endsAt: number; seconds: number } | null>(null);
+  /** The rest running after the set just ticked: the row that started it and when it ends */
+  const [rest, setRest] = useState<{ row: string; endsAt: number } | null>(null);
   const endRest = useCallback(() => setRest(null), []);
   const changed = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -589,7 +589,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         const seconds = restSecondsFor(block, names.get(block.key));
         const setsNow = [...(latest.current.session?.sets ?? session.sets).filter((x) => !(x.block_key === block.key && x.set_index === index)), saved];
         const moreToDo = session.blocks.some((b) => !isTextOnly(b) && !blockProgress(b, setsNow, latest.current.extra[b.key] ?? 0).finished);
-        setRest(seconds && moreToDo ? { row: key, endsAt: Date.now() + seconds * 1000, seconds } : null);
+        setRest(seconds && moreToDo ? { row: key, endsAt: Date.now() + seconds * 1000 } : null);
       }
     } catch (err) {
       setRowError(key, failMessage(err, index + 1));
@@ -763,18 +763,17 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       Done
     </Button>
   ) : (
-    <>
-      {rest && <RestTimer key={rest.endsAt} endsAt={rest.endsAt} seconds={rest.seconds} onClose={endRest} />}
-      <Button
-        fullWidth
-        className="min-h-[48px]"
-        onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
-        disabled={busy || loggedCount === 0}
-      >
-        {busy ? 'Finishing…' : 'Finish workout'}
-      </Button>
-    </>
+    <Button
+      fullWidth
+      className="min-h-[48px]"
+      onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
+      disabled={busy || loggedCount === 0}
+    >
+      {busy ? 'Finishing…' : 'Finish workout'}
+    </Button>
   );
+  // The rest shows only while the workout is being done
+  const resting = !!rest && !summary && !isRemoved && !isFuture && !locked && session.status !== 'done';
 
   const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
     const count = rowCount(block, session.sets, extra[block.key] ?? 0);
@@ -1145,6 +1144,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       title={session.name}
       subtitle={subtitle}
       menu={menuItems.length > 0 ? <OverflowMenu items={menuItems} accessibilityLabel={`More for ${session.name}`} disabled={busy} /> : null}
+      status={resting && rest ? <RestTimer key={rest.endsAt} endsAt={rest.endsAt} onClose={endRest} /> : null}
       onBack={summary ? () => onClose(true) : requestClose}
       footer={footer}
       scrollRef={scrollRef}
@@ -1228,12 +1228,13 @@ function WorkoutClock({ startedMs }: { startedMs: number }) {
 }
 
 /**
- * The rest after a set, above Finish workout: the time left, a line that
- * drains, and Skip. It is worked out from the clock, so it is still right
- * after the phone was locked. When it runs out it says "Rest over" (with a
- * short buzz where the phone can), then clears itself.
+ * The rest after a set: a small "Rest 2:28" at the top of the screen, beside
+ * the ⋯ menu. Nothing to press: ticking the next set starts the next rest.
+ * It is worked out from the clock, so it is still right after the phone was
+ * locked. When it runs out it says "Rest over" (with a short buzz where the
+ * phone can), then clears itself.
  */
-function RestTimer({ endsAt, seconds, onClose }: { endsAt: number; seconds: number; onClose: () => void }) {
+function RestTimer({ endsAt, onClose }: { endsAt: number; onClose: () => void }) {
   const now = useNow(250);
   const over = now >= endsAt;
   const gone = now >= endsAt + REST_OVER_MS;
@@ -1250,33 +1251,15 @@ function RestTimer({ endsAt, seconds, onClose }: { endsAt: number; seconds: numb
     if (gone) onClose();
   }, [gone, onClose]);
   return (
-    <div className="mb-3 animate-fade-in" role="timer" aria-label={over ? 'Rest over' : `Rest, ${left} left`}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex items-baseline gap-2.5">
-          {over ? (
-            <span className="text-[15px] leading-[22px] font-semibold text-ink">Rest over</span>
-          ) : (
-            <>
-              <span className="text-[13px] text-ink-muted">Rest</span>
-              <span className="text-[22px] leading-none font-semibold tracking-[-0.01em] text-ink tabular-nums">{left}</span>
-            </>
-          )}
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-[36px] -my-2 px-1 text-[13px] font-medium text-ink-soft hover:text-ink transition-colors duration-150"
-        >
-          {over ? 'Hide' : 'Skip'}
-        </button>
-      </div>
-      <div className="mt-2 h-[3px] rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
-        <div
-          className="h-full bg-ink transition-[width] duration-300 ease-linear"
-          style={{ width: `${Math.min(100, Math.max(0, ((endsAt - now) / (seconds * 1000)) * 100))}%` }}
-        />
-      </div>
-    </div>
+    <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap animate-fade-in" role="timer" aria-label={over ? 'Rest over' : `Rest, ${left} left`}>
+      {over ? (
+        <span className="font-medium text-ink">Rest over</span>
+      ) : (
+        <>
+          Rest <span className="font-medium text-ink">{left}</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -1340,6 +1323,7 @@ function Shell({
   title,
   subtitle,
   menu,
+  status,
   onBack,
   footer,
   scrollRef,
@@ -1348,6 +1332,8 @@ function Shell({
   title: string;
   subtitle?: string;
   menu?: React.ReactNode;
+  /** A small line of words before the menu (the rest running) */
+  status?: React.ReactNode;
   onBack: () => void;
   footer?: React.ReactNode;
   scrollRef?: React.Ref<HTMLDivElement>;
@@ -1374,6 +1360,7 @@ function Shell({
               </div>
               {subtitle && <div className="text-xs text-ink-muted truncate">{subtitle}</div>}
             </div>
+            {status && <div className={`shrink-0 pl-2 ${menu ? 'pr-0.5' : 'pr-3'}`}>{status}</div>}
             {menu}
           </div>
         </header>
