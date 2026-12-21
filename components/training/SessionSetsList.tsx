@@ -15,7 +15,7 @@ import React from 'react';
 import type { LoggedSet, TrainingProgress, TrainingSession, WorkoutBlock } from '@/types/training';
 import { useWeightUnit } from '@/lib/weight-unit';
 import { blockSummary, dayMonth, formatSet, isTextOnly } from '@/utils/training';
-import { dropSetNumbers, supersetPlaces } from '@/utils/training-workout';
+import { dropSetNumbers, supersetLabel, supersetNames, supersetPlaces } from '@/utils/training-workout';
 import { setCompact, topBeatLastTime, workoutsBefore } from '@/utils/training-progress';
 
 interface SessionSetsListProps {
@@ -74,6 +74,8 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
   );
 
   const places = supersetPlaces(session.blocks);
+  // A workout's first three supersets go by their names: Primary, Secondary, Tertiary
+  const names = supersetNames(session.blocks);
 
   if (compact) {
     const logged = blocks.filter((b) => b.sets.length > 0);
@@ -153,7 +155,7 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
             <div className="text-xs text-ink-muted tabular-nums break-words">
               {textOnly ? blockSummary(block) : `Target ${blockSummary(block, unit)}`}
               {dropSetNumbers(block).length ? ' · drop set' : ''}
-              {places.has(block.key) ? ' · superset' : ''}
+              {places.has(block.key) ? ` · ${names.get(block.key) ? supersetLabel(names.get(block.key)) : 'superset'}` : ''}
             </div>
           )}
         </div>

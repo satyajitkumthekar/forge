@@ -13,14 +13,16 @@
  * Add set) and How to do it (space for a future video, numbered steps, the
  * tempo in words, the coach's note, body part and equipment).
  *
- * The list is laid out in the workout's parts: a card each for Primary,
- * Secondary and Tertiary with the part's rest in its header, and a plain
- * card for lines outside the parts (a walk). While the workout is being done
- * (its own day, from the first tick to Finish) the progress line also shows
- * the workout time, and ticking a set starts that part's rest above Finish
- * workout: the time left, a line that drains, and Skip. A line outside the
- * parts rests for its own time when it has one. The clocks live on this
- * screen only: nothing about them is saved.
+ * A workout's first superset is called Primary, its second Secondary and its
+ * third Tertiary. Each of those is a card with its name and its rest in the
+ * header; everything else (a walk, a single exercise, a fourth superset)
+ * sits in plain cards between them. While the workout is being done (its own
+ * day, from the first tick to Finish) the progress line also shows the
+ * workout time, and ticking a set starts the rest above Finish workout: the
+ * time left, a line that drains, and Skip. The rest is the name's (2 min
+ * 30 sec, 1 min 30 sec, 1 min); a line outside the named supersets rests for
+ * its own time when it has one. The clocks live on this screen only: nothing
+ * about them is saved.
  *
  * Each tick saves that set on the spot; a failed save says so on the row and
  * nothing is held back to retry later. A future workout opens as a preview
@@ -87,10 +89,10 @@ import {
   planLine,
   restSecondsFor,
   restText,
-  SECTION_NAME,
-  sectionRestText,
-  sectionRuns,
-  sectionsOf,
+  namedRestText,
+  supersetLabel,
+  supersetNames,
+  workoutRuns,
   TEXT_ONLY_SECONDS,
   rowCount,
   sessionWeekLabel,
@@ -367,9 +369,9 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const places = useMemo(() => supersetPlaces(session?.blocks ?? []), [session]);
   const sameGroup = (a: string | null | undefined, b: string) => a === b || (!!a && (places.get(a)?.keys.includes(b) ?? false));
 
-  // The three parts (Primary, Secondary, Tertiary): which line is in which, and the list as cards
-  const sections = useMemo(() => sectionsOf(session?.blocks ?? []), [session]);
-  const runs = useMemo(() => sectionRuns(session?.blocks ?? []), [session]);
+  // What each superset is called (Primary, Secondary, Tertiary, by their order), and the list as cards
+  const names = useMemo(() => supersetNames(session?.blocks ?? []), [session]);
+  const runs = useMemo(() => workoutRuns(session?.blocks ?? []), [session]);
 
   // The workout clock runs from the first tick until Finish, on the workout's own day
   const startedMs = session?.started_at ? new Date(session.started_at).getTime() : null;
@@ -443,15 +445,15 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     return n;
   })();
 
-  // A line in a part rests for as long as its part says (the part's header
-  // says so once); a line outside the parts keeps its own rest in its plan
+  // A line in a named superset rests for as long as the name says (the card's
+  // header says so once); any other line keeps its own rest in its plan
   const restWords = (block: WorkoutBlock): string | null => {
-    const section = sections.get(block.key);
-    if (section) return sectionRestText(section);
+    const name = names.get(block.key);
+    if (name) return namedRestText(name);
     const own = restSecondsFor(block, null);
     return own ? restText(own) : null;
   };
-  const forPlan = (block: WorkoutBlock): WorkoutBlock => (sections.get(block.key) ? { ...block, rest_seconds: null } : block);
+  const forPlan = (block: WorkoutBlock): WorkoutBlock => (names.get(block.key) ? { ...block, rest_seconds: null } : block);
 
   const exerciseInfo = (id: string): ExerciseInfo | null => {
     const e = libraryById.get(id);
@@ -581,10 +583,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       });
       setPastChoice(true);
       if (!wasFinished) scheduleAdvance(block.key);
-      // A new set starts the rest: its part's time, or the line's own. Not for a
+      // A new set starts the rest: its superset's time by name, or the line's own. Not for a
       // walk, a corrected set, another day's workout, or when no set is left to rest for.
       if (!existing && !textOnly && session.status === 'planned' && session.session_date === today) {
-        const seconds = restSecondsFor(block, sections.get(block.key));
+        const seconds = restSecondsFor(block, names.get(block.key));
         const setsNow = [...(latest.current.session?.sets ?? session.sets).filter((x) => !(x.block_key === block.key && x.set_index === index)), saved];
         const moreToDo = session.blocks.some((b) => !isTextOnly(b) && !blockProgress(b, setsNow, latest.current.extra[b.key] ?? 0).finished);
         setRest(seconds && moreToDo ? { row: key, endsAt: Date.now() + seconds * 1000, seconds } : null);
@@ -933,7 +935,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                 .filter((key) => key !== block.key)
                 .map((key) => session.blocks.find((b) => b.key === key)?.name ?? '')
                 .filter(Boolean),
-              restWords(block)
+              restWords(block),
+              names.get(block.key) ? supersetLabel(names.get(block.key)) : null
             )}
           </p>
         )}
@@ -1061,16 +1064,13 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       ) : (
         <div className="mt-3.5 space-y-2.5">
           {runs.map((run) => {
-            // A part that is one superset says so once, in its header
-            const wholeSuperset = !!run.section && run.keys.length > 1 && places.get(run.keys[0])?.keys.length === run.keys.length;
             return (
               <Card key={run.keys[0]} className="overflow-hidden">
-                {run.section && (
+                {/* A named superset: its name where "Superset" used to be, and its rest, once */}
+                {run.name && (
                   <div className="flex items-baseline justify-between gap-3 px-4 pt-3 pb-2.5 border-b border-line-divider">
-                    <h2 className="text-[13px] font-semibold text-ink">{SECTION_NAME[run.section]}</h2>
-                    <span className="text-xs text-ink-muted tabular-nums">
-                      {wholeSuperset ? 'Superset · ' : ''}rest {sectionRestText(run.section)}
-                    </span>
+                    <h2 className="text-[13px] font-semibold text-ink">{supersetLabel(run.name)}</h2>
+                    <span className="text-xs text-ink-muted tabular-nums">rest {namedRestText(run.name)}</span>
                   </div>
                 )}
                 {run.keys.map((key, i) => {
@@ -1086,7 +1086,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                       className={`relative ${i > 0 ? 'border-t border-line-divider' : ''}`}
                     >
                       {places.get(block.key) && <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />}
-                      {!wholeSuperset && places.get(block.key)?.position === 0 && (
+                      {!run.name && places.get(block.key)?.position === 0 && (
                         <div className="px-4 pt-2.5 -mb-1.5 text-xs font-medium text-ink-soft">Superset</div>
                       )}
                       {sameGroup(openKey, block.key) ? renderOpen(block) : renderFolded(block)}

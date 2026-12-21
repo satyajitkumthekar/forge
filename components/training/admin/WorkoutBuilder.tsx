@@ -6,14 +6,10 @@
  * its How to do it, which can be changed for this one workout (there are no
  * coach notes: the How to do it is the note). "Superset" ticks two or more
  * exercises and groups them (they move next to each other); "Drop set" marks
- * the sets of an exercise that are one.
- *
- * The exercises sit in the workout's three sections, a card each: Primary,
- * Secondary and Tertiary, each with its own rest after every set (the
- * section decides it, so a line in a section has no rest box of its own).
- * A new workout opens with all three; a section can be removed (its
- * exercises stay, outside the sections) and added back. A line outside the
- * sections (a walk) is a plain card and keeps its own rest box.
+ * the sets of an exercise that are one. A workout's first superset is called
+ * Primary, its second Secondary and its third Tertiary, by their order, and
+ * each rests for as long as its name says (2 min 30 sec, 1 min 30 sec,
+ * 1 min); an exercise outside those keeps a rest box of its own.
  *
  * What it changes depends on the target:
  *   template  a library workout (or your own copy of another coach's)
@@ -38,26 +34,20 @@ import { BuilderHeader, CloseIcon, FieldLabel, NumBox, PillButton, PlusIcon, Tex
 import { TickBox } from '@/components/training/TrainToday';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
-import type { Exercise, ExerciseKind, SetTarget, TrainingSession, Workout, WorkoutBlock, WorkoutDraft, WorkoutSection } from '@/types/training';
+import type { Exercise, ExerciseKind, SetTarget, SupersetName, TrainingSession, Workout, WorkoutBlock, WorkoutDraft } from '@/types/training';
 import Portal from '../Portal';
 import { newUuid } from '@/utils/training-habits';
 import { tokens } from '@/lib/design-tokens';
 import {
-  builderGroups,
-  canMoveLine,
   dropSetNumbers,
   dropSetWhere,
   HOW_TO_MAX,
   howToFields,
-  moveLine,
-  moveToSection,
+  namedRestText,
   ownHowToText,
   restText,
-  SECTION_NAME,
-  SECTIONS,
-  sectionInsertIndex,
-  sectionRestText,
-  sectionsOf,
+  supersetLabel,
+  supersetNames,
   supersetPlaces,
   tempoSentence,
   tidySupersets,
@@ -166,12 +156,9 @@ interface BlockDraft {
   byClient: boolean;
   /** Shared by the exercises of one superset */
   superset: string | null;
-  /** The section it is in: Primary, Secondary or Tertiary; null outside them */
-  section: WorkoutSection | null;
   /** The sets that are drop sets, as set numbers from 1 (weighted exercises) */
   dropSets: number[];
-  /** Seconds to rest after each set, as typed; null when no rest is set.
-   *  A line in a section rests for the section's time: its own is not saved. */
+  /** Seconds to rest after each set, as typed; null when no rest is set */
   rest: string | null;
   /** A text-only line (a walk): what to do, as typed in its one box */
   text: string;
@@ -185,7 +172,7 @@ const toSetDraft = (t: SetTarget | undefined, unit: WeightUnit): SetDraft => ({
   kgWas: t?.weight_kg != null ? Number(t.weight_kg) : null,
 });
 
-const toDraft = (b: WorkoutBlock, unit: WeightUnit, section: WorkoutSection | null): BlockDraft => ({
+const toDraft = (b: WorkoutBlock, unit: WeightUnit): BlockDraft => ({
   key: b.key,
   exercise_id: b.exercise_id,
   name: b.name,
@@ -199,13 +186,12 @@ const toDraft = (b: WorkoutBlock, unit: WeightUnit, section: WorkoutSection | nu
   sets: b.sets.map((t) => toSetDraft(t, unit)),
   byClient: b.added_by_client === true,
   superset: b.superset ?? null,
-  section,
   dropSets: dropSetNumbers(b),
   rest: b.rest_seconds ? String(b.rest_seconds) : null,
   text: isTextOnly(b) ? lineText(b) : '',
 });
 
-const fromExercise = (e: Exercise, section: WorkoutSection | null = null): BlockDraft => ({
+const fromExercise = (e: Exercise): BlockDraft => ({
   key: newBlockKey(),
   exercise_id: e.id,
   name: e.name,
@@ -219,7 +205,6 @@ const fromExercise = (e: Exercise, section: WorkoutSection | null = null): Block
   sets: [],
   byClient: false,
   superset: null,
-  section,
   dropSets: [],
   rest: null,
   text: '',
@@ -265,7 +250,7 @@ function parseTempoPart(raw: string, allowX: boolean): number | 'X' | null {
   return n != null && n <= LIMITS.tempoMax ? n : null;
 }
 
-function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, unit: WeightUnit = 'kg'): Parsed<WorkoutBlock> {
+function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, unit: WeightUnit = 'kg', named = false): Parsed<WorkoutBlock> {
   // A walk is just its words: one open set stands in for the sets it doesn't have
   if (isTextOnly(d)) {
     const text = d.text.trim();
@@ -285,7 +270,6 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
         tempo: null,
         sets: [{ seconds: null }],
         ...(d.superset ? { superset: d.superset } : {}),
-        section: d.section ?? 'none',
       },
     };
   }
@@ -320,11 +304,14 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
   const howTo = ownHowToText(d.howTo, { ...usual, tempo: tempo ? tempoSentence(tempo) : usual.tempo });
   if (howTo.length > LIMITS.instructionsMax) return { ok: false, error: `${d.name}: How to do it can be up to 2,000 characters.` };
   const drops = d.kind === 'weight_reps' ? dropSetNumbers({ sets, drop_sets: d.dropSets }) : [];
-  // A line in a section rests for the section's time, so it carries none of its own
+  // In a named superset the name sets the rest and the line's own box is
+  // hidden, so what was typed there before can't stop a save
   let rest: number | null = null;
-  if (d.rest != null && !d.section) {
+  if (d.rest != null) {
     rest = parseWhole(d.rest);
-    if (rest == null || rest < 1 || rest > LIMITS.restMax) return { ok: false, error: `${d.name}: rest takes whole seconds from 1 to 900.` };
+    const fine = rest != null && rest >= 1 && rest <= LIMITS.restMax;
+    if (!fine && !named) return { ok: false, error: `${d.name}: rest takes whole seconds from 1 to 900.` };
+    if (!fine) rest = null;
   }
   return {
     ok: true,
@@ -338,7 +325,6 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
       tempo,
       sets,
       ...(d.superset ? { superset: d.superset } : {}),
-      section: d.section ?? 'none',
       ...(drops.length ? { drop_sets: drops } : {}),
       ...(rest ? { rest_seconds: rest } : {}),
     },
@@ -372,24 +358,12 @@ export default function WorkoutBuilder({
   // the save always agree (kilograms are what is saved either way).
   const shownUnit = useWeightUnit();
   const [unit] = useState<WeightUnit>(shownUnit);
-  const [blocks, setBlocks] = useState<BlockDraft[]>(() => {
-    const sections = sectionsOf(source?.blocks ?? []);
-    return (source?.blocks ?? []).map((b) => toDraft(b, unit, sections.get(b.key) ?? null));
-  });
-  // The sections this workout has, with or without exercises in them yet: a
-  // new workout starts with all three, a saved one with the ones it uses
-  const [openSections, setOpenSections] = useState<WorkoutSection[]>(() => {
-    if (!source) return [...SECTIONS];
-    const used = new Set(sectionsOf(source.blocks).values());
-    return SECTIONS.filter((section) => used.has(section));
-  });
+  const [blocks, setBlocks] = useState<BlockDraft[]>(() => (source?.blocks ?? []).map((b) => toDraft(b, unit)));
   // A new program workout's id, picked once so a preview and its save agree
   const [draftId] = useState(() => (target.kind === 'client' ? target.workout?.id ?? newUuid() : ''));
   const [exercises, setExercises] = useState<Exercise[] | null>(givenExercises ?? null);
-  // The exercise list is open to add to a section, or outside them ('none'); null when shut
-  const [pickFor, setPickFor] = useState<WorkoutSection | 'none' | null>(null);
-  const pickerOpen = pickFor !== null;
-  const [creating, setCreating] = useState<{ name: string; section: WorkoutSection | null } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [creating, setCreating] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'archive' | 'discard' | 'remove' | null>(null);
@@ -411,7 +385,7 @@ export default function WorkoutBuilder({
       .then(setExercises)
       .catch((err) => {
         toast.error(trainingErrorMessage(err, "Couldn't load the exercise library."));
-        setPickFor(null);
+        setPickerOpen(false);
         setBlocks((prev) => prev.map((b) => (b.howToOpen ? { ...b, howToOpen: false } : b)));
       });
   }, [pickerOpen, howToOpen, exercises]);
@@ -430,37 +404,21 @@ export default function WorkoutBuilder({
     else edit(apply);
   };
 
-  // One step up or down: among its section's exercises, or (outside the sections) past a whole section
-  const moveBlock = (key: string, by: -1 | 1) => edit(() => setBlocks((prev) => moveLine(prev, key, by)));
-
-  // To another section, or out of them (null). A superset moves whole.
-  const changeSection = (key: string, section: WorkoutSection | null) => {
-    const keys = places.get(key)?.keys ?? [key];
-    edit(() => setBlocks((prev) => moveToSection(prev, keys, section)));
-    if (section) setOpenSections((prev) => (prev.includes(section) ? prev : [...prev, section]));
-  };
-
-  // The section goes; its exercises stay in the workout, outside the sections
-  const removeSection = (section: WorkoutSection) => {
-    const inIt = blocks.filter((b) => b.section === section).length;
-    if (inIt > 0) edit(() => setBlocks((prev) => prev.map((b) => (b.section === section ? { ...b, section: null } : b))));
-    setOpenSections((prev) => prev.filter((s) => s !== section));
-    if (inIt > 0) toast.info(`${SECTION_NAME[section]} removed. Its ${plural(inIt, 'exercise')} ${inIt === 1 ? 'is' : 'are'} still in the workout, outside the sections.`);
-  };
-
-  // New exercises join the end of their section, or the end of the workout
-  const addBlocks = (added: BlockDraft[], section: WorkoutSection | null) =>
+  const moveBlock = (index: number, by: number) =>
     edit(() =>
       setBlocks((prev) => {
-        const at = section ? sectionInsertIndex(prev, section) ?? prev.length : prev.length;
-        const fit = added.slice(0, Math.max(0, LIMITS.blocksMax - prev.length));
-        return [...prev.slice(0, at), ...fit, ...prev.slice(at)];
+        const next = [...prev];
+        const [item] = next.splice(index, 1);
+        next.splice(index + by, 0, item);
+        return next;
       })
     );
 
   const removeBlock = (index: number) => edit(() => setBlocks((prev) => prev.filter((_, i) => i !== index)));
 
   const places = supersetPlaces(blocks);
+  // What each superset is called: the first Primary, the second Secondary, the third Tertiary
+  const names = supersetNames(blocks);
 
   // The ticked exercises become one superset, next to each other where the first one was
   const makeSuperset = () => {
@@ -471,7 +429,7 @@ export default function WorkoutBuilder({
       setBlocks((prev) => {
         const first = prev.findIndex((b) => keys.has(b.key));
         const before = prev.slice(0, first);
-        const group = prev.filter((b) => keys.has(b.key)).map((b) => ({ ...b, superset: id, section: prev[first].section }));
+        const group = prev.filter((b) => keys.has(b.key)).map((b) => ({ ...b, superset: id }));
         const after = prev.slice(first).filter((b) => !keys.has(b.key));
         return [...before, ...group, ...after];
       })
@@ -485,7 +443,7 @@ export default function WorkoutBuilder({
   const collect = (): Parsed<Collected> => {
     const parsed: WorkoutBlock[] = [];
     for (const draft of blocks) {
-      const result = toBlock(draft, usualHowTo?.get(draft.exercise_id), unit);
+      const result = toBlock(draft, usualHowTo?.get(draft.exercise_id), unit, !!names.get(draft.key));
       if (!result.ok) return result;
       parsed.push(result.value);
     }
@@ -609,16 +567,6 @@ export default function WorkoutBuilder({
   // A walk is one tick, whatever its hidden set boxes hold
   const setCount = blocks.reduce((sum, b) => sum + (isTextOnly(b) ? 1 : b.vary ? b.sets.length : parseWhole(b.count) ?? 0), 0);
   const clientName = target.kind === 'template' ? null : target.clientName;
-  // The cards: each section (even an empty one), and the lines outside them
-  const groups = builderGroups(blocks, openSections);
-  const indexByKey = new Map(blocks.map((b, i) => [b.key, i]));
-  const missingSections = SECTIONS.filter((section) => !groups.some((g) => g.section === section));
-  const full = blocks.length >= LIMITS.blocksMax;
-  const addLabel = full
-    ? `A workout holds up to ${LIMITS.blocksMax} exercises`
-    : groups.some((g) => g.section)
-      ? 'Add exercise outside the sections'
-      : 'Add exercise';
 
   return (
     <Portal>
@@ -667,110 +615,70 @@ export default function WorkoutBuilder({
               />
             </Card>
 
-            <div className="flex items-baseline justify-between gap-3 px-1 pt-2">
-              <h2 className="text-[13px] font-semibold text-ink">{picking ? 'Tick the exercises for the superset' : 'Exercises'}</h2>
-              {picking ? (
-                <span className="flex items-center gap-5 -my-2">
-                  <QuietButton onPress={() => setPicking(null)}>Cancel</QuietButton>
-                  <button
-                    type="button"
-                    onClick={makeSuperset}
-                    disabled={picking.length < 2}
-                    className="min-h-[36px] text-[13px] font-medium text-ink hover:text-ink-soft disabled:text-ink-faint disabled:cursor-not-allowed transition-colors duration-150"
-                  >
-                    Make superset
-                  </button>
-                </span>
-              ) : (
-                blocks.length > 0 && (
+            <Card>
+              <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-1">
+                <h2 className="text-[13px] font-semibold text-ink">{picking ? 'Tick the exercises for the superset' : 'Exercises'}</h2>
+                {picking ? (
                   <span className="flex items-center gap-5 -my-2">
-                    <span className="text-xs text-ink-muted tabular-nums">
-                      {plural(blocks.length, 'exercise')} · {plural(setCount, 'set')}
-                    </span>
-                    {blocks.length > 1 && <QuietButton onPress={() => setPicking([])}>Superset</QuietButton>}
+                    <QuietButton onPress={() => setPicking(null)}>Cancel</QuietButton>
+                    <button
+                      type="button"
+                      onClick={makeSuperset}
+                      disabled={picking.length < 2}
+                      className="min-h-[36px] text-[13px] font-medium text-ink hover:text-ink-soft disabled:text-ink-faint disabled:cursor-not-allowed transition-colors duration-150"
+                    >
+                      Make superset
+                    </button>
                   </span>
-                )
-              )}
-            </div>
-
-            {groups.map((group, groupIndex) => (
-              <Card key={group.section ?? `outside-${group.keys[0]}`}>
-                {group.section && (
-                  <div className="flex items-center justify-between gap-3 pl-5 pr-2 pt-2 pb-1">
-                    <div className="min-w-0 flex items-baseline gap-2.5 flex-wrap">
-                      <h3 className="text-[13px] font-semibold text-ink">{SECTION_NAME[group.section]}</h3>
-                      <span className="text-xs text-ink-muted tabular-nums">rest {sectionRestText(group.section)} after every set</span>
-                    </div>
-                    <OverflowMenu
-                      items={[{ label: 'Remove section', onPress: () => removeSection(group.section as WorkoutSection) }]}
-                      accessibilityLabel={`More for ${SECTION_NAME[group.section]}`}
-                      disabled={busy || picking !== null}
-                    />
-                  </div>
-                )}
-                {group.keys.length === 0 ? (
-                  <p className="px-5 pb-3 text-xs text-ink-muted">Nothing in {group.section ? SECTION_NAME[group.section] : 'here'} yet</p>
                 ) : (
-                  <div className={`divide-y divide-line-divider ${group.section ? 'border-t border-line-divider' : ''}`}>
-                    {group.keys.map((key) => {
-                      const index = indexByKey.get(key) ?? -1;
-                      const block = blocks[index];
-                      if (!block) return null;
-                      return (
-                        <BlockEditor
-                          key={block.key}
-                          block={block}
-                          index={index}
-                          canUp={canMoveLine(blocks, block.key, -1)}
-                          canDown={canMoveLine(blocks, block.key, 1)}
-                          clientName={clientName}
-                          place={places.get(block.key)}
-                          usual={usualHowTo ? usualHowTo.get(block.exercise_id) ?? NO_HOW_TO : null}
-                          picking={picking ? picking.includes(block.key) : null}
-                          onPick={() => setPicking((prev) => (prev ? (prev.includes(block.key) ? prev.filter((k) => k !== block.key) : [...prev, block.key]) : prev))}
-                          onUngroup={() => ungroup(places.get(block.key)?.keys ?? [])}
-                          onChange={(patch) => updateBlock(index, patch)}
-                          onMove={(by) => moveBlock(block.key, by)}
-                          onSection={(section) => changeSection(block.key, section)}
-                          onRemove={() => removeBlock(index)}
-                          unit={unit}
-                        />
-                      );
-                    })}
-                  </div>
+                  blocks.length > 0 && (
+                    <span className="flex items-center gap-5 -my-2">
+                      <span className="text-xs text-ink-muted tabular-nums">
+                        {plural(blocks.length, 'exercise')} · {plural(setCount, 'set')}
+                      </span>
+                      {blocks.length > 1 && <QuietButton onPress={() => setPicking([])}>Superset</QuietButton>}
+                    </span>
+                  )
                 )}
-                {group.section ? (
-                  <AddRow
-                    label={`Add to ${SECTION_NAME[group.section]}`}
-                    disabled={full || busy || picking !== null}
-                    onPress={() => setPickFor(group.section as WorkoutSection)}
-                  />
-                ) : (
-                  // The last card, when its lines are outside the sections, ends with the plain Add row
-                  groupIndex === groups.length - 1 && <AddRow label={addLabel} disabled={full || busy || picking !== null} onPress={() => setPickFor('none')} />
-                )}
-              </Card>
-            ))}
-
-            {(groups.length === 0 || groups[groups.length - 1].section) && (
-              <Card>
-                {groups.length === 0 && (
-                  <div className="px-5 pt-4 pb-4">
-                    <p className="text-sm font-medium text-ink">No exercises yet</p>
-                    <p className="text-xs text-ink-muted mt-0.5">Add them from the library. Each gets its own sets, reps, kg and tempo.</p>
-                  </div>
-                )}
-                <AddRow alone={groups.length > 0} label={addLabel} disabled={full || busy || picking !== null} onPress={() => setPickFor('none')} />
-              </Card>
-            )}
-
-            {missingSections.length > 0 && picking === null && (
-              <div className="px-1 -mt-1.5">
-                <QuietButton onPress={() => setOpenSections((prev) => SECTIONS.filter((section) => prev.includes(section) || missingSections.includes(section)))}>
-                  {missingSections.length === 1 ? `Add ${SECTION_NAME[missingSections[0]]} section` : 'Add sections'}
-                </QuietButton>
               </div>
-            )}
+              {blocks.length === 0 ? (
+                <div className="px-5 pt-3 pb-5">
+                  <p className="text-sm font-medium text-ink">No exercises yet</p>
+                  <p className="text-xs text-ink-muted mt-0.5">Add them from the library. Each gets its own sets, reps, kg and tempo.</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-line-divider">
+                  {blocks.map((block, index) => (
+                    <BlockEditor
+                      key={block.key}
+                      block={block}
+                      index={index}
+                      last={index === blocks.length - 1}
+                      clientName={clientName}
+                      place={places.get(block.key)}
+                      name={names.get(block.key) ?? null}
+                      usual={usualHowTo ? usualHowTo.get(block.exercise_id) ?? NO_HOW_TO : null}
+                      picking={picking ? picking.includes(block.key) : null}
+                      onPick={() => setPicking((prev) => (prev ? (prev.includes(block.key) ? prev.filter((k) => k !== block.key) : [...prev, block.key]) : prev))}
+                      onUngroup={() => ungroup(places.get(block.key)?.keys ?? [])}
+                      onChange={(patch) => updateBlock(index, patch)}
+                      onMove={(by) => moveBlock(index, by)}
+                      onRemove={() => removeBlock(index)}
+                      unit={unit}
+                    />
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setPickerOpen(true)}
+                disabled={blocks.length >= LIMITS.blocksMax || busy || picking !== null}
+                className="w-full min-h-[48px] px-5 flex items-center gap-2 border-t border-line-divider text-sm font-medium text-ink hover:bg-paper-inset/60 rounded-b-card transition-colors duration-150 disabled:text-ink-faint disabled:cursor-not-allowed"
+              >
+                <PlusIcon />
+                {blocks.length >= LIMITS.blocksMax ? `A workout holds up to ${LIMITS.blocksMax} exercises` : 'Add exercise'}
+              </button>
+            </Card>
 
             {target.kind === 'template' && target.workout && target.canEdit && onArchived && (
               <button type="button" onClick={() => setConfirm('archive')} disabled={busy} className="min-h-[44px] text-[13px] font-medium text-danger hover:opacity-80">
@@ -788,10 +696,9 @@ export default function WorkoutBuilder({
         <ExercisePickerSheet
           open={pickerOpen}
           exercises={exercises}
-          onClose={() => setPickFor(null)}
+          onClose={() => setPickerOpen(false)}
           onPick={(picked) => {
-            const section = pickFor && pickFor !== 'none' ? pickFor : null;
-            setPickFor(null);
+            setPickerOpen(false);
             const room = LIMITS.blocksMax - blocks.length;
             if (picked.length > room) {
               toast.info(
@@ -800,27 +707,26 @@ export default function WorkoutBuilder({
                   : `A workout holds up to ${LIMITS.blocksMax} exercises. Remove one to add another.`
               );
             }
-            if (room > 0) addBlocks(picked.map((exercise) => fromExercise(exercise, section)), section);
+            if (room > 0) edit(() => setBlocks((prev) => [...prev, ...picked.map(fromExercise)].slice(0, LIMITS.blocksMax)));
           }}
           onCreate={(typed) => {
-            setCreating({ name: typed, section: pickFor && pickFor !== 'none' ? pickFor : null });
-            setPickFor(null);
+            setPickerOpen(false);
+            setCreating(typed);
           }}
         />
 
         <ExerciseFormSheet
           open={creating !== null}
           exercise={null}
-          initialName={creating?.name ?? ''}
+          initialName={creating ?? ''}
           canEdit
           onClose={() => setCreating(null)}
           onSaved={(created) => {
-            const section = creating?.section ?? null;
             setCreating(null);
             setExercises((prev) => (prev ? [...prev, created].sort((a, b) => a.name.localeCompare(b.name)) : prev));
             onExerciseCreated?.(created);
             if (blocks.length < LIMITS.blocksMax) {
-              addBlocks([fromExercise(created, section)], section);
+              edit(() => setBlocks((prev) => [...prev, fromExercise(created)].slice(0, LIMITS.blocksMax)));
               toast.success(`${created.name} added to the library`);
             } else {
               toast.info(`${created.name} is in the library. This workout already has ${LIMITS.blocksMax} exercises, so remove one to add it.`);
@@ -880,12 +786,12 @@ export default function WorkoutBuilder({
 interface BlockEditorProps {
   block: BlockDraft;
   index: number;
-  /** Whether it can move one step up, and down */
-  canUp: boolean;
-  canDown: boolean;
+  last: boolean;
   clientName: string | null;
   /** Its superset, when it's in one */
   place?: SupersetPlace;
+  /** What that superset is called, when it has a name; the name sets the rest */
+  name: SupersetName | null;
   /** The exercise's usual How to do it from the library; null while it loads */
   usual: Record<HowToPart, string> | null;
   /** While a superset is being made: whether this one is ticked (null otherwise) */
@@ -893,9 +799,7 @@ interface BlockEditorProps {
   onPick: () => void;
   onUngroup: () => void;
   onChange: (patch: Partial<BlockDraft>) => void;
-  onMove: (by: -1 | 1) => void;
-  /** To another section, or out of them (null); a superset moves whole */
-  onSection: (section: WorkoutSection | null) => void;
+  onMove: (by: number) => void;
   onRemove: () => void;
   /** The unit the weight boxes are typed in */
   unit: WeightUnit;
@@ -904,8 +808,8 @@ interface BlockEditorProps {
 /** The ink bar down the left of a superset's exercises */
 const SupersetBar = () => <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />;
 
-function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, picking, onPick, onUngroup, onChange, onMove, onSection, onRemove, unit }: BlockEditorProps) {
-  const preview = toBlock(block, undefined, unit);
+function BlockEditor({ block, index, last, clientName, place, name, usual, picking, onPick, onUngroup, onChange, onMove, onRemove, unit }: BlockEditorProps) {
+  const preview = toBlock(block, undefined, unit, !!name);
   // What the client reads when the coach changes nothing: tempo boxes on this line come before the exercise's usual tempo
   const base = usual && { ...usual, tempo: preview.ok && preview.value.tempo ? tempoSentence(preview.value.tempo) : usual.tempo };
   const ownParts = (Object.keys(block.howTo) as HowToPart[]).filter((part) => (block.howTo[part] ?? '').trim().length > 0);
@@ -916,20 +820,11 @@ function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, p
     return Array.from({ length: n }, () => ({ ...block.uniform }));
   };
 
-  // A superset stays together, so the menu says the whole superset moves
-  const what = place ? 'superset ' : '';
   const menu = [
-    ...(canUp ? [{ label: 'Move up', onPress: () => onMove(-1) }] : []),
-    ...(canDown ? [{ label: 'Move down', onPress: () => onMove(1) }] : []),
-    ...SECTIONS.filter((section) => section !== block.section).map((section) => ({
-      label: `Move ${what}to ${SECTION_NAME[section]}`,
-      onPress: () => onSection(section),
-    })),
-    ...(block.section ? [{ label: `Take ${what}out of ${SECTION_NAME[block.section]}`, onPress: () => onSection(null) }] : []),
+    ...(index > 0 ? [{ label: 'Move up', onPress: () => onMove(-1) }] : []),
+    ...(!last ? [{ label: 'Move down', onPress: () => onMove(1) }] : []),
     { label: 'Remove', onPress: onRemove, destructive: true },
   ];
-  // A line in a section rests for the section's time, which its card says
-  const ownRest = block.section === null;
 
   const drops = preview.ok ? dropSetNumbers(preview.value) : [];
   const textOnly = isTextOnly(block);
@@ -938,7 +833,7 @@ function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, p
     : textOnly
       ? blockSummary(preview.value, unit)
       : `${blockSummary(preview.value, unit)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
-          ownRest && preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
+          !name && preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
         }`;
   const setCount = block.vary ? block.sets.length : Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
   // A drop set on a set that is no longer there doesn't count
@@ -1001,7 +896,7 @@ function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, p
         <TickBox on={picking} size={18} />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{block.name}</span>
-          <span className="block text-xs text-ink-muted mt-px tabular-nums">{[summary, place ? 'in a superset' : ''].filter(Boolean).join(' · ')}</span>
+          <span className="block text-xs text-ink-muted mt-px tabular-nums">{[summary, place ? (name ? `in ${supersetLabel(name)}` : 'in a superset') : ''].filter(Boolean).join(' · ')}</span>
         </span>
       </button>
     );
@@ -1012,7 +907,14 @@ function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, p
       {place && <SupersetBar />}
       {place?.position === 0 && (
         <div className="flex items-center justify-between -mt-2 mb-1">
-          <span className="text-xs font-medium text-ink-soft">Superset of {place.keys.length}</span>
+          {name ? (
+            <span className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[13px] font-semibold text-ink">{supersetLabel(name)}</span>
+              <span className="text-xs text-ink-muted tabular-nums">rest {namedRestText(name)} after every set</span>
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-ink-soft">Superset of {place.keys.length}</span>
+          )}
           <QuietButton onPress={onUngroup}>Ungroup</QuietButton>
         </div>
       )}
@@ -1129,7 +1031,7 @@ function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, p
 
           {block.howToOpen && howToBoxes}
 
-          {ownRest && block.rest != null && (
+          {!name && block.rest != null && (
             <div className="flex items-center gap-2 flex-wrap">
               <span className="w-11 text-xs text-ink-muted">Rest</span>
               <NumBox value={block.rest} onChange={(v) => onChange({ rest: v })} width="w-16" placeholder="sec" aria-label="Rest after each set, seconds" />
@@ -1179,7 +1081,7 @@ function BlockEditor({ block, index, canUp, canDown, clientName, place, usual, p
               {block.vary ? 'Same for every set' : 'Vary by set'}
             </QuietButton>
             {!block.tempo && <QuietButton onPress={() => onChange({ tempo: { up: '1', top: '0', down: '3', bottom: '0' } })}>Add tempo</QuietButton>}
-            {ownRest && block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
+            {!name && block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
             {!block.howToOpen && (
               <QuietButton onPress={() => onChange({ howToOpen: true })}>{ownParts.length > 0 ? 'How to do it (changed)' : 'How to do it'}</QuietButton>
             )}
@@ -1233,23 +1135,6 @@ function TargetBoxes({
 const DropDot = () => (
   <span aria-hidden className="inline-block rounded-full shrink-0" style={{ width: 7, height: 7, background: tokens.colors.alert.DEFAULT }} />
 );
-
-/** The full-width "Add ..." row at the foot of a card, or (alone) a card of its own */
-function AddRow({ label, disabled, onPress, alone = false }: { label: string; disabled: boolean; onPress: () => void; alone?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onPress}
-      disabled={disabled}
-      className={`w-full min-h-[48px] px-5 flex items-center gap-2 text-sm font-medium text-ink hover:bg-paper-inset/60 transition-colors duration-150 disabled:text-ink-faint disabled:cursor-not-allowed ${
-        alone ? 'rounded-card' : 'rounded-b-card border-t border-line-divider'
-      }`}
-    >
-      <PlusIcon />
-      {label}
-    </button>
-  );
-}
 
 function QuietButton({ children, onPress }: { children: React.ReactNode; onPress: () => void }) {
   return (

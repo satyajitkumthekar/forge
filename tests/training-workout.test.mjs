@@ -56,19 +56,14 @@ import {
   supersetPlaces,
   supersetSentence,
   tidySupersets,
-  builderGroups,
-  canMoveLine,
   clockText,
-  moveLine,
-  moveToSection,
+  NAMED_REST,
+  namedRestText,
   restSecondsFor,
-  SECTION_NAME,
-  SECTION_REST,
-  SECTIONS,
-  sectionInsertIndex,
-  sectionRestText,
-  sectionRuns,
-  sectionsOf,
+  SUPERSET_NAMES,
+  supersetLabel,
+  supersetNames,
+  workoutRuns,
 } from '../utils/training-workout.ts';
 
 const TODAY = '2026-12-10'; // a Thursday
@@ -403,8 +398,17 @@ test('supersets and drop sets: the words the client reads', () => {
   // A superset is not back to back: there is a rest after every set
   assert.equal(supersetSentence(['Pull-up']), 'Superset with Pull-up: one set of each in turn. Rest after every set, between the exercises too.');
   assert.equal(
-    supersetSentence(['Pull-up', 'Dip', 'Fly'], sectionRestText('primary')),
+    supersetSentence(['Pull-up', 'Dip', 'Fly'], namedRestText('primary')),
     'Superset with Pull-up, Dip and Fly: one set of each in turn. Rest 2 min 30 sec after every set, between the exercises too.'
+  );
+  // A superset with a name is called by it
+  assert.equal(
+    supersetSentence(['Chest Supported Row'], namedRestText('primary'), supersetLabel('primary')),
+    'Primary superset with Chest Supported Row: one set of each in turn. Rest 2 min 30 sec after every set, between the exercises too.'
+  );
+  assert.equal(
+    supersetSentence(['Curl', 'Raise'], namedRestText('tertiary'), supersetLabel('tertiary')),
+    'Tertiary superset with Curl and Raise: one set of each in turn. Rest 1 min after every set, between the exercises too.'
   );
   assert.equal(supersetSentence(['Dip'], restText(45)), 'Superset with Dip: one set of each in turn. Rest 45 sec after every set, between the exercises too.');
   assert.equal(supersetSentence(['Dip'], null), 'Superset with Dip: one set of each in turn. Rest after every set, between the exercises too.');
@@ -528,66 +532,68 @@ test('a walk on the workout screen: its words, one tick, no numbers', () => {
 });
 
 // ============================================
-// THE THREE PARTS: PRIMARY, SECONDARY, TERTIARY
+// THE SUPERSETS' NAMES: PRIMARY, SECONDARY, TERTIARY
 // ============================================
 
 /** A line as the helpers read it */
-const ln = (key, section = undefined, superset = undefined) => ({
-  key,
-  ...(section !== undefined ? { section } : {}),
-  ...(superset !== undefined ? { superset } : {}),
-});
-const sectionList = (blocks) => blocks.map((b) => sectionsOf(blocks).get(b.key) ?? '-').join(' ');
-/** A builder line: its part is always said (null = outside the parts) */
-const bl = (key, section = null, superset = null) => ({ key, section, superset });
-const show = (lines) => lines.map((l) => `${l.key}:${l.section ? l.section[0] : '-'}`).join(' ');
+const ln = (key, superset = undefined) => ({ key, ...(superset !== undefined ? { superset } : {}) });
+const nameList = (blocks) => blocks.map((b) => supersetNames(blocks).get(b.key) ?? '-').join(' ');
 
-test('the parts, their names and their rests: 2 min 30 sec, 1 min 30 sec, 1 min', () => {
-  assert.deepEqual([...SECTIONS], ['primary', 'secondary', 'tertiary']);
-  assert.deepEqual(SECTION_NAME, { primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary' });
-  assert.deepEqual(SECTION_REST, { primary: 150, secondary: 90, tertiary: 60 });
-  assert.equal(sectionRestText('primary'), '2 min 30 sec');
-  assert.equal(sectionRestText('secondary'), '1 min 30 sec');
-  assert.equal(sectionRestText('tertiary'), '1 min');
+test('the names and their rests: 2 min 30 sec, 1 min 30 sec, 1 min', () => {
+  assert.deepEqual([...SUPERSET_NAMES], ['primary', 'secondary', 'tertiary']);
+  assert.deepEqual(NAMED_REST, { primary: 150, secondary: 90, tertiary: 60 });
+  assert.equal(namedRestText('primary'), '2 min 30 sec');
+  assert.equal(namedRestText('secondary'), '1 min 30 sec');
+  assert.equal(namedRestText('tertiary'), '1 min');
+  assert.equal(supersetLabel('primary'), 'Primary');
+  assert.equal(supersetLabel('secondary'), 'Secondary');
+  assert.equal(supersetLabel('tertiary'), 'Tertiary');
+  // A superset with no name is still called a superset
+  assert.equal(supersetLabel(null), 'Superset');
+  assert.equal(supersetLabel(undefined), 'Superset');
 });
 
-test('a workout saved before there were parts: its first three supersets are Primary, Secondary, Tertiary', () => {
+test('a workout\'s first three supersets are Primary, Secondary, Tertiary, by their order', () => {
   // The coach's own shape: a walk, three supersets (2, 2, 3), a walk
-  const usual = [ln('w1'), ln('a', undefined, 'A'), ln('b', undefined, 'A'), ln('c', undefined, 'B'), ln('d', undefined, 'B'), ln('e', undefined, 'C'), ln('f', undefined, 'C'), ln('g', undefined, 'C'), ln('w2')];
-  assert.equal(sectionList(usual), '- primary primary secondary secondary tertiary tertiary tertiary -');
-  assert.deepEqual(sectionRuns(usual), [
-    { section: null, keys: ['w1'] },
-    { section: 'primary', keys: ['a', 'b'] },
-    { section: 'secondary', keys: ['c', 'd'] },
-    { section: 'tertiary', keys: ['e', 'f', 'g'] },
-    { section: null, keys: ['w2'] },
+  const usual = [ln('w1'), ln('a', 'A'), ln('b', 'A'), ln('c', 'B'), ln('d', 'B'), ln('e', 'C'), ln('f', 'C'), ln('g', 'C'), ln('w2')];
+  assert.equal(nameList(usual), '- primary primary secondary secondary tertiary tertiary tertiary -');
+  assert.deepEqual(workoutRuns(usual), [
+    { name: null, keys: ['w1'] },
+    { name: 'primary', keys: ['a', 'b'] },
+    { name: 'secondary', keys: ['c', 'd'] },
+    { name: 'tertiary', keys: ['e', 'f', 'g'] },
+    { name: null, keys: ['w2'] },
   ]);
-  // Exercises on their own are in no part; neither is a fourth superset
+  // No supersets, no names: the workout is one plain list, as before
   const singles = ['a', 'b', 'c', 'd', 'e', 'f'].map((k) => ln(k));
-  assert.equal(sectionList(singles), '- - - - - -');
-  assert.deepEqual(sectionRuns(singles), [{ section: null, keys: ['a', 'b', 'c', 'd', 'e', 'f'] }]);
-  const four = [ln('a', undefined, 'A'), ln('b', undefined, 'A'), ln('x'), ln('c', undefined, 'B'), ln('d', undefined, 'B'), ln('e', undefined, 'C'), ln('f', undefined, 'C'), ln('g', undefined, 'D'), ln('h', undefined, 'D')];
-  assert.equal(sectionList(four), 'primary primary - secondary secondary tertiary tertiary - -');
+  assert.equal(nameList(singles), '- - - - - -');
+  assert.deepEqual(workoutRuns(singles), [{ name: null, keys: ['a', 'b', 'c', 'd', 'e', 'f'] }]);
+  // Single exercises between them don't count; a fourth superset has no name
+  const four = [ln('a', 'A'), ln('b', 'A'), ln('x'), ln('c', 'B'), ln('d', 'B'), ln('e', 'C'), ln('f', 'C'), ln('g', 'D'), ln('h', 'D')];
+  assert.equal(nameList(four), 'primary primary - secondary secondary tertiary tertiary - -');
+  assert.deepEqual(workoutRuns(four).map((r) => `${r.name ?? '-'}:${r.keys.join('')}`), ['primary:ab', '-:x', 'secondary:cd', 'tertiary:ef', '-:gh']);
+  // One or two supersets: Primary alone, or Primary and Secondary
+  assert.equal(nameList([ln('w'), ln('a', 'A'), ln('b', 'A'), ln('x')]), '- primary primary -');
+  assert.equal(nameList([ln('a', 'A'), ln('b', 'A'), ln('c', 'B'), ln('d', 'B')]), 'primary primary secondary secondary');
   // A superset id left on one exercise alone is not a superset
-  assert.equal(sectionList([ln('a', undefined, 'A'), ln('b'), ln('c', undefined, 'B'), ln('d', undefined, 'B')]), '- - primary primary');
-  assert.equal(sectionList([]), '');
+  assert.equal(nameList([ln('a', 'A'), ln('b'), ln('c', 'B'), ln('d', 'B')]), '- - primary primary');
+  assert.equal(nameList([]), '');
 });
 
-test('a workout saved with parts is read as saved, supersets or not', () => {
-  const saved = [ln('w', 'none'), ln('a', 'primary'), ln('b', 'primary'), ln('c', 'secondary'), ln('d', 'tertiary', 'S'), ln('e', 'tertiary', 'S'), ln('w2', 'none')];
-  assert.equal(sectionList(saved), '- primary primary secondary tertiary tertiary -');
-  // Every part taken away: three supersets stay outside the parts
-  const none = [ln('a', 'none', 'A'), ln('b', 'none', 'A'), ln('c', 'none', 'B'), ln('d', 'none', 'B')];
-  assert.equal(sectionList(none), '- - - -');
-  // An exercise the client added to a saved workout carries no part: it is outside them
-  assert.equal(sectionList([ln('a', 'primary'), ln('b', 'secondary'), ln('mine')]), 'primary secondary -');
-  // Each part is one run: a line naming a part that already ended is outside the parts
-  assert.equal(sectionList([ln('a', 'primary'), ln('x', 'none'), ln('b', 'primary'), ln('c', 'primary')]), 'primary - - -');
-  // Anything that is not a part reads as none
-  assert.equal(sectionList([ln('a', 'warmup'), ln('b', null), ln('c', 'primary')]), '- - primary');
+test('the names follow the order: moving or ungrouping a superset renames the rest', () => {
+  const three = [ln('a', 'A'), ln('b', 'A'), ln('c', 'B'), ln('d', 'B'), ln('e', 'C'), ln('f', 'C')];
+  assert.equal(nameList(three), 'primary primary secondary secondary tertiary tertiary');
+  // The third moved to the top is now the first
+  const moved = [three[4], three[5], three[0], three[1], three[2], three[3]];
+  assert.equal(moved.map((b) => `${b.key}:${supersetNames(moved).get(b.key)}`).join(' '), 'e:primary f:primary a:secondary b:secondary c:tertiary d:tertiary');
+  // The first one ungrouped: the next two move up a name
+  const ungrouped = [ln('a'), ln('b'), ln('c', 'B'), ln('d', 'B'), ln('e', 'C'), ln('f', 'C')];
+  assert.equal(nameList(ungrouped), '- - primary primary secondary secondary');
+  // Anything else saved on a line changes nothing: only the supersets count
+  assert.equal(nameList([{ key: 'a', superset: 'A', section: 'tertiary' }, { key: 'b', superset: 'A', section: 'none' }]), 'primary primary');
 });
 
-test('rest after a set: the part decides, a line outside the parts keeps its own', () => {
+test('rest after a set: the superset\'s name decides, any other line keeps its own', () => {
   assert.equal(restSecondsFor({ rest_seconds: 60 }, 'primary'), 150);
   assert.equal(restSecondsFor({ rest_seconds: 120 }, 'secondary'), 90);
   assert.equal(restSecondsFor({}, 'tertiary'), 60);
@@ -604,95 +610,4 @@ test('a timer reads minutes and seconds, with hours when it gets there', () => {
   assert.equal(clockText(59.9), '0:59');
   assert.equal(clockText(3600 + 2 * 60 + 10), '1:02:10');
   assert.equal(clockText(-5), '0:00');
-});
-
-test('a line joining a part goes to the end of it, or to where the part would be', () => {
-  const lines = [bl('w'), bl('a', 'primary'), bl('b', 'primary'), bl('e', 'tertiary'), bl('w2')];
-  assert.equal(sectionInsertIndex(lines, 'primary'), 3);
-  // Secondary is empty: right after Primary
-  assert.equal(sectionInsertIndex(lines, 'secondary'), 3);
-  assert.equal(sectionInsertIndex(lines, 'tertiary'), 4);
-  // Nothing before it: in front of the next part
-  assert.equal(sectionInsertIndex([bl('w'), bl('e', 'tertiary')], 'primary'), 1);
-  assert.equal(sectionInsertIndex([bl('w'), bl('c', 'secondary')], 'primary'), 1);
-  // No part has a line yet
-  assert.equal(sectionInsertIndex([bl('w'), bl('x')], 'secondary'), null);
-  assert.equal(sectionInsertIndex([], 'primary'), null);
-});
-
-test('moving lines to a part keeps a superset together and in order', () => {
-  const lines = [bl('w'), bl('a', 'primary', 'A'), bl('b', 'primary', 'A'), bl('c', 'secondary', 'B'), bl('d', 'secondary', 'B'), bl('e', 'tertiary'), bl('w2')];
-  // One exercise to the end of another part
-  assert.equal(show(moveToSection(lines, ['e'], 'primary')), 'w:- a:p b:p e:p c:s d:s w2:-');
-  // A whole superset
-  const moved = moveToSection(lines, ['a', 'b'], 'tertiary');
-  assert.equal(show(moved), 'w:- c:s d:s e:t a:t b:t w2:-');
-  assert.deepEqual(moved.filter((l) => l.superset === 'A').map((l) => l.key), ['a', 'b']);
-  // Out of the parts: right after the part it was in
-  assert.equal(show(moveToSection(lines, ['c'], null)), 'w:- a:p b:p d:s c:- e:t w2:-');
-  assert.equal(show(moveToSection(lines, ['e'], null)), 'w:- a:p b:p c:s d:s e:- w2:-');
-  // A walk into a part
-  assert.equal(show(moveToSection(lines, ['w'], 'secondary')), 'a:p b:p c:s d:s w:s e:t w2:-');
-  // Already there, or no such line: nothing changes
-  assert.equal(moveToSection(lines, ['a', 'b'], 'primary'), lines);
-  assert.equal(moveToSection(lines, ['zz'], 'primary'), lines);
-  // No part has a line yet: it becomes the part where it stands
-  const plain = [bl('w'), bl('x'), bl('y'), bl('z')];
-  assert.equal(show(moveToSection(plain, ['x'], 'primary')), 'w:- x:p y:- z:-');
-  assert.equal(show(moveToSection(moveToSection(plain, ['y'], 'tertiary'), ['z'], 'primary')), 'w:- x:- z:p y:t');
-  // The lines given are not changed
-  assert.equal(show(lines), 'w:- a:p b:p c:s d:s e:t w2:-');
-});
-
-test('one step up or down: inside its part, or past a whole part for a line outside them', () => {
-  const lines = [bl('w'), bl('a', 'primary'), bl('b', 'primary'), bl('c', 'secondary'), bl('w2'), bl('x')];
-  // In a part: among that part's lines only
-  assert.equal(canMoveLine(lines, 'a', -1), false);
-  assert.equal(canMoveLine(lines, 'a', 1), true);
-  assert.equal(canMoveLine(lines, 'b', 1), false);
-  assert.equal(canMoveLine(lines, 'c', -1), false);
-  assert.equal(canMoveLine(lines, 'c', 1), false);
-  assert.equal(show(moveLine(lines, 'a', 1)), 'w:- b:p a:p c:s w2:- x:-');
-  assert.equal(moveLine(lines, 'b', 1), lines);
-  // Outside the parts: past the whole part next to it
-  assert.equal(canMoveLine(lines, 'w', -1), false);
-  assert.equal(show(moveLine(lines, 'w', 1)), 'a:p b:p w:- c:s w2:- x:-');
-  assert.equal(show(moveLine(lines, 'w2', -1)), 'w:- a:p b:p w2:- c:s x:-');
-  // Or past its neighbour outside the parts
-  assert.equal(show(moveLine(lines, 'w2', 1)), 'w:- a:p b:p c:s x:- w2:-');
-  assert.equal(canMoveLine(lines, 'x', 1), false);
-  assert.equal(canMoveLine(lines, 'nope', 1), false);
-  // All the way down: every step lands outside a part
-  let walk = lines;
-  for (let i = 0; i < 6; i++) walk = moveLine(walk, 'w', 1);
-  assert.equal(show(walk), 'a:p b:p c:s w2:- x:- w:-');
-});
-
-test("the builder's cards: the runs, and each open part with nothing in it where it would go", () => {
-  // A new workout: all three parts, empty
-  assert.deepEqual(builderGroups([], [...SECTIONS]), [
-    { section: 'primary', keys: [] },
-    { section: 'secondary', keys: [] },
-    { section: 'tertiary', keys: [] },
-  ]);
-  assert.deepEqual(builderGroups([], []), []);
-  // An empty part sits between its neighbours
-  assert.deepEqual(
-    builderGroups([bl('w'), bl('a', 'primary'), bl('e', 'tertiary'), bl('w2')], ['primary', 'secondary', 'tertiary']).map((g) => `${g.section ?? '-'}:${g.keys.join('')}`),
-    ['-:w', 'primary:a', 'secondary:', 'tertiary:e', '-:w2']
-  );
-  // Only later parts have lines: in front of them. None has: at the end.
-  assert.deepEqual(
-    builderGroups([bl('w'), bl('c', 'secondary')], ['primary', 'secondary']).map((g) => `${g.section ?? '-'}:${g.keys.join('')}`),
-    ['-:w', 'primary:', 'secondary:c']
-  );
-  assert.deepEqual(
-    builderGroups([bl('w'), bl('x')], ['primary', 'tertiary']).map((g) => `${g.section ?? '-'}:${g.keys.join('')}`),
-    ['-:wx', 'primary:', 'tertiary:']
-  );
-  // A part that is not open and has no line is not shown
-  assert.deepEqual(builderGroups([bl('a', 'primary')], []).map((g) => g.section), ['primary']);
-  // Where a new line would go matches where its empty card is
-  const some = [bl('w'), bl('a', 'primary'), bl('e', 'tertiary'), bl('w2')];
-  assert.equal(sectionInsertIndex(some, 'secondary'), 2);
 });

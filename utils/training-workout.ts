@@ -20,10 +20,10 @@ import type {
   ProgramContent,
   ProgressExercise,
   SetTarget,
+  SupersetName,
   Tempo,
   TrainingSession,
   WorkoutBlock,
-  WorkoutSection,
 } from '@/types/training';
 
 /** Most set rows one exercise shows (the logger's cap on "Add set") */
@@ -288,100 +288,90 @@ export function tidySupersets<T extends Pick<WorkoutBlock, 'key' | 'superset'>>(
 }
 
 /**
- * "Superset with Pull-up and Dip: one set of each in turn. Rest 2 min 30 sec
- * after every set, between the exercises too." `rest` is the rest in words;
- * without one it says "Rest after every set".
+ * "Primary superset with Pull-up and Dip: one set of each in turn. Rest 2 min
+ * 30 sec after every set, between the exercises too." `rest` is the rest in
+ * words; without one it says "Rest after every set". `name` is what the
+ * superset is called ("Primary"); one with no name is just "Superset with …".
  */
-export function supersetSentence(names: string[], rest?: string | null): string {
+export function supersetSentence(names: string[], rest?: string | null, name?: string | null): string {
   const others = names.length <= 1 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-  return `Superset with ${others}: one set of each in turn. ${rest ? `Rest ${rest}` : 'Rest'} after every set, between the exercises too.`;
+  return `${name ? `${name} superset` : 'Superset'} with ${others}: one set of each in turn. ${rest ? `Rest ${rest}` : 'Rest'} after every set, between the exercises too.`;
 }
 
 // ============================================
-// THE THREE PARTS: PRIMARY, SECONDARY, TERTIARY
+// THE SUPERSETS' NAMES: PRIMARY, SECONDARY, TERTIARY
 // ============================================
 
-/** The parts in the order they are done */
-export const SECTIONS: readonly WorkoutSection[] = ['primary', 'secondary', 'tertiary'];
+/** The names, in the order the supersets come in a workout */
+export const SUPERSET_NAMES: readonly SupersetName[] = ['primary', 'secondary', 'tertiary'];
 
-export const SECTION_NAME: Record<WorkoutSection, string> = { primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary' };
+const NAME_TEXT: Record<SupersetName, string> = { primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary' };
 
-/** Seconds to rest after every set of a part: 2 min 30 sec, 1 min 30 sec, 1 min */
-export const SECTION_REST: Record<WorkoutSection, number> = { primary: 150, secondary: 90, tertiary: 60 };
+/** Seconds to rest after every set of the superset with that name: 2 min 30 sec, 1 min 30 sec, 1 min */
+export const NAMED_REST: Record<SupersetName, number> = { primary: 150, secondary: 90, tertiary: 60 };
 
-/** A part's rest in words: "2 min 30 sec", "1 min 30 sec", "1 min" */
-export function sectionRestText(section: WorkoutSection): string {
-  const seconds = SECTION_REST[section];
+/** What a superset is called on screen: "Primary", or "Superset" for one with no name */
+export const supersetLabel = (name: SupersetName | null | undefined): string => (name ? NAME_TEXT[name] : 'Superset');
+
+/** A named superset's rest in words: "2 min 30 sec", "1 min 30 sec", "1 min" */
+export function namedRestText(name: SupersetName): string {
+  const seconds = NAMED_REST[name];
   const min = Math.floor(seconds / 60);
   const sec = seconds % 60;
   return [min ? `${min} min` : '', sec ? `${sec} sec` : ''].filter(Boolean).join(' ');
 }
 
-const isSection = (value: unknown): value is WorkoutSection => value === 'primary' || value === 'secondary' || value === 'tertiary';
-
-type SectionedBlock = Pick<WorkoutBlock, 'key' | 'superset'> & { section?: string | null };
-
 /**
- * The part each line is in, by its key (null = in none).
+ * The name of the superset each line is in, by its key (null = no name).
  *
- * A workout saved with parts says so on its lines. Each part is one run of
- * lines: a line that names a part whose run has already ended is in none.
- * A workout saved before there were parts has them on no line, and is read
- * the way the coach builds them: the first superset is Primary, the second
- * Secondary, the third Tertiary; everything else is in none.
+ * The names follow the order of the workout: its first superset is Primary,
+ * its second Secondary, its third Tertiary. A line on its own, a walk and any
+ * superset after the third have none. Nothing is saved for this: the names
+ * are read off the supersets every time, so a workout saved long ago has
+ * them too, and moving or ungrouping a superset renames the rest by itself.
  */
-export function sectionsOf(blocks: SectionedBlock[]): Map<string, WorkoutSection | null> {
-  const out = new Map<string, WorkoutSection | null>();
-  if (blocks.some((b) => typeof b.section === 'string')) {
-    const ended = new Set<WorkoutSection>();
-    let running: WorkoutSection | null = null;
-    for (const block of blocks) {
-      let section = isSection(block.section) ? block.section : null;
-      if (section !== running) {
-        if (running) ended.add(running);
-        if (section && ended.has(section)) section = null;
-        running = section;
-      }
-      out.set(block.key, section);
-    }
-    return out;
-  }
+export function supersetNames(blocks: Pick<WorkoutBlock, 'key' | 'superset'>[]): Map<string, SupersetName | null> {
+  const out = new Map<string, SupersetName | null>();
   const places = supersetPlaces(blocks);
   let supersets = 0;
   for (const block of blocks) {
     const place = places.get(block.key);
     if (place?.position === 0) supersets++;
-    out.set(block.key, place && supersets <= SECTIONS.length ? SECTIONS[supersets - 1] : null);
+    out.set(block.key, place && supersets <= SUPERSET_NAMES.length ? SUPERSET_NAMES[supersets - 1] : null);
   }
   return out;
 }
 
-export interface SectionRun {
-  /** The part, or null for lines outside the parts */
-  section: WorkoutSection | null;
+export interface WorkoutRun {
+  /** The superset's name, or null for lines that are in no named superset */
+  name: SupersetName | null;
   /** The keys of its lines, in order */
   keys: string[];
 }
 
-/** The workout as the screen lays it out: lines next to each other in the same part, together */
-export function sectionRuns(blocks: SectionedBlock[]): SectionRun[] {
-  const sections = sectionsOf(blocks);
-  const runs: SectionRun[] = [];
+/**
+ * The workout as the client's screen lays it out: each named superset on its
+ * own, and the lines between them (walks, single exercises, a superset with
+ * no name) together.
+ */
+export function workoutRuns(blocks: Pick<WorkoutBlock, 'key' | 'superset'>[]): WorkoutRun[] {
+  const names = supersetNames(blocks);
+  const runs: WorkoutRun[] = [];
   for (const block of blocks) {
-    const section = sections.get(block.key) ?? null;
+    const name = names.get(block.key) ?? null;
     const last = runs[runs.length - 1];
-    if (last && last.section === section) last.keys.push(block.key);
-    else runs.push({ section, keys: [block.key] });
+    if (last && last.name === name) last.keys.push(block.key);
+    else runs.push({ name, keys: [block.key] });
   }
   return runs;
 }
 
 /**
- * Seconds to rest after a set of this line: its part's rest when it is in
- * one, its own rest otherwise, or null when it has neither.
+ * Seconds to rest after a set of this line: its superset's rest when the
+ * superset has a name, its own rest otherwise, or null when it has neither.
  */
-export function restSecondsFor(block: Pick<WorkoutBlock, 'rest_seconds'>, section: WorkoutSection | null | undefined): number | null {
-  if (section) return SECTION_REST[section];
+export function restSecondsFor(block: Pick<WorkoutBlock, 'rest_seconds'>, name: SupersetName | null | undefined): number | null {
+  if (name) return NAMED_REST[name];
   const own = Number(block.rest_seconds);
   return Number.isFinite(own) && own > 0 ? own : null;
 }
@@ -392,110 +382,6 @@ export function clockText(seconds: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
-}
-
-// The builder keeps its lines in one list, each with its part (or null).
-
-type SectionLine = { key: string; section: WorkoutSection | null; superset?: string | null };
-
-/**
- * Where a line joining this part goes in the list: after the part's last
- * line; if the part is empty, after the last line of the part before it, or
- * else before the first line of the part after it. Null when no part has a
- * line yet.
- */
-export function sectionInsertIndex(lines: SectionLine[], section: WorkoutSection): number | null {
-  const rank = SECTIONS.indexOf(section);
-  const lastOf = (s: WorkoutSection) => lines.reduce((at, line, i) => (line.section === s ? i : at), -1);
-  for (let r = rank; r >= 0; r--) {
-    const at = lastOf(SECTIONS[r]);
-    if (at >= 0) return at + 1;
-  }
-  for (let r = rank + 1; r < SECTIONS.length; r++) {
-    const at = lines.findIndex((line) => line.section === SECTIONS[r]);
-    if (at >= 0) return at;
-  }
-  return null;
-}
-
-/**
- * The list after these lines (one exercise, or a whole superset) move to a
- * part, or out of the parts (null). They stay together and in order. Into a
- * part: at sectionInsertIndex, or where they are when no part has a line yet.
- * Out of the parts: right after the part they were in.
- */
-export function moveToSection<T extends SectionLine>(lines: T[], keys: string[], section: WorkoutSection | null): T[] {
-  const moving = lines.filter((line) => keys.includes(line.key));
-  if (moving.length === 0 || moving.every((line) => line.section === section)) return lines;
-  const first = lines.findIndex((line) => keys.includes(line.key));
-  const rest = lines.filter((line) => !keys.includes(line.key));
-  const stay = lines.slice(0, first).filter((line) => !keys.includes(line.key)).length;
-  let at: number;
-  if (section) {
-    at = sectionInsertIndex(rest, section) ?? stay;
-  } else {
-    const from = moving[0].section;
-    const lastOfOld = from ? rest.reduce((i, line, j) => (line.section === from ? j : i), -1) : -1;
-    at = lastOfOld >= 0 ? lastOfOld + 1 : stay;
-  }
-  return [...rest.slice(0, at), ...moving.map((line) => ({ ...line, section })), ...rest.slice(at)];
-}
-
-/**
- * Whether a line can move one step up (-1) or down (1). A line in a part
- * moves among that part's lines. A line outside the parts moves past its
- * neighbour, or past the whole part next to it.
- */
-export function canMoveLine(lines: SectionLine[], key: string, by: -1 | 1): boolean {
-  const at = lines.findIndex((line) => line.key === key);
-  const next = lines[at + by];
-  if (at < 0 || !next) return false;
-  return lines[at].section === null || next.section === lines[at].section;
-}
-
-/** The list after that step (unchanged when it can't be taken) */
-export function moveLine<T extends SectionLine>(lines: T[], key: string, by: -1 | 1): T[] {
-  if (!canMoveLine(lines, key, by)) return lines;
-  const at = lines.findIndex((line) => line.key === key);
-  const line = lines[at];
-  const over = lines[at + by].section;
-  // Past one neighbour, or past every line of the part in the way
-  let to = at + by;
-  if (line.section === null && over !== null) {
-    while (lines[to + by] && lines[to + by].section === over) to += by;
-  }
-  const next = [...lines];
-  next.splice(at, 1);
-  next.splice(to, 0, line);
-  return next;
-}
-
-export interface BuilderGroup {
-  section: WorkoutSection | null;
-  /** The keys of its lines, in order; empty for a part with nothing in it yet */
-  keys: string[];
-}
-
-/**
- * The builder's cards: the runs of lines, plus a card for each open part
- * that has no line yet, put where its first line would go.
- */
-export function builderGroups(lines: SectionLine[], open: WorkoutSection[]): BuilderGroup[] {
-  const groups: BuilderGroup[] = [];
-  for (const line of lines) {
-    const last = groups[groups.length - 1];
-    if (last && last.section === line.section) last.keys.push(line.key);
-    else groups.push({ section: line.section, keys: [line.key] });
-  }
-  for (const section of SECTIONS) {
-    if (!open.includes(section) || groups.some((g) => g.section === section)) continue;
-    const rank = SECTIONS.indexOf(section);
-    const before = [...groups].reverse().find((g) => g.section !== null && SECTIONS.indexOf(g.section) < rank);
-    const after = groups.find((g) => g.section !== null && SECTIONS.indexOf(g.section) > rank);
-    const at = before ? groups.indexOf(before) + 1 : after ? groups.indexOf(after) : groups.length;
-    groups.splice(at, 0, { section, keys: [] });
-  }
-  return groups;
 }
 
 /** "1s up, no pause at the top, 3s down, 1s pause at the bottom": up, the top, down, the bottom */
