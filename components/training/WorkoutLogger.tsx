@@ -211,6 +211,9 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const unit = useWeightUnit();
   /** What the Add exercise list says about last time, once it has loaded */
   const [lastTimeExercises, setLastTimeExercises] = useState<ProgressExercise[] | undefined>(undefined);
+  /** The current program's first day, for the target line (with lastTimeExercises) */
+  const [programStart, setProgramStart] = useState<{ id: string; from: string } | null>(null);
+  const [lastTimesFailed, setLastTimesFailed] = useState(false);
   const lastTimes = useMemo(
     () => (lastTimeExercises ? lastTimeLabels(lastTimeExercises, unit) : undefined),
     [lastTimeExercises, unit]
@@ -282,38 +285,52 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     (userId: string) => {
       if (lastTimesAsked.current) return;
       lastTimesAsked.current = true;
+      setLastTimesFailed(false);
       db.training
         .progress(userId, today)
-        .then((p) => setLastTimeExercises(p.exercises))
+        .then((p) => {
+          setLastTimeExercises(p.exercises);
+          setProgramStart(p.current_program ? { id: p.current_program.id, from: p.current_program.start_date } : null);
+        })
         .catch(() => {
           lastTimesAsked.current = false;
+          setLastTimesFailed(true);
         });
     },
     [today]
   );
 
-  // The target line goes by the best so far on each set, which takes every
-  // earlier workout. Asked once when the workout has a target switched on;
-  // until it answers (or if it can't) the line goes by last time alone.
+  // The target line goes by the heaviest weight held, which takes every
+  // earlier workout. Asked once when the workout has a target switched on.
+  // Until it answers there is no line; if it can't, the line goes by last
+  // time alone.
   const wantsTargets = !!session && session.status === 'planned' && session.blocks.some((b) => b.auto_target === true && b.kind === 'weight_reps');
   const targetUser = session?.user_id;
   useEffect(() => {
     if (wantsTargets && targetUser) loadLastTimes(targetUser);
   }, [wantsTargets, targetUser, loadLastTimes]);
-  /** Every earlier workout with each exercise, by exercise id, once it has loaded */
+  /** The earlier workouts a target goes by, by exercise id, once they have
+   *  loaded: this same workout (a target belongs to its rep range, and the
+   *  same exercise in another workout may have another), and from the start
+   *  of the program when the workout is part of the current one. */
   const thisSession = session?.id;
   const sessionDay = session?.session_date;
+  const sessionName = session?.name;
+  const sessionProgram = session?.client_program_id;
   const earlier = useMemo(() => {
     if (!lastTimeExercises || !sessionDay) return null;
+    const from = programStart && sessionProgram === programStart.id ? programStart.from : null;
     const out = new Map<string, { sets: HistorySet[] }[]>();
     for (const exercise of lastTimeExercises) {
       out.set(
         exercise.exercise_id,
-        exercise.sessions.filter((s) => s.session_id !== thisSession && s.date <= sessionDay)
+        exercise.sessions.filter(
+          (s) => s.session_id !== thisSession && s.date <= sessionDay && s.workout === sessionName && (!from || s.date >= from)
+        )
       );
     }
     return out;
-  }, [lastTimeExercises, thisSession, sessionDay]);
+  }, [lastTimeExercises, programStart, thisSession, sessionDay, sessionName, sessionProgram]);
 
   // A workout with nothing in it yet (one just started from scratch) opens
   // straight onto Add exercises
@@ -817,11 +834,19 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
     const count = rowCount(block, session.sets, extra[block.key] ?? 0);
-    // What to aim for today, where the coach turned the target on (a workout still to do)
-    const target = session.status === 'planned' ? targetNote(block, history?.last, earlier?.get(block.exercise_id), unit) : null;
+    // What to do with the weight today, where the coach turned the target on
+    // (a workout still to do). It goes by this workout's earlier days; the
+    // first day of a workout, and a history that can't load, go by last time.
+    const targetOn = session.status === 'planned' && block.auto_target === true && block.kind === 'weight_reps';
+    const past = earlier?.get(block.exercise_id);
+    const lastOnly = history?.last ? [history.last] : [];
+    const waiting = targetOn && !earlier && !lastTimesFailed;
+    const target = targetOn && !waiting ? targetNote(block, past && past.length > 0 ? past : lastOnly, unit) : null;
     return (
       <>
-        {target ? (
+        {waiting ? (
+          <div className="mt-3 h-[19px]" aria-hidden="true" />
+        ) : target ? (
           <p className="mt-3 text-[13px] leading-[1.45] tabular-nums" style={{ color: tokens.colors.alert.DEFAULT }}>
             {target}
           </p>

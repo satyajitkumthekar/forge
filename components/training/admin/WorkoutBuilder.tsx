@@ -1086,7 +1086,7 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
                 <span className="font-medium" style={{ color: tokens.colors.adherence.alert.text }}>
                   Auto target on.
                 </span>{' '}
-                {clientName ?? 'The client'} sees a target above the sets, worked out from their best.
+                {clientName ?? 'The client'} sees a line above the sets: stay at the weight, or go heavier.
               </span>
             </div>
           )}

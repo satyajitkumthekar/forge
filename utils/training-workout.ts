@@ -414,88 +414,89 @@ export function bestLine(
 const sameWeight = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
 
 /**
- * What to aim for today, as one line above the sets, for an exercise the
- * coach turned the target on for (weighted exercises only):
+ * What to do with the weight today, as one line above the sets, for an
+ * exercise the coach turned the target on for (weighted exercises only).
+ * One of two things:
  *
- *   "Target: 22.5 kg for 8, 8, 8, 7 reps. One more rep than your best."
- *   "Target: go up in weight. You hit 8 on every set at 40 kg. Start again from 6 reps."
+ *   "Stay at 22.5 kg until you breach 10 reps."
+ *   "Go heavier than 22.5 kg today. If a set drops under 8 reps, do the rest at 22.5 kg."
+ *
+ * and, once a heavier weight has been tried (or the coach planned one), the
+ * second with that weight named:
+ *
+ *   "Start at 25 kg. If a set drops under 8 reps, do the rest at 22.5 kg."
  *
  * Nothing is stored: the line is read off what the client has lifted, every
- * time. `last` is last time's workout (the "Last time" column); `earlier` is
- * every earlier workout with the exercise once that has loaded, and without
- * it last time is all there is to go on.
+ * time. `workouts` is every earlier workout that counts for this exercise,
+ * oldest first (the caller picks them: the same workout, in this program).
  *
- * Each set keeps its own weight: the one lifted last time on that set, or
- * the coach's planned weight when that is heavier. Its goal is one rep more
- * than the most ever done on that set at that weight, up to the top of the
- * rep range. Every set at the top, or one past it with the rest in range,
- * says to go up in weight (no number: the client picks the next step).
- * A bad day never lowers the line, because it goes by the best, and the
- * weight never comes down by itself. A first time has no line (null).
+ * The weight held is the heaviest the client has done every set at, in one
+ * workout. It never comes down by itself: a lighter day, or fewer reps,
+ * changes nothing. Going heavier is earned at that weight by every set at
+ * the top of the rep range, or by one set past the top with the rest in
+ * range, and once earned it stays earned. From then the line says to go
+ * heavier, until a workout has every set at the new weight, which then
+ * becomes the weight held. No rep goals per set, and no number for "heavier"
+ * until the client has picked one. A first time has no line (null), and so
+ * does a plan with a different weight on each set.
  */
 export function targetNote(
   block: Pick<WorkoutBlock, 'kind' | 'sets' | 'auto_target'>,
-  last: { sets: HistorySet[] } | null | undefined,
-  earlier: { sets: HistorySet[] }[] | null | undefined,
+  workouts: { sets: HistorySet[] }[] | null | undefined,
   unit: WeightUnit = 'kg'
 ): string | null {
   if (block.auto_target !== true || block.kind !== 'weight_reps' || block.sets.length === 0) return null;
-  if (!last || last.sets.length === 0) return null;
-  const workouts = [...(earlier ?? []), last];
+  const planned = block.sets.length;
+  const tops = block.sets.map((s) => s.reps_max ?? s.reps_min ?? null);
+  const bottoms = block.sets.map((s) => s.reps_min ?? s.reps_max ?? null);
+  if (tops.some((t) => t == null)) return null;
+  const planWeights = block.sets.map((s) => Number(s.weight_kg ?? 0));
+  if (!planWeights.every((w) => sameWeight(w, planWeights[0]))) return null;
+  const planWeight = planWeights[0];
 
-  const rows = block.sets.map((plan, i) => {
-    // The same set number last time, else the last set done (as "Last time" shows it)
-    const before = last.sets.find((s) => s.set_index === i) ?? last.sets[last.sets.length - 1];
-    const lifted = Number(before.weight_kg ?? 0);
-    const weight = Math.max(Number(plan.weight_kg ?? 0), lifted);
-    let best: number | null = null;
-    for (const workout of workouts) {
-      for (const set of workout.sets) {
-        if (set.set_index !== i || set.reps == null || !sameWeight(Number(set.weight_kg ?? 0), weight)) continue;
-        if (best == null || set.reps > best) best = set.reps;
-      }
-    }
-    // A set number never done at this weight borrows the last set done, as it is
-    const done = best != null;
-    if (best == null && before.reps != null && sameWeight(lifted, weight)) best = before.reps;
-    return { plan, weight, best, done, top: plan.reps_max ?? plan.reps_min ?? null, bottom: plan.reps_min ?? plan.reps_max ?? null };
-  });
+  // Each workout as the sets that count: the plan's set numbers, with a weight and reps
+  const weightOf = (s: HistorySet) => Number(s.weight_kg ?? 0);
+  const done = (workouts ?? [])
+    .map((w) => w.sets.filter((s) => s.set_index >= 0 && s.set_index < planned && s.reps != null && weightOf(s) > 0))
+    .filter((sets) => sets.length > 0);
+  if (done.length === 0) return null;
+  const last = done[done.length - 1];
+  const everySet = (sets: HistorySet[]) => new Set(sets.map((s) => s.set_index)).size >= planned;
+  const lightest = (sets: HistorySet[]) => Math.min(...sets.map(weightOf));
+  const heaviest = (sets: HistorySet[]) => Math.max(...sets.map(weightOf));
 
-  const first = rows[0];
-  const oneWeight = rows.every((r) => sameWeight(r.weight, first.weight));
-  const oneRange = rows.every((r) => r.top === first.top && r.bottom === first.bottom);
-  const kg = (n: number) => `${weightText(n, unit)} ${unit}`;
-
-  const judged = rows.every((r) => r.done && r.top != null);
-  const allAtTop = judged && rows.every((r) => (r.best ?? 0) >= (r.top ?? 0));
-  const onePast = judged && rows.some((r) => (r.best ?? 0) > (r.top ?? 0)) && rows.every((r) => (r.best ?? 0) >= (r.bottom ?? 0));
-  if (allAtTop || onePast) {
-    const at = oneWeight && first.weight > 0 ? ` at ${kg(first.weight)}` : '';
-    const why = allAtTop
-      ? oneRange
-        ? `You hit ${first.top} on every set${at}.`
-        : `You hit the top of the range on every set${at}.`
-      : oneRange
-        ? `You went past ${plural(first.top ?? 0, 'rep')}${at}.`
-        : `You went past the top of the range${at}.`;
-    const again = oneRange && first.bottom != null && first.top != null && first.bottom < first.top ? ` Start again from ${plural(first.bottom, 'rep')}.` : '';
-    return `Target: go up in weight. ${why}${again}`;
+  // The weight held: the most that every set of one workout was done at.
+  // With no whole workout yet, the lightest of last time.
+  let held = 0;
+  for (const sets of done) {
+    if (everySet(sets)) held = Math.max(held, lightest(sets));
   }
+  if (held === 0) held = lightest(last);
+  const above = (w: number) => w > held && !sameWeight(w, held);
 
-  let oneMore = false;
-  const goals = rows.map((r) => {
-    // A weight not lifted on this set yet: the range as the coach wrote it
-    if (r.best == null) return repsRange(r.plan) ?? '1';
-    const next = r.done ? r.best + 1 : r.best;
-    const goal = r.top != null ? Math.min(next, r.top) : next;
-    if (goal > r.best) oneMore = true;
-    return String(goal);
+  // Earned at the weight held: every set at the top, or one past it with the rest in range
+  const earned = done.some((sets) => {
+    if (!everySet(sets) || above(heaviest(sets)) || lightest(sets) < held - 0.005) return false;
+    const atTop = sets.every((s) => (s.reps ?? 0) >= (tops[s.set_index] ?? 0));
+    const onePast = sets.some((s) => (s.reps ?? 0) > (tops[s.set_index] ?? 0)) && sets.every((s) => (s.reps ?? 0) >= (bottoms[s.set_index] ?? 0));
+    return atTop || onePast;
   });
-  const repsWord = goals.length === 1 && goals[0] === '1' ? 'rep' : 'reps';
-  const what = oneWeight
-    ? `${first.weight > 0 ? `${kg(first.weight)} for ` : ''}${goals.every((g) => g === goals[0]) && rows.every((r) => r.best == null) ? goals[0] : goals.join(', ')} ${repsWord}`
-    : rows.map((r, i) => `${r.weight > 0 ? `${kg(r.weight)} × ` : ''}${goals[i]}`).join(', ');
-  return `Target: ${what}.${oneMore ? ' One more rep than your best.' : ''}`;
+
+  // A heavier weight already tried (the latest one), or planned by the coach
+  let tried = 0;
+  for (let i = done.length - 1; i >= 0 && tried === 0; i--) {
+    if (above(heaviest(done[i]))) tried = heaviest(done[i]);
+  }
+  const next = Math.max(tried, above(planWeight) ? planWeight : 0);
+
+  const kg = (n: number) => `${weightText(n, unit)} ${unit}`;
+  const oneRange = tops.every((t) => t === tops[0]) && bottoms.every((b) => b === bottoms[0]);
+  if (!earned && !above(heaviest(last)) && !above(planWeight)) {
+    return `Stay at ${kg(held)} until you breach ${oneRange ? plural(tops[0] ?? 0, 'rep') : 'the top of the rep range'}.`;
+  }
+  const under = oneRange ? `under ${plural(bottoms[0] ?? 0, 'rep')}` : 'under its rep range';
+  const start = next > 0 ? `Start at ${kg(next)}.` : `Go heavier than ${kg(held)} today.`;
+  return `${start} If a set drops ${under}, do the rest at ${kg(held)}.`;
 }
 
 // ============================================
