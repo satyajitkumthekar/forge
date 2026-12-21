@@ -56,6 +56,8 @@ import {
   supersetPlaces,
   supersetSentence,
   targetNote,
+  programTargets,
+  withTargets,
   tidySupersets,
   clockText,
   NAMED_REST,
@@ -732,3 +734,69 @@ test('sets with their own rep ranges are judged each by its own, in plain words'
   const pyramid = { ...block, sets: [{ reps_min: 6, reps_max: 8, weight_kg: 40 }, { reps_min: 8, reps_max: 10, weight_kg: 35 }] };
   assert.equal(targetNote(pyramid, [didEach([[40, 8], [35, 10]])]), null);
 });
+
+// ---------- the coach's target switches (a client's Progress)
+
+const line = (key, exercise_id, name, extra = {}) => ({
+  key,
+  exercise_id,
+  name,
+  kind: 'weight_reps',
+  notes: null,
+  tempo: null,
+  sets: [{ reps_min: 8, reps_max: 10, weight_kg: null }],
+  ...extra,
+});
+const programWorkouts = () => [
+  {
+    id: 'upper-a',
+    blocks: [
+      { ...line('w', 'walk', 'Walking'), kind: 'time', text: '10 min at 15 incline, 3 kmph' },
+      line('a', 'press', 'Incline Dumbbell Press', { auto_target: true }),
+      line('b', 'row', 'Chest Supported Row'),
+      { ...line('c', 'plank', 'Plank'), kind: 'time' },
+    ],
+  },
+  {
+    id: 'upper-b',
+    blocks: [line('a', 'press', 'Incline Dumbbell Press'), line('b', 'curl', 'Incline Dumbbell Curl', { auto_target: true })],
+  },
+  { id: 'lower', blocks: [line('a', 'squat', 'Back Squat')] },
+];
+
+test('the program\'s weighted exercises, each once, with where the target stands', () => {
+  assert.deepEqual(programTargets(programWorkouts()), [
+    { exercise_id: 'press', name: 'Incline Dumbbell Press', state: 'mixed' },
+    { exercise_id: 'row', name: 'Chest Supported Row', state: 'off' },
+    { exercise_id: 'curl', name: 'Incline Dumbbell Curl', state: 'on' },
+    { exercise_id: 'squat', name: 'Back Squat', state: 'off' },
+  ]);
+  assert.deepEqual(programTargets([]), []);
+});
+
+test('switching a target changes every weighted line of that exercise and nothing else', () => {
+  const before = programWorkouts();
+  const after = withTargets(before, new Map([['press', true], ['curl', false], ['plank', true], ['walk', true]]));
+  assert.deepEqual(programTargets(after), [
+    { exercise_id: 'press', name: 'Incline Dumbbell Press', state: 'on' },
+    { exercise_id: 'row', name: 'Chest Supported Row', state: 'off' },
+    { exercise_id: 'curl', name: 'Incline Dumbbell Curl', state: 'off' },
+    { exercise_id: 'squat', name: 'Back Squat', state: 'off' },
+  ]);
+  // Off is no key at all, as the builder saves it
+  assert.equal('auto_target' in after[1].blocks[1], false);
+  // A hold and a walk never get one
+  assert.equal('auto_target' in after[0].blocks[0], false);
+  assert.equal('auto_target' in after[0].blocks[3], false);
+  // What was not touched is the very same object, and the input is left alone
+  assert.equal(after[2], before[2]);
+  assert.equal(after[0].blocks[2], before[0].blocks[2]);
+  assert.equal(before[1].blocks[0].auto_target, undefined);
+  assert.equal(before[1].blocks[1].auto_target, true);
+  // Nothing to change: the same workouts back
+  const same = withTargets(before, new Map([['press', true]]));
+  assert.equal(same[0], before[0]);
+  assert.notEqual(same[1], before[1]);
+  assert.deepEqual(withTargets(before, new Map()), before);
+});
+

@@ -11,6 +11,12 @@
  *     (the coach gets it as a pop-up).
  * The coach picks which program the exercises cover: any of the client's
  * programs, the current one to start with, or All time.
+ *
+ * For a program still running the coach's list is also where the targets
+ * are switched: every weighted exercise of the program has a Target switch
+ * (ones not done yet are listed too). Switches are only changed on screen
+ * until Save, which saves them all at once as one change to the program
+ * (the same save as the workout builder's, so upcoming days pick it up).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,11 +31,15 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
+import { tokens } from '@/lib/design-tokens';
+import { clientProgramInput } from '@/lib/db-training';
+import { toast } from '@/lib/toast';
 import type { WeightTrend } from '@/lib/db-weight';
-import type { ClientProgram, ProgressExercise, TrainingProgress } from '@/types/training';
+import type { ClientProgram, ClientWorkout, ProgressExercise, TrainingProgress } from '@/types/training';
 import { shortSpan } from '@/utils/client-program';
 import { addDays, dayShort, isLiveProgram, isTextOnly, trainingErrorMessage } from '@/utils/training';
 import { exerciseSummary, programPeriod, sparkValues, type DateWindow, type ExerciseSummary } from '@/utils/training-progress';
+import { programTargets, withTargets, type ProgramTarget } from '@/utils/training-workout';
 import { useWeightUnit } from '@/lib/weight-unit';
 import { changeInDays, changeOver, chartPoints, formatKg, weightWords, windowed } from '@/utils/weight';
 
@@ -42,6 +52,8 @@ interface ProgressViewProps {
   who?: 'client' | 'coach';
   /** Coach: the client's food targets, for the food heat maps */
   foodTargets?: FoodTargets | null;
+  /** Coach: the program was saved here (targets), so the page reloads its copy */
+  onChanged?: () => void;
 }
 
 type Filter = 'program' | 'all';
@@ -81,7 +93,7 @@ function useBodyWeight(userId: string, today: string, refreshKey: number) {
   return { ...state, reload: load };
 }
 
-export default function ProgressView({ userId, today, refreshKey = 0, who = 'client', foodTargets }: ProgressViewProps) {
+export default function ProgressView({ userId, today, refreshKey = 0, who = 'client', foodTargets, onChanged }: ProgressViewProps) {
   const [data, setData] = useState<TrainingProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   // null until the switch is touched: then "This program" when it has anything
@@ -149,6 +161,80 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     return { program: period ? rows(true) : [], all: rows(false) };
   }, [data, period, chosenProgram]);
 
+  // The coach's target switches: for the chosen program while it still runs.
+  // Without its workouts (or the list of programs) there are no switches.
+  const targetProgram =
+    who === 'coach' && choice && choice !== ALL_TIME ? programs.find((p) => p.id === choice && p.end_date >= today) ?? null : null;
+  const targetProgramId = targetProgram?.id ?? null;
+  const [programWorkouts, setProgramWorkouts] = useState<{ programId: string; list: ClientWorkout[] } | null>(null);
+  /** Switches changed and not saved yet: exercise id to on or off */
+  const [targetEdits, setTargetEdits] = useState<Map<string, boolean>>(new Map());
+  const [savingTargets, setSavingTargets] = useState(false);
+  const [targetError, setTargetError] = useState<string | null>(null);
+
+  // Another program: what was switched for the last one is dropped (the
+  // picker is held while anything waits to be saved, so nothing is lost)
+  useEffect(() => {
+    setTargetEdits(new Map());
+    setTargetError(null);
+  }, [targetProgramId]);
+
+  useEffect(() => {
+    if (!targetProgramId) return;
+    let live = true;
+    db.training
+      .listProgramWorkouts(targetProgramId)
+      .then((list) => live && setProgramWorkouts({ programId: targetProgramId, list }))
+      .catch((err) => console.error('[Progress] Program workouts failed:', err));
+    return () => {
+      live = false;
+    };
+  }, [targetProgramId, refreshKey]);
+
+  const targetWorkouts = programWorkouts && programWorkouts.programId === targetProgramId ? programWorkouts.list : null;
+  const targets = useMemo(() => (targetWorkouts ? programTargets(targetWorkouts) : null), [targetWorkouts]);
+  const targetById = useMemo(() => new Map((targets ?? []).map((t) => [t.exercise_id, t])), [targets]);
+
+  const flipTarget = (id: string) => {
+    const saved = targetById.get(id);
+    if (!saved || savingTargets) return;
+    setTargetError(null);
+    setTargetEdits((prev) => {
+      const next = new Map(prev);
+      const want = !(prev.get(id) ?? saved.state !== 'off');
+      // Back to how it is saved: nothing to save for this one
+      if (saved.state === (want ? 'on' : 'off')) next.delete(id);
+      else next.set(id, want);
+      return next;
+    });
+  };
+
+  const saveTargets = async () => {
+    if (!targetProgram || !targetWorkouts || targetEdits.size === 0 || savingTargets) return;
+    setSavingTargets(true);
+    setTargetError(null);
+    try {
+      const workouts = withTargets(clientProgramInput(targetProgram, targetWorkouts).workouts, targetEdits);
+      const result = await db.training.updateClientProgram(
+        targetProgram.id,
+        clientProgramInput(targetProgram, targetWorkouts, { workouts }),
+        targetProgram.updated_at ?? '',
+        today
+      );
+      // What was saved shows straight away; the reload that follows confirms it
+      setPrograms((list) => list.map((p) => (p.id === targetProgram.id ? { ...p, updated_at: result.updated_at } : p)));
+      setProgramWorkouts({ programId: targetProgram.id, list: withTargets(targetWorkouts, targetEdits) });
+      toast.success(targetEdits.size === 1 ? 'Target saved' : 'Targets saved');
+      setTargetEdits(new Map());
+      onChanged?.();
+    } catch (err) {
+      console.error('[Progress] Targets failed:', err);
+      setTargetError(trainingErrorMessage(err, "Couldn't save the targets. Try again."));
+    } finally {
+      setSavingTargets(false);
+    }
+  };
+
   if (error && !data) {
     return (
       <Card className={`px-4 py-10 text-center ${who === 'coach' ? 'max-w-2xl' : ''}`}>
@@ -182,6 +268,11 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   ];
   const rows = view === 'program' ? lists.program : lists.all;
   const nothingYet = lists.all.length === 0;
+  // The switches show on the program's own list; exercises of it not done yet come after the rest
+  const switching = view === 'program' && targets !== null && targets.length > 0;
+  const notDoneYet = switching ? (targets ?? []).filter((t) => !rows.some((r) => r.exercise.exercise_id === t.exercise_id)) : [];
+  const targetOn = (t: ProgramTarget) => targetEdits.get(t.exercise_id) ?? t.state !== 'off';
+  const unsaved = targetEdits.size;
 
   return (
     // A phone-sized column: on the coach's wide page it keeps rows readable
@@ -201,6 +292,8 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
                 value={choice ?? ALL_TIME}
                 onChange={(e) => setPicked(e.target.value)}
                 aria-label="Which program the exercises cover"
+                disabled={unsaved > 0}
+                title={unsaved > 0 ? 'Save or undo the target changes first' : undefined}
               >
                 {options.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -223,7 +316,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
           )}
         </div>
 
-        {rows.length === 0 ? (
+        {rows.length === 0 && notDoneYet.length === 0 ? (
           <Card className="px-4 py-8 text-center">
             <p className="text-sm font-medium text-ink">
               {nothingYet ? 'No workouts yet' : chosenProgram ? 'Nothing logged in this program' : 'Nothing logged in this program yet'}
@@ -238,18 +331,71 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
           </Card>
         ) : (
           <Card className="overflow-hidden divide-y divide-line-divider">
-            {rows.map(({ exercise, summary }) => (
-              <button
-                key={exercise.exercise_id}
-                type="button"
-                onClick={() => setOpen({ exercise, period: view === 'program' ? period : null })}
-                className="w-full flex items-center gap-4 min-h-[52px] px-4 py-2 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
-              >
-                <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{exercise.name}</span>
-                <Sparkline values={sparkValues(exercise, summary)} />
-              </button>
+            {switching && (
+              <div className="flex justify-end px-4 pt-2 pb-1.5 text-[11px] text-ink-muted" aria-hidden="true">
+                <span className="text-center" style={{ width: TARGET_COLUMN }}>
+                  Target
+                </span>
+              </div>
+            )}
+            {rows.map(({ exercise, summary }) => {
+              const target = switching ? targetById.get(exercise.exercise_id) : undefined;
+              const row = (
+                <button
+                  key={exercise.exercise_id}
+                  type="button"
+                  onClick={() => setOpen({ exercise, period: view === 'program' ? period : null })}
+                  className={`${switching ? 'flex-1 min-w-0' : 'w-full'} flex items-center gap-4 min-h-[52px] px-4 py-2 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150`}
+                >
+                  <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{exercise.name}</span>
+                  <Sparkline values={sparkValues(exercise, summary)} />
+                </button>
+              );
+              if (!switching) return row;
+              return (
+                <div key={exercise.exercise_id} className="flex items-center">
+                  {row}
+                  <TargetSwitch target={target} on={target ? targetOn(target) : false} name={exercise.name} busy={savingTargets} onFlip={flipTarget} />
+                </div>
+              );
+            })}
+            {notDoneYet.map((t) => (
+              <div key={t.exercise_id} className="flex items-center">
+                <div className="flex-1 min-w-0 flex items-center gap-4 min-h-[52px] px-4 py-2">
+                  <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{t.name}</span>
+                  <span className="shrink-0 text-xs text-ink-muted text-right" style={{ width: SPARK.width }}>
+                    Not done yet
+                  </span>
+                </div>
+                <TargetSwitch target={t} on={targetOn(t)} name={t.name} busy={savingTargets} onFlip={flipTarget} />
+              </div>
             ))}
           </Card>
+        )}
+
+        {/* Switches changed on screen wait here until they are saved together */}
+        {unsaved > 0 && (
+          <div className="sticky bottom-3 z-10 mt-3">
+            <div className="flex items-center gap-2 rounded-card border border-line bg-paper-raised shadow-card pl-4 pr-2.5 py-2.5">
+              <p className="flex-1 min-w-0 text-sm text-ink" role={targetError ? 'alert' : 'status'}>
+                {targetError ?? `${unsaved === 1 ? '1 target changed' : `${unsaved} targets changed`}. Not saved yet.`}
+              </p>
+              <Button
+                variant="text"
+                size="sm"
+                onClick={() => {
+                  setTargetEdits(new Map());
+                  setTargetError(null);
+                }}
+                disabled={savingTargets}
+              >
+                Undo
+              </Button>
+              <Button size="sm" onClick={saveTargets} disabled={savingTargets}>
+                {savingTargets ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+          </div>
         )}
       </section>
 
@@ -277,6 +423,50 @@ interface Row {
 }
 
 const SPARK = { width: 96, height: 28, pad: 3 };
+
+/** The width of the coach's Target column, so every row's small line stays in one column */
+const TARGET_COLUMN = 44;
+
+/**
+ * One exercise's target switch on the coach's list: On or Off, changed on
+ * screen only (Save saves them all). An exercise that can't have a target
+ * (not weighted, or not in the program's workouts) keeps the space empty.
+ */
+function TargetSwitch({
+  target,
+  on,
+  name,
+  busy,
+  onFlip,
+}: {
+  target: ProgramTarget | undefined;
+  on: boolean;
+  name: string;
+  busy: boolean;
+  onFlip: (exerciseId: string) => void;
+}) {
+  if (!target) return <span aria-hidden className="shrink-0 mr-4" style={{ width: TARGET_COLUMN }} />;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={`Target for ${name}`}
+      onClick={() => onFlip(target.exercise_id)}
+      disabled={busy}
+      // On wears the target's own orange, as the line in the client's workout and the builder's "Auto target on."
+      style={{
+        width: TARGET_COLUMN,
+        ...(on ? { background: tokens.colors.adherence.alert.DEFAULT, color: tokens.colors.adherence.alert.text, borderColor: tokens.colors.adherence.alert.DEFAULT } : {}),
+      }}
+      className={`shrink-0 mr-4 h-7 rounded-full text-[11px] font-semibold border transition-colors duration-150 ${
+        on ? '' : 'bg-paper-inset text-ink-muted border-line hover:bg-paper-deep'
+      } ${busy ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
+    >
+      {on ? 'On' : 'Off'}
+    </button>
+  );
+}
 
 /**
  * The last few workouts' top sets as one small line, so a list can be

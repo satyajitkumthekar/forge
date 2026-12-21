@@ -48,6 +48,8 @@ import type {
   WorkoutBlock,
   WorkoutDraft,
 } from '../types/training';
+import { draftOf } from '../utils/client-program';
+import { editableHabits } from '../utils/training-habits';
 
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -88,6 +90,21 @@ export interface ClientProgramInput {
    *  fresh uuid (newUuid()). */
   workouts: WorkoutDraft[];
 }
+
+/** A client's program as it was loaded, ready to be saved again with one
+ *  change (`patch`): everything else goes back exactly as loaded */
+export const clientProgramInput = (
+  program: ClientProgram,
+  workouts: ClientWorkout[],
+  patch: Partial<ClientProgramInput> = {}
+): ClientProgramInput => ({
+  name: program.name,
+  notes: program.notes,
+  start: program.start_date,
+  content: { phases: program.content.phases, cardio: program.content.cardio ?? null, habits: editableHabits(program.content.habits) },
+  workouts: workouts.map(draftOf),
+  ...patch,
+});
 
 const nowIso = () => new Date().toISOString();
 

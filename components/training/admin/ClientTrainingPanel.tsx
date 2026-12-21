@@ -44,13 +44,12 @@ import {
   TextButton,
 } from '@/components/training/admin/fields';
 import { db } from '@/lib/database';
-import type { ClientProgramInput } from '@/lib/db-training';
+import { clientProgramInput, type ClientProgramInput } from '@/lib/db-training';
 import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
 import type { ClientHabit, ClientProgram, ClientRepeats, ClientWorkout, RepeatingWorkout, SessionSummary, WorkoutDraft } from '@/types/training';
 import Portal from '../Portal';
 import { ClientWeights } from '@/lib/weight-unit';
-import { editableHabits } from '@/utils/training-habits';
 import {
   addDays,
   dayMonth,
@@ -183,14 +182,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
   const focusWorkouts = workouts && workouts.programId === focusProgramId ? workouts.list : null;
 
   /** The program as saved, with a change: everything else goes back exactly as loaded */
-  const inputFor = (program: ClientProgram, list: ClientWorkout[], patch: Partial<ClientProgramInput> = {}): ClientProgramInput => ({
-    name: program.name,
-    notes: program.notes,
-    start: program.start_date,
-    content: { phases: program.content.phases, cardio: program.content.cardio ?? null, habits: editableHabits(program.content.habits) },
-    workouts: list.map(draftOf),
-    ...patch,
-  });
+  const inputFor = clientProgramInput;
 
   const saveProgram = async (patch: Partial<ClientProgramInput>) => {
     if (!focus || !focusWorkouts) throw new Error('Still loading. Try again in a moment.');
@@ -516,7 +508,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
 
             {tab === 'progress' && (
               <div className="animate-fade-in">
-                <ProgressView userId={userId} today={today} who="coach" refreshKey={reloadKey} foodTargets={foodTargets} />
+                <ProgressView userId={userId} today={today} who="coach" refreshKey={reloadKey} foodTargets={foodTargets} onChanged={changed} />
               </div>
             )}
           </div>

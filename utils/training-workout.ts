@@ -499,6 +499,62 @@ export function targetNote(
   return `${start} If a set drops ${under}, do the rest at ${kg(held)}.`;
 }
 
+/** Where an exercise's target stands across a program's workouts: on every
+ *  weighted line of it, on none, or on some (set per workout in the builder) */
+export type TargetState = 'on' | 'off' | 'mixed';
+
+export interface ProgramTarget {
+  exercise_id: string;
+  name: string;
+  state: TargetState;
+}
+
+/** A line that can carry a target: a weighted exercise (not a walk's text) */
+const takesTarget = (b: Pick<WorkoutBlock, 'kind' | 'name'>): boolean => b.kind === 'weight_reps' && !isTextOnly({ kind: b.kind, name: b.name });
+
+/**
+ * The weighted exercises of a program's workouts, each once, in the order
+ * they come, with where its target stands. For the coach's list of target
+ * switches (Progress).
+ */
+export function programTargets(workouts: { blocks: WorkoutBlock[] }[]): ProgramTarget[] {
+  const seen = new Map<string, { name: string; on: number; lines: number }>();
+  for (const workout of workouts) {
+    for (const block of workout.blocks) {
+      if (!takesTarget(block)) continue;
+      const entry = seen.get(block.exercise_id) ?? { name: block.name, on: 0, lines: 0 };
+      entry.lines += 1;
+      if (block.auto_target === true) entry.on += 1;
+      seen.set(block.exercise_id, entry);
+    }
+  }
+  return [...seen].map(([exercise_id, e]) => ({
+    exercise_id,
+    name: e.name,
+    state: e.on === 0 ? 'off' : e.on === e.lines ? 'on' : 'mixed',
+  }));
+}
+
+/**
+ * The same workouts with the target switched for some exercises (exercise id
+ * to on or off): every weighted line of that exercise, in every workout.
+ * Lines of other exercises, and workouts without those exercises, come back
+ * as they were. Off is saved as no auto_target at all, like the builder.
+ */
+export function withTargets<T extends { blocks: WorkoutBlock[] }>(workouts: T[], changes: ReadonlyMap<string, boolean>): T[] {
+  return workouts.map((workout) => {
+    let touched = false;
+    const blocks = workout.blocks.map((block) => {
+      const want = changes.get(block.exercise_id);
+      if (want === undefined || !takesTarget(block) || (block.auto_target === true) === want) return block;
+      touched = true;
+      const { auto_target: _was, ...rest } = block;
+      return want ? { ...rest, auto_target: true } : rest;
+    });
+    return touched ? { ...workout, blocks } : workout;
+  });
+}
+
 // ============================================
 // THE EXERCISE LIST
 // ============================================
