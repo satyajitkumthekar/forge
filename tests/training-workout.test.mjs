@@ -55,6 +55,7 @@ import {
   restText,
   supersetPlaces,
   supersetSentence,
+  targetNote,
   tidySupersets,
   clockText,
   NAMED_REST,
@@ -610,4 +611,85 @@ test('a timer reads minutes and seconds, with hours when it gets there', () => {
   assert.equal(clockText(59.9), '0:59');
   assert.equal(clockText(3600 + 2 * 60 + 10), '1:02:10');
   assert.equal(clockText(-5), '0:00');
+});
+
+// ---------- the target line (an exercise with the target switched on)
+
+const targeted = (n, lo, hi, kg = null) => ({
+  kind: 'weight_reps',
+  auto_target: true,
+  sets: Array.from({ length: n }, () => ({ reps_min: lo, reps_max: hi, weight_kg: kg })),
+});
+const did = (kg, reps) => ({ sets: reps.map((r, i) => ({ set_index: i, reps: r, weight_kg: kg, seconds: null })) });
+const didEach = (sets) => ({ sets: sets.map(([kg, r], i) => ({ set_index: i, reps: r, weight_kg: kg, seconds: null })) });
+
+test('no target line when it is off, for a hold or bodyweight line, or the first time', () => {
+  const last = did(22.5, [8, 7, 7, 6]);
+  assert.equal(targetNote({ ...targeted(4, 6, 8), auto_target: false }, last, null), null);
+  assert.equal(targetNote({ kind: 'weight_reps', sets: targeted(4, 6, 8).sets }, last, null), null);
+  assert.equal(targetNote({ ...targeted(4, 6, 8), kind: 'reps' }, last, null), null);
+  assert.equal(targetNote({ ...targeted(4, 6, 8), kind: 'time' }, last, null), null);
+  assert.equal(targetNote(targeted(4, 6, 8), null, null), null);
+  assert.equal(targetNote(targeted(4, 6, 8), { sets: [] }, []), null);
+  assert.equal(targetNote({ ...targeted(4, 6, 8), sets: [] }, last, null), null);
+});
+
+test('the target is one more rep than the best on each set, up to the top of the range', () => {
+  assert.equal(targetNote(targeted(4, 6, 8, 22.5), did(22.5, [8, 7, 7, 6]), null), 'Target: 22.5 kg for 8, 8, 8, 7 reps. One more rep than your best.');
+  assert.equal(targetNote(targeted(3, 8, 10), did(45, [9, 8, 8]), [did(45, [9, 8, 8])]), 'Target: 45 kg for 10, 9, 9 reps. One more rep than your best.');
+  // In pounds the weight reads in pounds
+  assert.equal(targetNote(targeted(4, 6, 8), did(22.5, [8, 7, 7, 6]), null, 'lbs'), 'Target: 49.6 lbs for 8, 8, 8, 7 reps. One more rep than your best.');
+  // No weight logged: the reps alone
+  assert.equal(targetNote(targeted(2, 6, 8), did(null, [7, 6]), null), 'Target: 8, 7 reps. One more rep than your best.');
+});
+
+test('a bad day never lowers the target: it goes by the best so far at that weight', () => {
+  const earlier = [did(22.5, [7, 7, 6, 6]), did(22.5, [8, 8, 7, 6])];
+  const badDay = did(22.5, [7, 6, 6, 5]);
+  assert.equal(targetNote(targeted(4, 6, 8), badDay, [...earlier, badDay]), 'Target: 22.5 kg for 8, 8, 8, 7 reps. One more rep than your best.');
+  // Without the earlier workouts (they have not loaded) last time is all there is
+  assert.equal(targetNote(targeted(4, 6, 8), badDay, null), 'Target: 22.5 kg for 8, 7, 7, 6 reps. One more rep than your best.');
+  // A heavier day long ago does not count for today's weight
+  assert.equal(targetNote(targeted(2, 6, 8), did(20, [6, 6]), [did(25, [8, 8]), did(20, [6, 6])]), 'Target: 20 kg for 7, 7 reps. One more rep than your best.');
+});
+
+test('every set at the top, or one past it with the rest in range, says go up in weight', () => {
+  assert.equal(targetNote(targeted(4, 6, 8, 40), did(40, [8, 8, 8, 8]), null), 'Target: go up in weight. You hit 8 on every set at 40 kg. Start again from 6 reps.');
+  assert.equal(targetNote(targeted(3, 8, 10), did(40, [11, 9, 8]), null), 'Target: go up in weight. You went past 10 reps at 40 kg. Start again from 8 reps.');
+  // One past the top but another under the bottom: not yet
+  assert.equal(targetNote(targeted(3, 8, 10), did(40, [11, 9, 7]), null), 'Target: 40 kg for 10, 10, 8 reps. One more rep than your best.');
+  // The best on each set counts, even from different days
+  assert.equal(targetNote(targeted(2, 6, 8), did(40, [7, 8]), [did(40, [8, 7]), did(40, [7, 8])]), 'Target: go up in weight. You hit 8 on every set at 40 kg. Start again from 6 reps.');
+  // A single number instead of a range has nothing to start again from
+  assert.equal(targetNote(targeted(3, 8, null), did(40, [8, 8, 8]), null), 'Target: go up in weight. You hit 8 on every set at 40 kg.');
+  // With no reps planned there is no top, so the reps just climb
+  assert.equal(targetNote(targeted(2, null, null), did(20, [10, 9]), null), 'Target: 20 kg for 11, 10 reps. One more rep than your best.');
+});
+
+test('after going up, the target starts from what was done at the new weight', () => {
+  const earlier = [did(22.5, [8, 8, 8, 8])];
+  assert.equal(targetNote(targeted(4, 6, 8), did(25, [6, 6, 6, 6]), [...earlier, did(25, [6, 6, 6, 6])]), 'Target: 25 kg for 7, 7, 7, 7 reps. One more rep than your best.');
+});
+
+test('each set keeps its own weight', () => {
+  const last = didEach([[25, 7], [22.5, 8], [22.5, 7]]);
+  assert.equal(targetNote(targeted(3, 6, 8), last, [last]), 'Target: 25 kg × 8, 22.5 kg × 8, 22.5 kg × 8. One more rep than your best.');
+  const top = didEach([[25, 8], [22.5, 8]]);
+  assert.equal(targetNote(targeted(2, 6, 8), top, [top]), 'Target: go up in weight. You hit 8 on every set. Start again from 6 reps.');
+});
+
+test('a heavier weight in the plan is the target; a lighter one is not', () => {
+  // The coach wrote 25 kg, the client lifted 22.5: the target is the coach's weight, with the range as written
+  assert.equal(targetNote(targeted(3, 6, 8, 25), did(22.5, [8, 8, 8]), null), 'Target: 25 kg for 6–8 reps.');
+  // The client is past the planned weight: the target follows what they lift
+  assert.equal(targetNote(targeted(3, 6, 8, 20), did(22.5, [7, 7, 6]), null), 'Target: 22.5 kg for 8, 8, 7 reps. One more rep than your best.');
+  // One set already at the coach's weight
+  const mixed = didEach([[25, 6], [22.5, 8], [22.5, 8]]);
+  assert.equal(targetNote(targeted(3, 6, 8, 25), mixed, [mixed]), 'Target: 25 kg for 7, 6–8, 6–8 reps. One more rep than your best.');
+});
+
+test('a set that was skipped last time borrows the last set done, with no extra rep', () => {
+  assert.equal(targetNote(targeted(4, 6, 8), did(22.5, [8, 7, 7]), null), 'Target: 22.5 kg for 8, 8, 8, 7 reps. One more rep than your best.');
+  // Three of four at the top is not "every set": no go up, and nothing is one more
+  assert.equal(targetNote(targeted(4, 6, 8), did(22.5, [8, 8, 8]), null), 'Target: 22.5 kg for 8, 8, 8, 8 reps.');
 });

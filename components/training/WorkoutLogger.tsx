@@ -9,9 +9,19 @@
  * one opens; when its last set is ticked it folds about 600 ms later and the
  * next unfinished one opens. Finished ones fold to a tick and their top set;
  * the rest show their plan. An open exercise has its plan in one line and
- * two tabs: Sets (best set before today, the coach's note, the set table,
- * Add set) and How to do it (space for a future video, numbered steps, the
- * tempo in words, the coach's note, body part and equipment).
+ * two tabs: Sets (best set before today, the set table, Add set) and How to
+ * do it (space for a future video, numbered steps, the tempo in words, body
+ * part and equipment).
+ *
+ * The boxes of a set that isn't ticked yet show, faintly, what that set was
+ * last time (weight and reps, the same numbers as the "Last time" column):
+ * a straight tick saves exactly those, and typing over them saves what was
+ * typed. A first time shows the coach's plan instead, and a range of reps
+ * then has to be typed. Where the coach turned the target on for an
+ * exercise, one orange line of plain words takes the place of the best set:
+ * what to aim for today, worked out from what the client has lifted
+ * (targetNote). The boxes still show last time, never the target, so a
+ * straight tick can't save a rep that wasn't done.
  *
  * A workout's first superset is called Primary, its second Secondary and its
  * third Tertiary. Each of those is a card with its name and its rest in the
@@ -45,6 +55,7 @@ import type {
   ClientProgram,
   Exercise,
   ExerciseHistory,
+  HistorySet,
   LoggedSet,
   ProgressExercise,
   SetTarget,
@@ -86,6 +97,7 @@ import {
   nextUnfinished,
   supersetPlaces,
   supersetSentence,
+  targetNote,
   planLine,
   restSecondsFor,
   restText,
@@ -279,6 +291,29 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     },
     [today]
   );
+
+  // The target line goes by the best so far on each set, which takes every
+  // earlier workout. Asked once when the workout has a target switched on;
+  // until it answers (or if it can't) the line goes by last time alone.
+  const wantsTargets = !!session && session.status === 'planned' && session.blocks.some((b) => b.auto_target === true && b.kind === 'weight_reps');
+  const targetUser = session?.user_id;
+  useEffect(() => {
+    if (wantsTargets && targetUser) loadLastTimes(targetUser);
+  }, [wantsTargets, targetUser, loadLastTimes]);
+  /** Every earlier workout with each exercise, by exercise id, once it has loaded */
+  const thisSession = session?.id;
+  const sessionDay = session?.session_date;
+  const earlier = useMemo(() => {
+    if (!lastTimeExercises || !sessionDay) return null;
+    const out = new Map<string, { sets: HistorySet[] }[]>();
+    for (const exercise of lastTimeExercises) {
+      out.set(
+        exercise.exercise_id,
+        exercise.sessions.filter((s) => s.session_id !== thisSession && s.date <= sessionDay)
+      );
+    }
+    return out;
+  }, [lastTimeExercises, thisSession, sessionDay]);
 
   // A workout with nothing in it yet (one just started from scratch) opens
   // straight onto Add exercises
@@ -559,11 +594,16 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     // A walk has nothing to type: its tick saves the time it was given, if any
     const resolved = textOnly
       ? ({ ok: true, set: { reps: null, weight_kg: null, seconds: targetFor(block, index)?.seconds || TEXT_ONLY_SECONDS } } as const)
-      : // Typed back unchanged, the saved weight or last time's stays exactly what it was
-        resolveSetEntry(block.kind, targetFor(block, index), current, unit, [
-          existing?.weight_kg,
-          lastTimeFor(session.history[block.exercise_id]?.last, index)?.weight_kg,
-        ]);
+      : // Typed back unchanged, the saved weight or last time's stays exactly what it was.
+        // A box left blank takes the number it shows: last time's for this set.
+        resolveSetEntry(
+          block.kind,
+          targetFor(block, index),
+          current,
+          unit,
+          [existing?.weight_kg, lastTimeFor(session.history[block.exercise_id]?.last, index)?.weight_kg],
+          lastTimeFor(session.history[block.exercise_id]?.last, index)
+        );
     if (!resolved.ok) {
       setRowError(key, resolved.error);
       return;
@@ -777,9 +817,17 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
     const count = rowCount(block, session.sets, extra[block.key] ?? 0);
+    // What to aim for today, where the coach turned the target on (a workout still to do)
+    const target = session.status === 'planned' ? targetNote(block, history?.last, earlier?.get(block.exercise_id), unit) : null;
     return (
       <>
-        <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today, unit)}</div>
+        {target ? (
+          <p className="mt-3 text-[13px] leading-[1.45] tabular-nums" style={{ color: tokens.colors.alert.DEFAULT }}>
+            {target}
+          </p>
+        ) : (
+          <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today, unit)}</div>
+        )}
 
         <div className={`grid ${gridCols(block.kind)} gap-2 items-center mt-3 text-[11px] text-ink-muted`}>
           <span>Set</span>
@@ -800,6 +848,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               index={i}
               target={targetFor(block, i)}
               last={last ? shortSetText(block.kind, last, unit) : null}
+              lastSet={last}
               unit={unit}
               typed={t}
               logged={!!set}
@@ -1429,6 +1478,8 @@ interface SetRowProps {
   index: number;
   target: SetTarget | undefined;
   last: string | null;
+  /** The same set last time: what its blank boxes show, and what a straight tick saves */
+  lastSet: HistorySet | null;
   /** The unit the weight box is typed in */
   unit: WeightUnit;
   typed: Typed;
@@ -1443,12 +1494,12 @@ interface SetRowProps {
   onTick: () => void;
 }
 
-function SetRow({ kind, index, target, last, unit, typed, logged, dirty, saving, error, disabled, drop = false, onChange, onTick }: SetRowProps) {
-  // A blank box means "as targeted", so the target is the hint
+function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, onChange, onTick }: SetRowProps) {
+  // A blank box means "the number it shows": last time's for this set, else the coach's plan
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
-  const repsHint = range != null ? String(range) : 'reps';
-  const kgHint = target?.weight_kg != null ? liftText(Number(target.weight_kg), unit) : unit;
-  const secondsHint = target?.seconds != null ? String(target.seconds) : 'sec';
+  const repsHint = lastSet?.reps != null ? String(lastSet.reps) : range != null ? String(range) : 'reps';
+  const kgHint = lastSet?.weight_kg != null ? liftText(Number(lastSet.weight_kg), unit) : target?.weight_kg != null ? liftText(Number(target.weight_kg), unit) : unit;
+  const secondsHint = lastSet?.seconds != null ? String(lastSet.seconds) : target?.seconds != null ? String(target.seconds) : 'sec';
   const box = `h-10 w-full px-1 rounded-[10px] border bg-paper text-center text-[15px] font-medium text-ink tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted transition-colors duration-150 disabled:bg-paper-inset disabled:text-ink-muted ${
     error ? 'border-danger' : 'border-line'
   }`;

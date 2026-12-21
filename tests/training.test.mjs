@@ -190,6 +190,35 @@ test('a tick: blank boxes take a single-number target, a range needs the real re
     { ok: true, set: { reps: 5, weight_kg: null, seconds: null } });
 });
 
+test('a tick with blank boxes takes last time\'s numbers for that set', () => {
+  const blank = { reps: '', kg: '', seconds: '' };
+  const range = { reps_min: 6, reps_max: 8, weight_kg: null };
+  // A range used to need the reps typed: with a last time, a straight tick saves it
+  assert.deepEqual(resolveSetEntry('weight_reps', range, blank, 'kg', [], { reps: 7, weight_kg: 22.5, seconds: null }),
+    { ok: true, set: { reps: 7, weight_kg: 22.5, seconds: null } });
+  // Last time comes before the plan's own numbers
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 10, reps_max: 10, weight_kg: 60 }, blank, 'kg', [], { reps: 9, weight_kg: 62.5, seconds: null }),
+    { ok: true, set: { reps: 9, weight_kg: 62.5, seconds: null } });
+  // Whatever is typed still wins, box by box
+  assert.deepEqual(resolveSetEntry('weight_reps', range, { reps: '8', kg: '', seconds: '' }, 'kg', [], { reps: 7, weight_kg: 22.5, seconds: null }),
+    { ok: true, set: { reps: 8, weight_kg: 22.5, seconds: null } });
+  assert.deepEqual(resolveSetEntry('weight_reps', range, { reps: '', kg: '25', seconds: '' }, 'kg', [], { reps: 7, weight_kg: 22.5, seconds: null }),
+    { ok: true, set: { reps: 7, weight_kg: 25, seconds: null } });
+  // In pounds the saved weight is last time's kilograms exactly, not a rounded trip through pounds
+  assert.deepEqual(resolveSetEntry('weight_reps', range, blank, 'lbs', [], { reps: 7, weight_kg: 22.5, seconds: null }),
+    { ok: true, set: { reps: 7, weight_kg: 22.5, seconds: null } });
+  // Last time without a weight: the plan's weight, if it has one
+  assert.deepEqual(resolveSetEntry('weight_reps', { reps_min: 6, reps_max: 8, weight_kg: 20 }, blank, 'kg', [], { reps: 7, weight_kg: null, seconds: null }),
+    { ok: true, set: { reps: 7, weight_kg: 20, seconds: null } });
+  // Reps only, and holds
+  assert.deepEqual(resolveSetEntry('reps', range, blank, 'kg', [], { reps: 12, weight_kg: null, seconds: null }),
+    { ok: true, set: { reps: 12, weight_kg: null, seconds: null } });
+  assert.deepEqual(resolveSetEntry('time', { seconds: 45 }, blank, 'kg', [], { reps: null, weight_kg: null, seconds: 40 }),
+    { ok: true, set: { reps: null, weight_kg: null, seconds: 40 } });
+  // A first time has no last time: a range still needs the real number
+  assert.deepEqual(resolveSetEntry('weight_reps', range, blank, 'kg', [], null), { ok: false, error: 'Type the reps you did.' });
+});
+
 test('workout states for the calendar', () => {
   const base = { sets: [], status: 'planned' };
   assert.equal(sessionState({ ...base, session_date: '2026-12-09' }, '2026-12-09'), 'today');

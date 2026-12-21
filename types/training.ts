@@ -84,6 +84,11 @@ export interface WorkoutBlock {
   /** The first way a drop set was saved: the last set is one. Read through
    *  dropSetNumbers, which understands both. */
   drop_set?: boolean;
+  /** The coach turned the target on for this exercise (weighted ones only):
+   *  the client's workout says above the sets what to aim for today. The
+   *  words are worked out each time from what the client has lifted
+   *  (targetNote); this on/off is all that is saved. */
+  auto_target?: boolean;
 }
 
 export interface Workout {

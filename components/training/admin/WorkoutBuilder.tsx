@@ -6,10 +6,13 @@
  * its How to do it, which can be changed for this one workout (there are no
  * coach notes: the How to do it is the note). "Superset" ticks two or more
  * exercises and groups them (they move next to each other); "Drop set" marks
- * the sets of an exercise that are one. A workout's first superset is called
- * Primary, its second Secondary and its third Tertiary, by their order, and
- * each rests for as long as its name says (2 min 30 sec, 1 min 30 sec,
- * 1 min); an exercise outside those keeps a rest box of its own.
+ * the sets of an exercise that are one; "Auto target" turns on, for one
+ * weighted exercise, the orange line on the client's workout that says what
+ * to aim for today (worked out from what they have lifted: only the on/off
+ * is saved). A workout's first superset is called Primary, its second
+ * Secondary and its third Tertiary, by their order, and each rests for as
+ * long as its name says (2 min 30 sec, 1 min 30 sec, 1 min); an exercise
+ * outside those keeps a rest box of its own.
  *
  * What it changes depends on the target:
  *   template  a library workout (or your own copy of another coach's)
@@ -160,6 +163,8 @@ interface BlockDraft {
   dropSets: number[];
   /** Seconds to rest after each set, as typed; null when no rest is set */
   rest: string | null;
+  /** The client sees a target above the sets (weighted exercises) */
+  autoTarget: boolean;
   /** A text-only line (a walk): what to do, as typed in its one box */
   text: string;
 }
@@ -188,6 +193,7 @@ const toDraft = (b: WorkoutBlock, unit: WeightUnit): BlockDraft => ({
   superset: b.superset ?? null,
   dropSets: dropSetNumbers(b),
   rest: b.rest_seconds ? String(b.rest_seconds) : null,
+  autoTarget: b.auto_target === true && b.kind === 'weight_reps',
   text: isTextOnly(b) ? lineText(b) : '',
 });
 
@@ -207,6 +213,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   superset: null,
   dropSets: [],
   rest: null,
+  autoTarget: false,
   text: '',
 });
 
@@ -327,6 +334,7 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
       ...(d.superset ? { superset: d.superset } : {}),
       ...(drops.length ? { drop_sets: drops } : {}),
       ...(rest ? { rest_seconds: rest } : {}),
+      ...(d.autoTarget && d.kind === 'weight_reps' ? { auto_target: true } : {}),
     },
   };
 }
@@ -834,10 +842,11 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
       ? blockSummary(preview.value, unit)
       : `${blockSummary(preview.value, unit)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
           !name && preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
-        }`;
+        }${preview.value.auto_target ? ' · auto target' : ''}`;
   const setCount = block.vary ? block.sets.length : Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
   // A drop set on a set that is no longer there doesn't count
   const dropOn = block.kind === 'weight_reps' && block.dropSets.some((n) => n <= setCount);
+  const autoTarget = block.kind === 'weight_reps' && block.autoTarget;
 
   // How to do it, as the client reads it: the same boxes for every kind of line
   const howToBoxes = (
@@ -1070,6 +1079,18 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
             </div>
           )}
 
+          {autoTarget && (
+            <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+              <DropDot />
+              <span>
+                <span className="font-medium" style={{ color: tokens.colors.adherence.alert.text }}>
+                  Auto target on.
+                </span>{' '}
+                {clientName ?? 'The client'} sees a target above the sets, worked out from their best.
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-x-5">
             <QuietButton
               onPress={() =>
@@ -1087,6 +1108,9 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
             )}
             {block.kind === 'weight_reps' && (
               <QuietButton onPress={() => onChange({ dropSets: dropOn ? [] : [setCount] })}>{dropOn ? 'Remove drop set' : 'Drop set'}</QuietButton>
+            )}
+            {block.kind === 'weight_reps' && (
+              <QuietButton onPress={() => onChange({ autoTarget: !autoTarget })}>{autoTarget ? 'Remove auto target' : 'Auto target'}</QuietButton>
             )}
           </div>
         </div>

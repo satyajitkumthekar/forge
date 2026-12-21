@@ -519,9 +519,10 @@ export function beatLastTime(
 export type SetEntry = { reps: number | null; weight_kg: number | null; seconds: number | null };
 
 /**
- * Turn what the client typed into the set to save. A blank box means "as
- * targeted": a single-number target fills itself in; a range (8-10) or no
- * target needs the real number typed.
+ * Turn what the client typed into the set to save. A blank box means "the
+ * number it shows": last time's for that set when there was one (`last`),
+ * else the target when it is a single number. With neither (a first time
+ * with a range like 8-10, or no target) the real number has to be typed.
  */
 export function resolveSetEntry(
   kind: ExerciseKind,
@@ -530,12 +531,14 @@ export function resolveSetEntry(
   typed: { reps: string; kg: string; seconds: string },
   unit: WeightUnit = 'kg',
   /** The weight the box may already be showing (the saved set) */
-  known: Array<number | null | undefined> = []
+  known: Array<number | null | undefined> = [],
+  /** What this set was last time: the numbers its blank boxes show */
+  last: Partial<SetEntry> | null = null
 ): { ok: true; set: SetEntry } | { ok: false; error: string } {
   const t = target ?? {};
   if (kind === 'time') {
     const raw = typed.seconds.trim();
-    const seconds = raw ? parseWhole(raw) : t.seconds ?? null;
+    const seconds = raw ? parseWhole(raw) : last?.seconds ?? t.seconds ?? null;
     if (raw && seconds == null) return { ok: false, error: 'Seconds should be a whole number.' };
     if (seconds == null) return { ok: false, error: 'Type the seconds you held.' };
     if (seconds < 1 || seconds > LIMITS.secondsMax) return { ok: false, error: 'Seconds should be between 1 and 86400.' };
@@ -543,7 +546,7 @@ export function resolveSetEntry(
   }
 
   const rawReps = typed.reps.trim();
-  const reps = rawReps ? parseWhole(rawReps) : singleReps(t);
+  const reps = rawReps ? parseWhole(rawReps) : last?.reps ?? singleReps(t);
   if (rawReps && reps == null) return { ok: false, error: 'Reps should be a whole number.' };
   if (reps == null) return { ok: false, error: 'Type the reps you did.' };
   if (reps > LIMITS.repsMax) return { ok: false, error: 'Reps go up to 1000.' };
@@ -553,7 +556,7 @@ export function resolveSetEntry(
   const rawKg = typed.kg.trim();
   const shown = rawKg ? parseDecimal(rawKg) : null;
   if (rawKg && shown == null) return { ok: false, error: `Weight should be a number, like ${unit === 'lbs' ? '135' : '62.5'}.` };
-  const weight = shown != null ? typedWeightKg(shown, unit, [...known, t.weight_kg]) : t.weight_kg ?? null;
+  const weight = shown != null ? typedWeightKg(shown, unit, [...known, t.weight_kg]) : last?.weight_kg ?? t.weight_kg ?? null;
   if (weight != null && weight > LIMITS.weightMax) return { ok: false, error: `Weight goes up to ${unit === 'lbs' ? '2200 lbs' : '1000 kg'}.` };
   return { ok: true, set: { reps, weight_kg: weight, seconds: null } };
 }
