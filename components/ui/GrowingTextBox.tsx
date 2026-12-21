@@ -1,7 +1,8 @@
 /**
  * GrowingTextBox - the box food is typed into. Long text wraps onto the
  * next line and the box grows with it, up to five lines; after that it
- * scrolls inside, like any chat box.
+ * scrolls inside, like any chat box. It has no edge or fill of its own:
+ * it sits inside the Composer, whose white box is the frame.
  *
  * It still behaves like a one-line box: Enter sends the form it sits in
  * (exactly when the form's Send button would), and typed or pasted text
@@ -15,9 +16,9 @@ const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLa
 
 // Size, padding, border and type shared by the box, its one-line hint and
 // the hidden copy used for measuring, so all three line up exactly. One
-// line comes to 44px, the height of the buttons beside it, and the 22px
-// corners make that one line a pill (a taller box keeps round corners).
-const SHAPE = 'w-full px-4 py-[9px] border rounded-[22px] text-base';
+// line comes to 38px, the height of the buttons beside it. The border is
+// see-through; it stays so the measuring maths is the same as ever.
+const SHAPE = 'w-full px-1 py-[6px] border border-transparent rounded-ctrl text-base';
 
 interface GrowingTextBoxProps {
   value: string;
@@ -124,7 +125,7 @@ export default function GrowingTextBox({
         enterKeyHint="send"
         aria-label={placeholder}
         disabled={disabled}
-        className={`${SHAPE} block resize-none overflow-hidden border-line focus:outline-none focus:ring-1 focus:ring-ink-muted bg-paper-raised text-ink transition duration-150`}
+        className={`${SHAPE} block resize-none overflow-hidden bg-transparent text-ink focus:outline-none`}
       />
 
       {/* The hint, kept to one line with an ellipsis on narrow screens
@@ -132,7 +133,7 @@ export default function GrowingTextBox({
       {!value && placeholder && (
         <span
           aria-hidden="true"
-          className={`${SHAPE} absolute left-0 top-0 border-transparent truncate select-none pointer-events-none text-ink-muted`}
+          className={`${SHAPE} absolute left-0 top-0 truncate select-none pointer-events-none text-ink-muted`}
         >
           {placeholder}
         </span>

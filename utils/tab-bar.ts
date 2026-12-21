@@ -20,3 +20,17 @@ export const useTabBarShown = () => useContext(TabBarShownContext);
 export const ProgramAccessContext = createContext<ProgramAccess>('checking');
 
 export const useProgramAccess = () => useContext(ProgramAccessContext);
+
+/**
+ * The pages the bar leads to, in order, for this person. On a wide screen
+ * the bottom bar gives way to a top bar (components/nav/TopBar.tsx), which
+ * reads them here. Empty when there is nothing to switch between.
+ */
+export interface NavTab {
+  href: '/' | '/train' | '/analytics';
+  label: string;
+}
+
+export const NavTabsContext = createContext<NavTab[]>([]);
+
+export const useNavTabs = () => useContext(NavTabsContext);

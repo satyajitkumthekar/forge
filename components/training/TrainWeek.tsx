@@ -144,7 +144,7 @@ export default function TrainWeek({
                   <div
                     aria-current={isToday ? 'date' : undefined}
                     className={`mx-auto mt-0.5 h-7 w-7 rounded-full flex items-center justify-center text-sm tabular-nums ${
-                      isToday ? 'bg-ink text-white font-semibold' : 'text-ink-soft'
+                      isToday ? 'bg-ink text-ink-on font-semibold' : 'text-ink-soft'
                     }`}
                   >
                     {Number(day.slice(8, 10))}

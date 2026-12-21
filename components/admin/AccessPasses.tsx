@@ -118,7 +118,7 @@ export default function AccessPasses({
                   <button
                     onClick={() => onToggleActive(pass)}
                     disabled={busyId === pass.id}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                    className={`px-3 py-1.5 rounded-pill text-xs font-semibold transition-all ${
                       pass.active
                         ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                         : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'

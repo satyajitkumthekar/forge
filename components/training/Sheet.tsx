@@ -61,7 +61,7 @@ export default function Sheet({ open, title, subtitle, onClose, children, footer
             <div className="w-9 h-1 rounded-full bg-line-strong mx-auto mt-2 shrink-0" />
             <div className="flex items-start justify-between gap-3 pl-5 pr-4 pt-3 pb-2 shrink-0">
               <div className="min-w-0 pt-0.5">
-                <h2 className="text-[17px] font-semibold tracking-[-0.01em] leading-snug text-ink break-words">{title}</h2>
+                <h2 className="t-title-sm break-words">{title}</h2>
                 {subtitle && <div className="text-xs text-ink-muted mt-px">{subtitle}</div>}
               </div>
               <Button variant="text" onClick={close} disabled={busy} className="-mt-2.5 -mr-1 px-1 shrink-0">

@@ -1,16 +1,16 @@
 /**
  * Totals Component - Daily Macro Progress
- * The day's calories and protein as two rings, each with the amount and its
- * target inside and its name underneath. Each ring shows only when staff let
- * this person see that number.
+ * The day's calories and protein as two big numbers side by side, each with
+ * its name above, its target beside it and a thin bar underneath. Each shows
+ * only when staff let this person see that number.
  *
- * Ring colour: ink when on track, ochre when a little off, a deeper orange
+ * Bar colour: ink when on track, ochre when a little off, a deeper orange
  * when further off, red when well off. The rules for when each applies are
  * unchanged from the original design (see getCalorieStatus and
- * getProteinStatus); only the colours they map to changed.
+ * getProteinStatus); only how they are drawn changed.
  *
  * OptionalTotals is the day's optional carbs, fat and saturated fat: one quiet line that
- * sits under the rings, with no ring, target or status colour of its own.
+ * sits under the numbers, with no bar, target or status colour of its own.
  */
 
 import React from 'react';
@@ -45,7 +45,7 @@ export function OptionalTotals({ entries, visibility }: { entries: FoodEntry[]; 
   if (!summary) return null;
 
   return (
-    <div className="mt-2 text-center text-xs text-ink-muted tabular-nums animate-fade-in">
+    <div className="mt-3 text-[13px] text-ink-muted tabular-nums animate-fade-in">
       {optionalTotalLine({ carbs, fat, saturated_fat }, summary.keys)}
       {summary.note && <span>, {summary.note}</span>}
     </div>
@@ -79,15 +79,9 @@ const PROTEIN_WORDS: Record<Status, string> = {
   danger: 'very low',
 };
 
-// Ring geometry, as in the Track mockup: 96px across, a 6px stroke
-const SIZE = 96;
-const STROKE = 6;
-const RADIUS = 41;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-
 const formatNumber = (n: number) => n.toLocaleString('en-US');
 
-interface RingProps {
+interface StatProps {
   /** 0 to 100 */
   percentage: number;
   color: string;
@@ -97,41 +91,21 @@ interface RingProps {
   description: string;
 }
 
-function Ring({ percentage, color, value, target, label, description }: RingProps) {
+function Stat({ percentage, color, value, target, label, description }: StatProps) {
   return (
-    <div className="flex flex-col items-center">
-      <div className="relative" style={{ width: SIZE, height: SIZE }}>
-        <svg
-          width={SIZE}
-          height={SIZE}
-          viewBox={`0 0 ${SIZE} ${SIZE}`}
-          role="img"
-          aria-label={description}
-          className="-rotate-90"
-        >
-          <circle cx={SIZE / 2} cy={SIZE / 2} r={RADIUS} fill="none" stroke={tokens.colors.paper.deep} strokeWidth={STROKE} />
-          <circle
-            cx={SIZE / 2}
-            cy={SIZE / 2}
-            r={RADIUS}
-            fill="none"
-            stroke={color}
-            strokeWidth={STROKE}
-            strokeLinecap="round"
-            strokeDasharray={CIRCUMFERENCE}
-            strokeDashoffset={CIRCUMFERENCE - (percentage / 100) * CIRCUMFERENCE}
-            // A round cap would leave a dot at the top of an empty ring
-            opacity={percentage > 0 ? 1 : 0}
-            className="transition-all duration-500"
-          />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center" aria-hidden="true">
-          <span className="text-[17px] font-semibold tracking-[-0.01em] leading-tight tabular-nums text-ink">{value}</span>
-          <span className="text-[11px] leading-tight tabular-nums text-ink-muted">{target}</span>
-        </div>
-      </div>
-      <div className="mt-1.5 text-xs text-ink-muted" aria-hidden="true">
+    <div role="img" aria-label={description} className="min-w-0">
+      <div className="text-[13px] text-ink-muted" aria-hidden="true">
         {label}
+      </div>
+      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-[7px]" aria-hidden="true">
+        <span className="t-num">{value}</span>
+        <span className="text-[13px] tabular-nums text-ink-muted whitespace-nowrap">{target}</span>
+      </div>
+      <div className="mt-2.5 h-1 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
+        <div
+          className="h-full rounded-full transition-[width,background-color] duration-500"
+          style={{ width: `${percentage}%`, backgroundColor: color }}
+        />
       </div>
     </div>
   );
@@ -216,9 +190,9 @@ export default function Totals({
     `${name} ${amount} of ${target}${word ? `, ${word}` : ''}`;
 
   return (
-    <div className="flex items-start justify-center gap-11">
+    <div className="grid grid-cols-2 gap-x-[22px]">
       {visibility.calories && (
-        <Ring
+        <Stat
           percentage={caloriePercentage}
           color={STATUS[calorieStatus]}
           value={formatNumber(shownCalories)}
@@ -234,7 +208,7 @@ export default function Totals({
       )}
 
       {visibility.protein && (
-        <Ring
+        <Stat
           percentage={proteinPercentage}
           color={STATUS[proteinStatus]}
           value={`${shownProtein}g`}

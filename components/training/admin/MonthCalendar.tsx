@@ -282,11 +282,11 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                     aria-label={`${dayTitle(date)}${sessions.length ? `, ${sessions.length} workout${sessions.length === 1 ? '' : 's'}` : ''}`}
                     className={`relative min-h-[64px] md:min-h-[100px] p-1.5 md:p-2 text-left align-top flex flex-col transition-colors duration-150 ${
                       inMonth(date) ? 'bg-paper-raised' : 'bg-[#F8F6F1]'
-                    } ${chosen ? 'shadow-[inset_0_0_0_1.5px_#141414] z-[1]' : 'hover:bg-paper-inset/60'}`}
+                    } ${chosen ? 'shadow-[inset_0_0_0_1.5px_rgb(var(--c-ink))] z-[1]' : 'hover:bg-paper-inset/60'}`}
                   >
                     <span
                       className={`w-[22px] h-[22px] inline-flex items-center justify-center rounded-full text-xs font-medium tabular-nums ${
-                        isToday ? 'bg-ink text-white' : inMonth(date) ? 'text-ink' : 'text-[#9A958C]'
+                        isToday ? 'bg-ink text-ink-on' : inMonth(date) ? 'text-ink' : 'text-ink-faint'
                       }`}
                     >
                       {Number(date.slice(8))}
@@ -520,7 +520,7 @@ function HabitBox({ done, missed }: { done: boolean; missed: boolean }) {
   if (done) {
     return (
       <span className="w-3.5 h-3.5 shrink-0 rounded-[4px] bg-ink flex items-center justify-center" aria-hidden="true">
-        <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
+        <svg className="w-2.5 h-2.5 text-ink-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 12.5l4.5 4.5L19 7.5" />
         </svg>
       </span>

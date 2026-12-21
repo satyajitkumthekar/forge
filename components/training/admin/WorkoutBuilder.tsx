@@ -1067,7 +1067,7 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
                     aria-pressed={on}
                     aria-label={`Set ${n}`}
                     onClick={() => onChange({ dropSets: on ? block.dropSets.filter((x) => x !== n) : [...block.dropSets, n].sort((a, b) => a - b) })}
-                    className={`h-8 min-w-[32px] px-2 rounded-full border text-[13px] tabular-nums transition-colors duration-150 ${
+                    className={`h-8 min-w-[32px] px-2 rounded-pill border text-[13px] tabular-nums transition-colors duration-150 ${
                       on ? 'font-medium' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
                     }`}
                     style={on ? { borderColor: tokens.colors.alert.DEFAULT, background: tokens.colors.alert.soft, color: tokens.colors.adherence.alert.text } : undefined}

@@ -298,8 +298,8 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                     <button
                       key={p}
                       onClick={() => setPart(p)}
-                      className={`shrink-0 min-h-[32px] px-3 rounded-full text-xs font-medium border transition-colors duration-150 ${
-                        part === p ? 'border-ink text-ink shadow-[inset_0_0_0_0.5px_#141414]' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
+                      className={`shrink-0 min-h-[32px] px-3 rounded-pill text-xs font-medium border transition-colors duration-150 ${
+                        part === p ? 'border-ink text-ink shadow-[inset_0_0_0_0.5px_rgb(var(--c-ink))]' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
                       }`}
                     >
                       {p}
@@ -337,7 +337,7 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
                             </span>
                           </span>
                           {!exercise.is_builtin && (
-                            <span className="shrink-0 rounded-full bg-paper-inset border border-line px-2 py-0.5 text-[10px] font-semibold text-ink-soft">Custom</span>
+                            <span className="shrink-0 rounded-pill bg-paper-inset border border-line px-2 py-0.5 text-[10px] font-semibold text-ink-soft">Custom</span>
                           )}
                         </button>
                       ))}

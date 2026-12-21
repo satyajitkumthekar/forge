@@ -10,6 +10,7 @@ import { Platform } from 'react-native';
 import './global.css';
 
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
+import { tokens } from '../lib/design-tokens';
 import { db } from '@/lib/database';
 import ToastHost from '@/components/ui/Toast';
 
@@ -21,6 +22,13 @@ export {
 export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
   initialRouteName: '(tabs)',
+};
+
+// The page behind every screen is the app's own paper colour, not the
+// navigation library's default grey.
+const APP_THEME = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: tokens.colors.paper.DEFAULT, card: tokens.colors.paper.DEFAULT },
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -145,7 +153,7 @@ function RootLayoutNav() {
   }
 
   return (
-    <ThemeProvider value={DefaultTheme}>
+    <ThemeProvider value={APP_THEME}>
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
       </Head>

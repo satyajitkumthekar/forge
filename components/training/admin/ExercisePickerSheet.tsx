@@ -139,8 +139,8 @@ export default function ExercisePickerSheet({ open, exercises, onClose, onPick, 
                 type="button"
                 onClick={() => setPart(p)}
                 aria-pressed={on}
-                className={`h-8 px-3 shrink-0 rounded-full border text-[13px] whitespace-nowrap transition-colors duration-150 ${
-                  on ? 'bg-ink border-ink text-white' : 'border-line text-ink-soft hover:bg-paper-inset'
+                className={`h-8 px-3 shrink-0 rounded-pill border text-[13px] whitespace-nowrap transition-colors duration-150 ${
+                  on ? 'bg-ink border-ink text-ink-on' : 'border-line text-ink-soft hover:bg-paper-inset'
                 }`}
               >
                 {p}
@@ -202,7 +202,7 @@ export default function ExercisePickerSheet({ open, exercises, onClose, onPick, 
                 </span>
                 <span
                   className={`h-[22px] w-[22px] shrink-0 rounded-full flex items-center justify-center transition-colors duration-150 ${
-                    on ? 'bg-ink text-white' : 'border-[1.5px] border-line-strong text-transparent'
+                    on ? 'bg-ink text-ink-on' : 'border-[1.5px] border-ink-faint text-transparent'
                   }`}
                   aria-hidden="true"
                 >

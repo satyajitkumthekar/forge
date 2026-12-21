@@ -27,7 +27,7 @@ interface CalendarSheetProps {
 const CALENDAR_CACHE_TTL = 5 * 60 * 1000;
 
 const STATUS_CLASSES: Record<DayStatus, string> = {
-  good: 'bg-accent-500 text-white font-semibold',
+  good: 'bg-ink text-ink-on font-semibold',
   warn: 'bg-warn text-white font-semibold',
   alert: 'bg-alert text-white font-semibold',
   danger: 'bg-danger text-white font-semibold',
@@ -35,7 +35,7 @@ const STATUS_CLASSES: Record<DayStatus, string> = {
 };
 
 // Calories hidden by the coach: a logged day carries no over/under signal
-const LOGGED_CLASS = 'bg-ink text-white font-semibold';
+const LOGGED_CLASS = 'bg-ink text-ink-on font-semibold';
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 

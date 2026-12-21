@@ -1,6 +1,6 @@
 /**
  * PageTabs - the Admin page's top-level tabs (Clients, Library, Manage).
- * The same light look as SegmentedControl (inset track, the chosen tab cream
+ * The same light look as SegmentedControl (inset track, the chosen tab white
  * with a hairline ring), with an optional count on a tab (people waiting for
  * access on Manage).
  */
@@ -23,7 +23,7 @@ interface PageTabsProps<T extends string> {
 
 export default function PageTabs<T extends string>({ tabs, value, onChange }: PageTabsProps<T>) {
   return (
-    <div role="tablist" className="inline-flex rounded-full bg-paper-inset p-[3px]">
+    <div role="tablist" className="inline-flex rounded-ctrl bg-paper-inset p-[3px]">
       {tabs.map((tab) => {
         const selected = tab.value === value;
         return (
@@ -32,7 +32,7 @@ export default function PageTabs<T extends string>({ tabs, value, onChange }: Pa
             role="tab"
             aria-selected={selected}
             onClick={() => onChange(tab.value)}
-            className={`h-[30px] px-3.5 rounded-full text-[13px] font-medium inline-flex items-center gap-1.5 transition duration-150 ${
+            className={`h-[30px] px-3.5 rounded-lg text-[13px] font-medium inline-flex items-center gap-1.5 transition duration-150 ${
               selected ? 'bg-paper-raised text-ink ring-1 ring-line' : 'text-ink-muted hover:text-ink'
             }`}
           >

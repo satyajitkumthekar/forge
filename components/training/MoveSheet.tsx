@@ -97,8 +97,8 @@ export default function MoveSheet({ session, userId, today, marked, onClose, onM
                 onClick={() => setDate(day)}
                 disabled={day === session.session_date}
                 aria-pressed={active}
-                className={`h-8 px-3 rounded-full border text-[13px] transition-colors duration-150 disabled:text-ink-faint disabled:cursor-not-allowed ${
-                  active ? 'bg-ink border-ink text-white' : 'border-line text-ink-soft hover:bg-paper-inset'
+                className={`h-8 px-3 rounded-pill border text-[13px] transition-colors duration-150 disabled:text-ink-faint disabled:cursor-not-allowed ${
+                  active ? 'bg-ink border-ink text-ink-on' : 'border-line text-ink-soft hover:bg-paper-inset'
                 }`}
               >
                 {offset === 0 ? 'Today' : 'Tomorrow'}

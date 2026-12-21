@@ -1,15 +1,18 @@
 /**
  * MacroTable Component - the day's food log
- * One flat card per meal segment ("Meal 1, 2, 3"), its foods split by
- * dividers, under a one-line header with its time and totals. Tapping a
- * meal's header (or its "Add to this meal" words) pins it as the target for
- * the next log; in selection mode it selects the whole meal. Rows keep their
- * small duplicate and delete icons, drawn faint.
- * Optional selection mode lets the user save entries as a reusable meal.
+ * One white card per meal segment ("Meal 1, 2, 3"), its foods split by
+ * dividers, under a small label with its time on the left and its totals on
+ * the right. The last line of a card, "Add to this meal", pins that meal as
+ * the target for the next log (tapping the label does the same); in
+ * selection mode the label selects the whole meal.
+ *
+ * A food row is just its name and numbers. Tapping it opens it: the note of
+ * how the AI worked it out (if it has one), the photo it was logged from (if
+ * any, kept 30 days, see utils/food-photos.ts), and its actions as plain
+ * words: Duplicate, Save as meal, Delete. "Save as meal" starts selection
+ * mode with that food ticked, to save foods as a reusable meal.
  * While the AI works on a log, its place in the list shows the working
- * (WorkingBlock). Once saved, a food the AI analysed opens a short note of
- * how it was worked out when its name is tapped; a food logged from a photo
- * shows that photo there too (kept 30 days, see utils/food-photos.ts).
+ * (WorkingBlock).
  */
 
 import React, { useMemo, useState } from 'react';
@@ -78,14 +81,13 @@ function MealHeader({ meal, isAutoTarget, isPinned, selecting, onClick, visibili
   // Only once every food in the meal has the numbers (a row still loading,
   // or an older food without them, would make this a partial total)
   const optional = groupOptionalLine(meal.entries, visibility);
-  // "8:12 AM · 445 kcal · 37g", each part kept whole if the line wraps
-  const meta = [
-    time,
+  // "445 kcal · 37g", each part kept whole if the line wraps
+  const totals = [
     visibility.calories ? `${shownCalories.toLocaleString('en-US')} kcal` : null,
     visibility.protein ? `${shownProtein}g` : null,
   ]
     .filter(Boolean)
-    .map((part) => (part as string).replace(/ /g, ' '))
+    .map((part) => (part as string).replace(/ /g, ' '))
     .join(' · ');
 
   return (
@@ -107,40 +109,29 @@ function MealHeader({ meal, isAutoTarget, isPinned, selecting, onClick, visibili
             ? `Meal ${meal.number}, ${time}. Your next item goes here. Tap to cancel`
             : `Meal ${meal.number}, ${time}. Add to this meal`
       }
-      className="flex items-baseline justify-between gap-3 px-0.5 pt-3.5 pb-1.5 cursor-pointer select-none rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
+      className="px-0.5 pt-[18px] pb-2 cursor-pointer select-none rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
     >
-      <div className="min-w-0">
-        <div className="text-xs text-ink-muted tabular-nums">
+      <div className="flex items-baseline gap-2">
+        <span className="t-label whitespace-nowrap">
           {isAutoTarget && !selecting && (
             <span
               className="inline-block w-1.5 h-1.5 mr-1.5 rounded-full bg-ink align-[2px] animate-fade-in"
               aria-hidden="true"
             />
           )}
-          <span className="text-[13px] font-semibold text-ink">Meal {meal.number}</span> · {meta}
-        </div>
-        {optional && <div className="mt-0.5 text-xs text-ink-muted tabular-nums animate-fade-in">{optional}</div>}
+          Meal {meal.number}
+        </span>
+        <span className="text-[13px] text-ink-muted tabular-nums whitespace-nowrap">{time}</span>
+        {/* In selection mode the label is the way to take the whole meal */}
+        {selecting ? (
+          <span className="ml-auto text-[13px] font-medium text-ink-soft whitespace-nowrap">Select meal</span>
+        ) : (
+          totals && <span className="ml-auto text-[13px] text-ink-muted tabular-nums text-right">{totals}</span>
+        )}
       </div>
-
-      {/* The whole header is the tap target; the words name the action */}
-      {selecting ? (
-        <span className="text-xs font-medium text-ink-muted whitespace-nowrap">Select meal</span>
-      ) : (
-        !isAutoTarget && (
-          <span
-            key={isPinned ? 'pinned' : 'add'}
-            className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap flex-shrink-0 animate-fade-in transition-colors duration-150 ${
-              isPinned ? 'text-ink' : 'text-ink-soft'
-            }`}
-          >
-            {isPinned && (
-              <svg className="w-3 h-3 flex-shrink-0 self-center" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.75} d="M5 13l4 4L19 7" />
-              </svg>
-            )}
-            {isPinned ? 'Adding here' : 'Add to this meal'}
-          </span>
-        )
+      {/* With the totals, under them on the right */}
+      {optional && !selecting && (
+        <div className="mt-0.5 text-right text-xs text-ink-muted tabular-nums animate-fade-in">{optional}</div>
       )}
     </div>
   );
@@ -171,7 +162,7 @@ export default function MacroTable({
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
-  // Foods whose note of how they were worked out is open
+  // Foods that are open: their note, photo and actions show under the row
   const [openNotes, setOpenNotes] = useState<Set<string>>(new Set());
   const toggleNote = (entryId: string) =>
     setOpenNotes((prev) => {
@@ -182,7 +173,7 @@ export default function MacroTable({
     });
 
   // The photo a food was logged from sits under its note. Links are only
-  // asked for once a note is open, so a closed log costs nothing.
+  // asked for once a row is open, so a closed log costs nothing.
   const openPhotoPaths = useMemo(() => {
     if (selecting) return [];
     const paths = new Set<string>();
@@ -201,7 +192,7 @@ export default function MacroTable({
   // same photo.
   const renderPhoto = (entry: FoodEntry, path: string, mealNumber: number, underNote: boolean) => {
     const url = photoUrls[path];
-    const gap = underNote ? 'mt-2' : 'mt-0.5';
+    const gap = underNote ? 'mt-2' : '';
     if (url === undefined) return <Skeleton className={`${gap} w-11 h-11 rounded-ctrl`} />;
     // The file is gone. Under a note there is nothing to add; on its own,
     // say so rather than open onto nothing.
@@ -232,8 +223,9 @@ export default function MacroTable({
 
   const canSelect = onSaveAsMeal !== undefined && entries.length >= 2;
 
-  const startSelecting = () => {
-    setSelectedIds(new Set());
+  // "Save as meal" on a food: selection mode, with that food already ticked
+  const startSelecting = (entryId: string) => {
+    setSelectedIds(new Set([entryId]));
     setSelecting(true);
   };
 
@@ -302,24 +294,24 @@ export default function MacroTable({
       <li
         key={entry.id}
         aria-busy="true"
-        className="flex items-center pl-3.5 pr-0.5 min-h-[46px] animate-entry-in"
+        className="flex items-center gap-2.5 px-3.5 min-h-[52px] animate-entry-in"
       >
-        <div className="flex-1 min-w-0 py-[7px] pr-2">
+        <div className="flex-1 min-w-0 py-2">
           <div className="flex items-center gap-2">
             <svg className="animate-spin h-3.5 w-3.5 flex-shrink-0 text-ink-faint" viewBox="0 0 24 24" aria-hidden="true">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
             </svg>
-            <span className="text-sm text-ink-muted leading-[1.3] break-words min-w-0">{entry.name}</span>
+            <span className="text-[15px] text-ink-muted leading-[1.3] break-words min-w-0">{entry.name}</span>
           </div>
           {/* Indented past the spinner so it sits where the line will */}
           {showsOptional(visibility) && <Skeleton className="mt-1.5 ml-[22px] h-3 w-28" />}
         </div>
 
         {(visibility.calories || visibility.protein) && (
-          <div className="flex items-center shrink-0" aria-hidden="true">
+          <div className="flex items-center gap-2 shrink-0" aria-hidden="true">
             {visibility.calories && (
-              <span className="w-[38px] flex justify-end">
+              <span className="w-[34px] flex justify-end">
                 <Skeleton className="h-3.5 w-7" />
               </span>
             )}
@@ -331,8 +323,8 @@ export default function MacroTable({
           </div>
         )}
 
-        {/* Same width as the duplicate/delete pair so columns stay aligned */}
-        <div className="w-[66px] shrink-0" aria-hidden="true" />
+        {/* Same width as a row's arrow so the columns stay aligned */}
+        <div className="w-3.5 shrink-0" aria-hidden="true" />
       </li>
     );
   };
@@ -342,132 +334,108 @@ export default function MacroTable({
     const isSelected = selectedIds.has(entry.id);
     const optional = optionalLine(entry, visibility);
     // How the AI worked this food out (the portion, and anything else it
-    // assumed). Opened by tapping the food's name; shortcuts and older rows
-    // have none, so their name stays plain text.
+    // assumed). Shortcuts and older rows have none.
     const note = selecting ? null : workedOutLine(entry.analysis);
-    // The photo it was logged from opens with the note (or on its own)
+    // The photo it was logged from
     const photoPath = selecting ? null : photoPathOf(entry);
-    const opens = note !== null || photoPath !== null;
-    const noteOpen = opens && openNotes.has(entry.id);
+    const isOpen = !selecting && openNotes.has(entry.id);
     const landedAt = landed.indexOf(entry.id);
-    // The name split before its last word, which the arrow is kept beside.
-    // A very long last word is left free to wrap rather than overflow.
-    const lastSpace = entry.name.lastIndexOf(' ');
-    const nameHead = lastSpace >= 0 ? entry.name.slice(0, lastSpace + 1) : '';
-    const nameTail = lastSpace >= 0 ? entry.name.slice(lastSpace + 1) : entry.name;
-    const nameGlued = nameTail.length <= 24;
+
+    const numbers = (visibility.calories || visibility.protein) && (
+      <span className="flex items-baseline gap-2 shrink-0 tabular-nums">
+        {visibility.calories && (
+          <span className="min-w-[34px] text-right text-[15px] font-medium text-ink">{entry.calories}</span>
+        )}
+        {visibility.protein && (
+          <span className="min-w-[36px] text-right text-[13px] text-ink-muted">{entry.protein}g</span>
+        )}
+      </span>
+    );
+    const words = (
+      <span className="flex-1 min-w-0 py-2">
+        <span className="block text-[15px] text-ink leading-[1.3] break-words">{entry.name}</span>
+        {optional && <span className="block mt-px text-xs text-ink-muted tabular-nums">{optional}</span>}
+      </span>
+    );
+
     return (
       <li
         key={entry.id}
-        onClick={selecting ? () => toggleSelected(entry.id) : undefined}
         style={landedAt > 0 ? { animationDelay: `${landedAt * LANDING_STEP_MS}ms` } : undefined}
-        className={`animate-entry-in transition-colors duration-150 ${
-          selecting ? 'cursor-pointer active:bg-paper-inset/60' : ''
-        } ${isSelected ? 'bg-paper-inset/60' : ''}`}
+        className={`animate-entry-in transition-colors duration-150 ${isSelected ? 'bg-paper-inset/60' : ''}`}
       >
-        <div className="flex items-center pl-3.5 pr-0.5 min-h-[46px]">
-          {opens ? (
-            <button
-              type="button"
-              onClick={() => toggleNote(entry.id)}
-              aria-expanded={noteOpen}
-              aria-label={`${entry.name}. ${noteOpen ? 'Hide' : 'Show'} ${note !== null ? 'how this was worked out' : 'the photo'}`}
-              className="flex-1 min-w-0 py-[7px] pr-2 text-left rounded-ctrl outline-none focus-visible:ring-1 focus-visible:ring-ink-muted"
+        {selecting ? (
+          // Selection mode: the whole row ticks the food
+          <button
+            type="button"
+            onClick={() => toggleSelected(entry.id)}
+            role="checkbox"
+            aria-checked={isSelected}
+            aria-label={isSelected ? `Deselect ${entry.name}` : `Select ${entry.name}`}
+            className="w-full flex items-center gap-2.5 px-3.5 min-h-[52px] text-left outline-none active:bg-paper-inset/60 focus-visible:bg-paper-inset/60 transition-colors duration-150"
+          >
+            {words}
+            {numbers}
+            <span
+              className={`w-5 h-5 shrink-0 rounded-full border flex items-center justify-center transition duration-150 ${
+                isSelected ? 'bg-ink border-ink' : 'bg-paper-raised border-line-strong'
+              }`}
+              aria-hidden="true"
             >
-              {/* The arrow stays with the last word, so a long name never
-                  leaves it on a line of its own */}
-              <span className="text-sm text-ink leading-[1.3] break-words">
-                {nameHead}
-                <span className={nameGlued ? 'whitespace-nowrap' : undefined}>
-                  {nameTail}
-                  <svg
-                    className={`inline-block align-[-2px] ml-1 w-3.5 h-3.5 text-ink-faint transition-transform duration-150 ${
-                      noteOpen ? 'rotate-180' : ''
-                    }`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </span>
-              </span>
-              {optional && <span className="block mt-0.5 text-xs text-ink-muted tabular-nums">{optional}</span>}
-            </button>
-          ) : (
-            <div className="flex-1 min-w-0 py-[7px] pr-2">
-              <div className="text-sm text-ink leading-[1.3] break-words">{entry.name}</div>
-              {optional && <div className="mt-0.5 text-xs text-ink-muted tabular-nums">{optional}</div>}
-            </div>
-          )}
-
-          {(visibility.calories || visibility.protein) && (
-            <div className="flex items-baseline shrink-0 tabular-nums">
-              {visibility.calories && (
-                <span className="min-w-[38px] text-right text-sm font-medium text-ink">{entry.calories}</span>
+              {isSelected && (
+                <svg className="w-3 h-3 text-ink-on" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                </svg>
               )}
-              {visibility.protein && (
-                <span className="min-w-[36px] pl-1 text-right text-[13px] text-ink-muted">{entry.protein}g</span>
-              )}
-            </div>
-          )}
-
-          {selecting ? (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleSelected(entry.id);
-              }}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-ctrl transition duration-150"
-              role="checkbox"
-              aria-checked={isSelected}
-              aria-label={isSelected ? `Deselect ${entry.name}` : `Select ${entry.name}`}
+            </span>
+          </button>
+        ) : (
+          // The row opens: its note, its photo and what can be done with it
+          <button
+            type="button"
+            onClick={() => toggleNote(entry.id)}
+            aria-expanded={isOpen}
+            aria-label={`${entry.name}. ${isOpen ? 'Close' : 'Open'}`}
+            className="w-full flex items-center gap-2.5 px-3.5 min-h-[52px] text-left outline-none hover:bg-paper-inset/40 active:bg-paper-inset/60 focus-visible:bg-paper-inset/60 transition-colors duration-150"
+          >
+            {words}
+            {numbers}
+            <svg
+              className={`w-3.5 h-3.5 shrink-0 text-ink-faint transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
             >
-              <span
-                className={`w-5 h-5 rounded-full border flex items-center justify-center transition duration-150 ${
-                  isSelected ? 'bg-ink border-ink' : 'bg-paper-raised border-line-strong'
-                }`}
-              >
-                {isSelected && (
-                  <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                  </svg>
-                )}
-              </span>
-            </button>
-          ) : (
-            <div className="flex items-center self-stretch shrink-0">
-              <button
-                onClick={() => handleDuplicate(entry.id)}
-                className="w-[34px] self-stretch min-h-[44px] flex items-center justify-center text-ink-faint hover:text-ink active:text-ink active:bg-paper-inset rounded-ctrl transition duration-150"
-                title="Duplicate"
-                aria-label={`Duplicate ${entry.name}`}
-              >
-                <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="9" y="9" width="11" height="11" rx="2" strokeWidth={1.8} />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M5 15V6a2 2 0 012-2h8" />
-                </svg>
-              </button>
-              <button
-                onClick={() => setConfirmDeleteId(entry.id)}
-                className="w-8 self-stretch min-h-[44px] flex items-center justify-center text-ink-faint hover:text-danger active:text-danger active:bg-paper-inset rounded-ctrl transition duration-150"
-                title="Delete"
-                aria-label={`Delete ${entry.name}`}
-              >
-                <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 6l12 12M18 6L6 18" />
-                </svg>
-              </button>
-            </div>
-          )}
-        </div>
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+        )}
 
-        {/* The note runs the full width of the row, under the food it is about */}
-        {noteOpen && (
-          <div className="px-3.5 pb-3 -mt-1 animate-fade-in">
+        {/* Open: the note and photo run the full width of the row, then the
+            row's actions as plain words */}
+        {isOpen && (
+          <div className="px-3.5 pb-1 animate-fade-in">
             {note !== null && <div className="text-xs text-ink-muted leading-snug break-words">{note}</div>}
             {photoPath !== null && renderPhoto(entry, photoPath, mealNumber, note !== null)}
+            <div className="-mx-2 flex items-center">
+              <Button variant="text" size="sm" className="px-2" onClick={() => handleDuplicate(entry.id)}>
+                Duplicate
+              </Button>
+              {canSelect && (
+                <Button variant="text" size="sm" className="px-2" onClick={() => startSelecting(entry.id)}>
+                  Save as meal
+                </Button>
+              )}
+              <Button
+                variant="text"
+                size="sm"
+                className="px-2 ml-auto !text-danger"
+                onClick={() => setConfirmDeleteId(entry.id)}
+              >
+                Delete
+              </Button>
+            </div>
           </div>
         )}
       </li>
@@ -477,7 +445,7 @@ export default function MacroTable({
   return (
     <div>
       {meals.length === 0 ? (
-        <Card className="mt-3.5">
+        <Card className="mt-[18px]">
           <EmptyState
             icon={
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -490,25 +458,14 @@ export default function MacroTable({
         </Card>
       ) : (
         <div>
-          {/* Selection mode entry point, out of the way at the top right */}
-          {canSelect && !selecting && (
-            <div className="flex justify-end -mb-3.5">
-              <button
-                onClick={startSelecting}
-                className="relative z-10 min-h-[32px] px-1 text-xs font-medium text-ink-muted hover:text-ink active:text-ink transition duration-150"
-              >
-                Select
-              </button>
-            </div>
-          )}
-
           {meals.map((meal) => {
+            const isAutoTarget = !pinned && meal.id === targetGroupId;
             const isPinned = !selecting && pinned && meal.id === targetGroupId;
             return (
               <section key={meal.id}>
                 <MealHeader
                   meal={meal}
-                  isAutoTarget={!pinned && meal.id === targetGroupId}
+                  isAutoTarget={isAutoTarget}
                   isPinned={isPinned}
                   selecting={selecting}
                   onClick={() => (selecting ? toggleMealSelected(meal) : onPickMeal(meal.id))}
@@ -518,6 +475,28 @@ export default function MacroTable({
                   className={`overflow-hidden transition-colors duration-200 ${isPinned ? '!border-ink/40' : ''}`}
                 >
                   <ul className="divide-y divide-line-divider">{meal.entries.map((entry) => renderEntryRow(entry, meal.number))}</ul>
+                  {/* The meal the next log joins by itself needs no button */}
+                  {!selecting && !isAutoTarget && (
+                    <button
+                      type="button"
+                      onClick={() => onPickMeal(meal.id)}
+                      aria-pressed={isPinned}
+                      className={`w-full min-h-[44px] px-3.5 flex items-center gap-1.5 border-t border-line-divider text-left text-[13px] font-medium outline-none hover:bg-paper-inset/40 active:bg-paper-inset/60 focus-visible:bg-paper-inset/60 transition-colors duration-150 ${
+                        isPinned ? 'text-ink' : 'text-ink-soft'
+                      }`}
+                    >
+                      <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        {isPinned ? (
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                        ) : (
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 5v14m-7-7h14" />
+                        )}
+                      </svg>
+                      <span key={isPinned ? 'pinned' : 'add'} className="animate-fade-in">
+                        {isPinned ? 'Adding here' : 'Add to this meal'}
+                      </span>
+                    </button>
+                  )}
                 </Card>
               </section>
             );
@@ -525,7 +504,7 @@ export default function MacroTable({
 
           {/* Selection footer */}
           {selecting && (
-            <Card className="mt-3.5 p-2 pl-3 flex items-center gap-2 animate-toast-in">
+            <Card className="mt-[18px] p-2 pl-3 flex items-center gap-2 animate-toast-in">
               <Button size="sm" disabled={selectedIds.size === 0} onClick={() => setNameDialogOpen(true)}>
                 Save as meal ({selectedIds.size})
               </Button>

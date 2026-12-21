@@ -29,10 +29,10 @@ export default function WeekSelector({
 }: WeekSelectorProps) {
   return (
     <div className="flex flex-col items-center">
-      <div className="inline-flex items-center gap-1 rounded-full border border-line bg-paper-inset p-1">
+      <div className="inline-flex items-center gap-1 rounded-ctrl border border-line bg-paper-inset p-1">
         <button
           onClick={onPrev}
-          className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-paper-deep transition ease-spring active:scale-[0.97]"
+          className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-paper-deep transition ease-spring active:scale-[0.97]"
           title="Previous week"
         >
           <svg className="w-4 h-4 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -45,7 +45,7 @@ export default function WeekSelector({
         <button
           onClick={onNext}
           disabled={isCurrentWeek && !allowFuture}
-          className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-paper-deep transition ease-spring active:scale-[0.97] disabled:opacity-30 disabled:cursor-not-allowed"
+          className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-paper-deep transition ease-spring active:scale-[0.97] disabled:opacity-30 disabled:cursor-not-allowed"
           title="Next week"
         >
           <svg className="w-4 h-4 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -55,7 +55,7 @@ export default function WeekSelector({
       </div>
 
       {!isCurrentWeek && (
-        <Button variant="ghost" size="sm" onClick={onGoToCurrent} className="mt-1 rounded-full">
+        <Button variant="ghost" size="sm" onClick={onGoToCurrent} className="mt-1">
           {currentLabel}
         </Button>
       )}

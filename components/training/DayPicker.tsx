@@ -77,7 +77,7 @@ export default function DayPicker({ min, max, value, onChange, today, marked, cu
                 aria-pressed={selected}
                 className={`relative h-10 w-10 rounded-full text-sm tabular-nums transition-colors duration-150 ${
                   selected
-                    ? 'bg-ink text-white font-medium'
+                    ? 'bg-ink text-ink-on font-medium'
                     : disabled
                       ? 'text-ink-faint cursor-not-allowed'
                       : day === current

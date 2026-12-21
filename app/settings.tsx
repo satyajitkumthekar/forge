@@ -186,7 +186,7 @@ export default function SettingsScreen() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
             </svg>
           </button>
-          <h1 className="text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Settings</h1>
+          <h1 className="t-title-sm">Settings</h1>
         </div>
       </header>
 

@@ -126,7 +126,7 @@ export default function UserActivityTable({
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="bg-paper-inset border-b border-line">
+                <tr className="border-b border-line">
                   <th className={headerCellClass}>User</th>
                   <th className={headerCellClass}>User #</th>
                   {isAdminViewer && <th className={headerCellClass}>Tier</th>}
@@ -183,7 +183,7 @@ export default function UserActivityTable({
                         <button
                           onClick={() => onClientToggle(user.user_id, user.client)}
                           disabled={updatingClient === user.user_id}
-                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                          className={`px-3 py-1.5 rounded-pill text-xs font-semibold transition-all ${
                             user.client
                               ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                               : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
@@ -209,7 +209,7 @@ export default function UserActivityTable({
                               disabled={saving}
                               aria-pressed={shown}
                               title={`${name} ${plural ? 'are' : 'is'} ${shown ? 'shown to' : 'hidden from'} this client. Tap to ${shown ? 'hide' : 'show'}.`}
-                              className={`px-2.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                              className={`px-2.5 py-1.5 rounded-pill text-xs font-semibold whitespace-nowrap transition-all ${
                                 shown
                                   ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                                   : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
@@ -233,7 +233,7 @@ export default function UserActivityTable({
                               ? 'This client can see the Program tab. Tap to hide it.'
                               : 'Program is hidden from this client. Tap to show it.'
                           }
-                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                          className={`px-3 py-1.5 rounded-pill text-xs font-semibold transition-all ${
                             user.program_enabled
                               ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                               : 'bg-paper-inset text-ink-muted border border-line hover:bg-paper-deep'
@@ -249,7 +249,7 @@ export default function UserActivityTable({
                         <button
                           onClick={() => onAccessToggle(user.user_id, user.access_granted)}
                           disabled={updatingAccess === user.user_id}
-                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                          className={`px-3 py-1.5 rounded-pill text-xs font-semibold transition-all ${
                             user.access_granted
                               ? 'bg-accent-100 text-accent-700 border border-accent-100 hover:bg-accent-100'
                               : 'bg-warn-soft text-warn-text border border-warn/30 hover:bg-warn-soft'

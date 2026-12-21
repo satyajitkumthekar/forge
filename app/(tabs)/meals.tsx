@@ -291,7 +291,7 @@ export default function MealsScreen() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
             </svg>
           </button>
-          <h1 className="flex-1 min-w-0 truncate text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">Meals</h1>
+          <h1 className="t-title-sm flex-1 min-w-0 truncate">Meals</h1>
           <Button variant="text" onClick={() => setBuilder({ mode: 'new' })} className="px-2.5">
             {PlusIcon}
             New meal

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { db, type FoodItemInput } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { cache as rawCache } from '@/lib/cache';
@@ -27,12 +27,14 @@ import CalendarSheet from '@/components/CalendarSheet';
 import FeatureAnnouncement from '@/components/FeatureAnnouncement';
 import NamePrompt from '@/components/NamePrompt';
 import CookbookReveal from '@/components/cookbook/CookbookReveal';
+import DayHeader from '@/components/track/DayHeader';
+import TopBar from '@/components/nav/TopBar';
 import WeightButton from '@/components/weight/WeightButton';
 import WeightSheet from '@/components/weight/WeightSheet';
 import { useWeighIns } from '@/components/weight/useWeighIns';
 import { appToday, todayLocal, addDaysYMD, maxNavigableDate, parseYMD } from '@/utils/date';
 import Card from '@/components/ui/Card';
-import { Skeleton, SkeletonRow, SkeletonDonut } from '@/components/ui/Skeleton';
+import { Skeleton, SkeletonRow, SkeletonTotal } from '@/components/ui/Skeleton';
 import type { FoodEntry, UserSettings, FrequentItem, Meal } from '@/types';
 import type { CookbookPdf } from '@/lib/db-cookbook-pdf';
 
@@ -41,11 +43,11 @@ import type { CookbookPdf } from '@/lib/db-cookbook-pdf';
 /** How long "Adding it up" stays on screen at least, so it can be read */
 const ADDING_STEP_MIN_MS = 450;
 
-/** Replaces the macro rings when the coach has hidden both calories and protein */
+/** Replaces the day's totals when the coach has hidden both calories and protein */
 function DayCountSummary({ meals, items, isToday }: { meals: number; items: number; isToday: boolean }) {
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   return (
-    <div className="min-h-[60px] flex items-center justify-center text-center">
+    <div className="min-h-[44px] flex items-center">
       {items === 0 ? (
         <span className="text-sm text-ink-muted">Nothing logged yet</span>
       ) : (
@@ -946,7 +948,7 @@ export default function TrackScreen() {
   const isOnToday = currentDate === appToday();
 
   return (
-    <div className="h-full flex flex-col relative">
+    <div className="h-full flex flex-col relative bg-paper">
       {/* Error Message */}
       {error && (
         <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 max-w-lg w-11/12">
@@ -964,109 +966,45 @@ export default function TrackScreen() {
         </div>
       )}
 
-      {/* Header: the title, Meals, weight and Settings, on the page itself */}
-      <header className="px-4 md:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex items-center h-[52px] pt-2">
-          {/* The name gives way on the narrowest phones so the buttons fit */}
-          <h1 className="flex-1 min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink max-[379px]:sr-only">
-            Superhuman Lab
-          </h1>
-          <button
-            type="button"
-            onClick={() => router.push('/meals')}
-            className="ml-auto h-11 px-2.5 inline-flex items-center gap-1.5 rounded-ctrl text-sm font-medium text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150 whitespace-nowrap"
-          >
-            <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M7 3v8M5 3v4a2 2 0 004 0V3M7 11v10M17 3c-1.7 0-3 2-3 5v4h3v9" />
-            </svg>
-            Meals
-          </button>
-          <WeightButton
-            points={weight.points}
-            failed={weight.failed}
-            date={currentDate}
-            isFuture={currentDate > appToday()}
-            onOpen={() => setWeightOpen(true)}
-          />
-          <Link
-            href="/settings"
-            className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-            aria-label="Settings"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" strokeWidth={1.6} />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
-            </svg>
-          </Link>
-        </div>
+      <TopBar />
 
-        {/* Date row: the day, a way back to today, the calendar */}
-        <div className="max-w-7xl mx-auto flex items-center justify-between h-[52px]">
-          <button
-            onClick={() => navigateDate(-1)}
-            className="w-11 h-11 -ml-3 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-            aria-label="Previous day"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
-            </svg>
-          </button>
+      <DayHeader
+        title={dayTitle(currentDate)}
+        subtitle={daySubtitle(currentDate)}
+        onPrevious={() => navigateDate(-1)}
+        onNext={() => navigateDate(1)}
+        nextDisabled={isAtMaxDate}
+        onOpenCalendar={() => setCalendarOpen(true)}
+        onToday={isOnToday ? undefined : goToToday}
+        onMeals={() => router.push('/meals')}
+      >
+        <WeightButton
+          points={weight.points}
+          failed={weight.failed}
+          date={currentDate}
+          isFuture={currentDate > appToday()}
+          onOpen={() => setWeightOpen(true)}
+        />
+      </DayHeader>
 
-          <div className="flex items-center">
-            <div className="text-center">
-              <div className="text-[15px] font-semibold leading-tight text-ink">{dayTitle(currentDate)}</div>
-              <div className="text-xs leading-tight text-ink-muted mt-0.5">{daySubtitle(currentDate)}</div>
-            </div>
-            <button
-              onClick={() => setCalendarOpen(true)}
-              className="w-11 h-11 flex items-center justify-center rounded-ctrl text-ink-muted hover:text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150"
-              aria-label="Open calendar"
-            >
-              <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="4" y="5" width="16" height="15" rx="2" strokeWidth={1.7} />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 10h16M9 3v4M15 3v4" />
-              </svg>
-            </button>
-            {!isOnToday && (
-              <button
-                onClick={goToToday}
-                className="h-11 px-1.5 -ml-1 rounded-ctrl text-[13px] font-medium text-ink hover:text-ink-soft active:opacity-70 transition duration-150 animate-fade-in"
-              >
-                Today
-              </button>
-            )}
-          </div>
-
-          <button
-            onClick={() => navigateDate(1)}
-            disabled={isAtMaxDate}
-            className="w-11 h-11 -mr-3 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition duration-150 disabled:text-line-strong disabled:bg-transparent disabled:cursor-default"
-            aria-label="Next day"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 18l6-6-6-6" />
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      {/* The day's rings, on the page */}
-      <div className="px-4 md:px-6 lg:px-8 pt-1.5">
-        <div className="max-w-7xl mx-auto">
+      {/* The day's two big numbers, on the page */}
+      <div className="px-4 md:px-6 lg:px-8 pt-1.5 pb-3">
+        <div className="max-w-2xl mx-auto">
           {loading ? (
-            // Placeholders match what this person is about to see: one ring
+            // Placeholders match what this person is about to see: one total
             // per visible number, and the carbs and fat line when it is on
             <div>
-              <div className="flex items-start justify-center gap-11">
-                {visibility.calories && <SkeletonDonut />}
-                {visibility.protein && <SkeletonDonut />}
-                {!showsRings && (
-                  <div className="min-h-[60px] flex items-center">
-                    <Skeleton className="h-4 w-36" />
-                  </div>
-                )}
-              </div>
-              {wantsOptional && <Skeleton className="h-3 w-36 mx-auto mt-2.5" />}
+              {showsRings ? (
+                <div className="grid grid-cols-2 gap-x-[22px]">
+                  {visibility.calories && <SkeletonTotal />}
+                  {visibility.protein && <SkeletonTotal />}
+                </div>
+              ) : (
+                <div className="min-h-[60px] flex items-center">
+                  <Skeleton className="h-4 w-36" />
+                </div>
+              )}
+              {wantsOptional && <Skeleton className="h-3 w-36 mt-3.5" />}
             </div>
           ) : (
             <div className="animate-fade-in">
@@ -1098,16 +1036,16 @@ export default function TrackScreen() {
           const scrolled = e.currentTarget.scrollTop > 0;
           if (scrolled !== listScrolled) setListScrolled(scrolled);
         }}
-        className={`flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pt-1 pb-6 border-t transition-colors duration-150 ${
+        className={`flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pb-6 border-t transition-colors duration-150 ${
           listScrolled ? 'border-line-divider' : 'border-transparent'
         }`}
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="max-w-7xl mx-auto">
+        <div className="max-w-2xl mx-auto">
           {/* Entries */}
           {loading ? (
-            <div className="pt-3.5" aria-hidden="true">
-              <Skeleton className="h-3.5 w-40 mb-2" />
+            <div className="pt-[18px]" aria-hidden="true">
+              <Skeleton className="h-3.5 w-40 mb-2.5" />
               <Card className="divide-y divide-line-divider">
                 <SkeletonRow />
                 <SkeletonRow />

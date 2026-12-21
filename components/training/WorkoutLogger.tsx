@@ -847,9 +847,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         {waiting ? (
           <div className="mt-3 h-[19px]" aria-hidden="true" />
         ) : target ? (
-          <p className="mt-3 text-[13px] leading-[1.45] tabular-nums" style={{ color: tokens.colors.alert.DEFAULT }}>
-            {target}
-          </p>
+          <p className="mt-3 text-[13px] leading-[1.45] tabular-nums text-clay-text">{target}</p>
         ) : (
           <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today, unit)}</div>
         )}
@@ -1026,7 +1024,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <div className="flex items-start gap-2">
           <button type="button" onClick={() => toggleBlock(block.key)} aria-expanded className="min-w-0 flex-1 text-left">
             <span className="block text-[15px] font-semibold text-ink break-words">{block.name}</span>
-            <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(forPlan(block), unit)}</span>
+            <span className="block text-xs text-ink-muted tabular-nums mt-0.5">{planLine(forPlan(block), unit)}</span>
           </button>
           {!locked && canRemoveBlock(session, block) && (
             <OverflowMenu
@@ -1048,7 +1046,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               aria-controls={`${ids[t]}-panel`}
               onClick={() => setTabs((prev) => ({ ...prev, [block.key]: t }))}
               className={`h-8 text-[13px] font-medium transition-colors duration-150 ${
-                tab === t ? 'text-ink shadow-[inset_0_-2px_0_#141414]' : 'text-ink-muted hover:text-ink'
+                tab === t ? 'text-ink shadow-[inset_0_-2px_0_rgb(var(--c-ink))]' : 'text-ink-muted hover:text-ink'
               }`}
             >
               {t === 'sets' ? (isTextOnly(block) ? 'To do' : 'Sets') : 'How to do it'}
@@ -1095,11 +1093,11 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <div>
           <div className="h-[3px] rounded-full bg-paper-deep overflow-hidden">
             <div
-              className="h-full bg-ink transition-[width] duration-200 ease-out"
+              className="h-full rounded-full bg-clay transition-[width] duration-200 ease-out"
               style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
             />
           </div>
-          <div className="flex items-baseline justify-between gap-3 text-xs text-ink-muted tabular-nums mt-1.5">
+          <div className="flex items-baseline justify-between gap-3 text-xs text-ink-muted tabular-nums mt-[7px]">
             <span>
               {progress.done} of {plural(progress.total, 'set')} done
             </span>
@@ -1135,14 +1133,14 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <p className="text-[13px] text-ink-muted">No exercises yet</p>
         </div>
       ) : (
-        <div className="mt-3.5 space-y-2.5">
+        <div className="mt-3.5 space-y-3.5">
           {runs.map((run) => {
             return (
               <Card key={run.keys[0]} className="overflow-hidden">
                 {/* A named superset: its name where "Superset" used to be, and its rest, once */}
                 {run.name && (
-                  <div className="flex items-baseline justify-between gap-3 px-4 pt-3 pb-2.5 border-b border-line-divider">
-                    <h2 className="text-[13px] font-semibold text-ink">{supersetLabel(run.name)}</h2>
+                  <div className="flex items-baseline justify-between gap-3 px-4 pt-[11px] pb-[9px] border-b border-line-divider">
+                    <h2 className="t-label">{supersetLabel(run.name)}</h2>
                     <span className="text-xs text-ink-muted tabular-nums">rest {namedRestText(run.name)}</span>
                   </div>
                 )}
@@ -1186,12 +1184,12 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const summaryBody = summary && (
     <>
       <div className="text-center pt-10 pb-6 animate-entry-in">
-        <div className="mx-auto h-14 w-14 rounded-full bg-ink text-white flex items-center justify-center">
+        <div className="mx-auto h-14 w-14 rounded-full bg-ink text-ink-on flex items-center justify-center">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
         </div>
-        <h2 className="mt-4 text-[17px] font-semibold tracking-[-0.01em] text-ink">Workout done</h2>
+        <h2 className="mt-4 t-title-sm">Workout done</h2>
         <p className="mt-1 text-[13px] text-ink-muted tabular-nums">
           {plural(summary.sets, 'set')} · {plural(summary.exercises, 'exercise')}
           {summary.minutes ? ` · ${summary.minutes} min` : ''}
@@ -1199,7 +1197,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       </div>
       {summary.bests.length > 0 && (
         <Card className="p-4 animate-entry-in">
-          <div className="text-[13px] font-semibold text-ink mb-2">{summary.bests.length === 1 ? 'New best' : 'New bests'}</div>
+          <div className="t-label mb-2">{summary.bests.length === 1 ? 'New best' : 'New bests'}</div>
           <div className="space-y-1.5">
             {summary.bests.map((best) => (
               <div key={best.name} className="flex items-baseline justify-between gap-3">
@@ -1276,7 +1274,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 // ============================================
 
 const gridCols = (kind: WorkoutBlock['kind']) =>
-  kind === 'weight_reps' ? 'grid-cols-[24px_minmax(0,1fr)_64px_56px_36px]' : 'grid-cols-[24px_minmax(0,1fr)_88px_36px]';
+  kind === 'weight_reps' ? 'grid-cols-[24px_minmax(0,1fr)_62px_62px_40px]' : 'grid-cols-[24px_minmax(0,1fr)_92px_40px]';
 
 /** The time now, kept ticking while the piece that asks is on screen */
 function useNow(everyMs: number): number {
@@ -1417,11 +1415,11 @@ function Shell({
     <Portal>
       <div className="fixed inset-0 z-[65] bg-paper flex flex-col animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
         <header className="shrink-0 px-1 md:px-6" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}>
-          <div className="max-w-2xl mx-auto flex items-center gap-0.5 min-h-[48px]">
+          <div className="max-w-2xl mx-auto flex items-center gap-0.5 min-h-[52px]">
             <button
               type="button"
               onClick={onBack}
-              className="w-11 h-11 shrink-0 flex items-center justify-center rounded-full text-ink hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150 md:-ml-3"
+              className="w-11 h-11 shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150 md:-ml-3"
               aria-label="Close workout"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1430,9 +1428,9 @@ function Shell({
             </button>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1 min-w-0">
-                <h1 className="text-[17px] md:text-xl font-semibold tracking-[-0.01em] leading-snug text-ink truncate">{title}</h1>
+                <h1 className="t-title-sm truncate">{title}</h1>
               </div>
-              {subtitle && <div className="text-xs text-ink-muted truncate">{subtitle}</div>}
+              {subtitle && <div className="mt-px text-xs text-ink-muted truncate">{subtitle}</div>}
             </div>
             {status && <div className={`shrink-0 pl-2 ${menu ? 'pr-0.5' : 'pr-3'}`}>{status}</div>}
             {menu}
@@ -1442,8 +1440,8 @@ function Shell({
           <div className="max-w-2xl mx-auto pt-2 pb-8">{children}</div>
         </div>
         {footer && (
-          <div className="shrink-0 border-t border-line bg-paper" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-            <div className="max-w-2xl mx-auto px-4 pt-3 pb-4">{footer}</div>
+          <div className="shrink-0 bg-paper px-4 md:px-6" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+            <div className="max-w-2xl mx-auto pt-2 pb-4">{footer}</div>
           </div>
         )}
       </div>
@@ -1461,14 +1459,14 @@ function tickLook(state: { saving: boolean; ticked: boolean; error: boolean; rea
   return state.saving
     ? 'border-[1.5px] border-line-strong'
     : state.ticked
-      ? 'bg-ink text-white'
+      ? 'bg-ink text-ink-on'
       : state.error
         ? 'border-[1.5px] border-danger text-danger'
         : state.ready
           ? 'border-[1.5px] border-ink text-ink'
           : state.disabled
             ? 'border-[1.5px] border-line text-transparent'
-            : 'border-[1.5px] border-line-strong text-line-strong group-hover:border-ink-muted';
+            : 'border-[1.5px] border-ink-faint text-transparent group-hover:border-ink-muted';
 }
 
 /** The round tick at the end of a set row, and of a line that is just words */
@@ -1480,7 +1478,7 @@ function TickButton({ look, saving, disabled, pressed, label, onTick }: { look: 
       disabled={disabled}
       aria-label={label}
       aria-pressed={pressed}
-      className="group h-11 w-11 -mx-1 justify-self-center flex items-center justify-center rounded-full disabled:cursor-not-allowed"
+      className="group h-11 w-11 -mx-0.5 justify-self-center flex items-center justify-center rounded-full disabled:cursor-not-allowed"
     >
       <span className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors duration-150 ${look}`}>
         {saving ? (
@@ -1525,8 +1523,9 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
   const repsHint = lastSet?.reps != null ? String(lastSet.reps) : range != null ? String(range) : 'reps';
   const kgHint = lastSet?.weight_kg != null ? liftText(Number(lastSet.weight_kg), unit) : target?.weight_kg != null ? liftText(Number(target.weight_kg), unit) : unit;
   const secondsHint = lastSet?.seconds != null ? String(lastSet.seconds) : target?.seconds != null ? String(target.seconds) : 'sec';
-  const box = `h-10 w-full px-1 rounded-[10px] border bg-paper text-center text-[15px] font-medium text-ink tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted transition-colors duration-150 disabled:bg-paper-inset disabled:text-ink-muted ${
-    error ? 'border-danger' : 'border-line'
+  // A soft fill, no outline: the outline shows only while typing, and on an error
+  const box = `h-10 w-full px-1 rounded-ctrl border bg-paper-inset text-center text-[15px] font-medium text-ink tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted focus:bg-paper-raised transition-colors duration-150 disabled:text-ink-muted ${
+    error ? 'border-danger' : 'border-transparent'
   }`;
   const onEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {

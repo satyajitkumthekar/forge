@@ -1,5 +1,5 @@
 /**
- * Card - shared surface primitive: flat cream with a hairline edge, no
+ * Card - shared surface primitive: flat white with a hairline edge, no
  * shadow. Rows inside one card are split by dividers (divide-line-divider),
  * never by boxes inside the card.
  *

@@ -121,7 +121,7 @@ export default function DashboardScreen() {
           <p className="text-xs text-ink-muted mb-4">Check your connection and try again.</p>
           <button
             onClick={loadSettings}
-            className="w-full min-h-[44px] bg-ink hover:bg-ink-soft active:bg-ink-soft text-white px-4 rounded-ctrl transition-all font-medium text-sm"
+            className="w-full min-h-[44px] bg-ink hover:bg-ink-soft active:bg-ink-soft text-ink-on px-4 rounded-btn transition-all font-medium text-sm"
           >
             Retry
           </button>
@@ -240,7 +240,7 @@ export default function DashboardScreen() {
               {!isCurrentWeek() && (
                 <button
                   onClick={goToCurrentWeek}
-                  className="mt-1.5 px-3 py-1 bg-ink text-white text-xs font-medium rounded-ctrl hover:bg-ink-soft transition duration-150 ease-out active:scale-[0.98]"
+                  className="mt-1.5 px-3 py-1 bg-ink text-ink-on text-xs font-medium rounded-ctrl hover:bg-ink-soft transition duration-150 ease-out active:scale-[0.98]"
                 >
                   Current Week
                 </button>

@@ -16,7 +16,7 @@ import { foodsFromAnalysis } from '@/utils/plate';
 import { compressForAnalysis } from '@/utils/image';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
-import GrowingTextBox from '@/components/ui/GrowingTextBox';
+import Composer from '@/components/ui/Composer';
 import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -239,7 +239,7 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 18l-6-6 6-6" />
             </svg>
           </button>
-          <h1 className="text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">{meal ? 'Edit meal' : 'New meal'}</h1>
+          <h1 className="t-title-sm">{meal ? 'Edit meal' : 'New meal'}</h1>
         </div>
       </header>
 
@@ -359,10 +359,10 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
 
       {/* Analyze bar + footer (bottom of the builder layout) */}
       <div
-        className="bg-paper border-t border-line"
+        className="bg-paper px-4"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="max-w-2xl mx-auto px-3 py-2">
+        <div className="max-w-2xl mx-auto pt-1.5 pb-2.5">
           {/* Error Message */}
           {error && (
             <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs flex items-start gap-1.5">
@@ -394,55 +394,22 @@ export default function MealBuilder({ meal, onSaved, onCancel }: MealBuilderProp
             </div>
           )}
 
-          {/* Input Bar */}
-          <form onSubmit={handleAnalyze} className="flex items-end gap-2">
-            {/* Image Upload Button */}
-            <label
-              aria-label="Add a photo"
-              className="flex-shrink-0 w-11 h-11 flex items-center justify-center rounded-full bg-paper-inset hover:bg-paper-deep active:bg-paper-deep text-ink cursor-pointer transition duration-150"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                <circle cx="12" cy="13" r="3.5" strokeWidth={1.7} />
-              </svg>
-              <input
-                id="meal-builder-image-input"
-                type="file"
-                accept="image/*"
-                onChange={handleImageChange}
-                className="hidden"
-                disabled={analyzing}
-              />
-            </label>
-
-            {/* Text Input: wraps and grows up to five lines */}
-            <GrowingTextBox
-              value={description}
-              onChange={setDescription}
-              placeholder="What's in this meal?"
-              disabled={analyzing}
-            />
-
-            {/* Add Button: works out the items, as Log does on Track. While
-                it works it keeps its width and shows a spinner. */}
-            <button
-              type="submit"
-              disabled={analyzing || (!description.trim() && !image)}
-              aria-label={analyzing ? 'Working it out' : undefined}
-              className="relative flex-shrink-0 h-11 px-[18px] bg-ink hover:bg-ink-soft text-white rounded-full transition duration-150 ease-out active:scale-[0.97] disabled:bg-ink-faint disabled:cursor-not-allowed disabled:active:scale-100 font-medium text-[15px] flex items-center justify-center"
-            >
-              <span className={analyzing ? 'invisible' : undefined}>Add</span>
-              {analyzing && (
-                <svg className="absolute animate-spin h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-              )}
-            </button>
-          </form>
+          {/* Add bar: works out the items, as the bar on Track does */}
+          <Composer
+            value={description}
+            onChange={setDescription}
+            onSubmit={handleAnalyze}
+            placeholder="What's in this meal?"
+            sendLabel="Add"
+            busy={analyzing}
+            canSend={Boolean(description.trim() || image)}
+            imageInputId="meal-builder-image-input"
+            onImageChange={handleImageChange}
+            locked={analyzing}
+          />
 
           {/* Footer: Save */}
-          <div className="mt-2">
+          <div className="mt-2.5">
             <Button fullWidth onClick={handleSave} disabled={!canSave || saving}>
               {saving ? 'Saving…' : 'Save meal'}
             </Button>

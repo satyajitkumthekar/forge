@@ -291,7 +291,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
             >
               <ChevronLeft />
             </button>
-            <h1 className="text-xl font-semibold tracking-[-0.01em] text-ink truncate">{client.name}</h1>
+            <h1 className="t-title-sm truncate">{client.name}</h1>
             <span className="text-sm text-ink-muted shrink-0">Training</span>
           </div>
 
@@ -310,7 +310,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
               <button
                 type="button"
                 onClick={() => setAdding({ start: null })}
-                className="h-9 pl-3 pr-4 shrink-0 inline-flex items-center gap-1.5 rounded-full bg-ink text-white text-[13px] font-medium hover:bg-ink-soft active:scale-[0.97] transition duration-150"
+                className="h-9 pl-3 pr-4 shrink-0 inline-flex items-center gap-1.5 rounded-btn bg-ink text-ink-on text-[13px] font-medium hover:bg-ink-soft active:scale-[0.97] transition duration-150"
               >
                 <PlusIcon />
                 Add
@@ -350,7 +350,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
                             <button
                               type="button"
                               onClick={() => setEditor({ programId: focus.id })}
-                              className="h-9 px-4 rounded-full bg-paper-inset text-ink text-[13px] font-medium hover:bg-paper-deep active:scale-[0.97] transition duration-150"
+                              className="h-9 px-4 rounded-btn bg-paper-inset text-ink text-[13px] font-medium hover:bg-paper-deep active:scale-[0.97] transition duration-150"
                             >
                               Edit program
                             </button>

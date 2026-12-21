@@ -53,7 +53,7 @@ interface DayTimelineProps {
   isFuture?: boolean;
 }
 
-const pill = 'h-[22px] px-2 rounded-full text-xs font-medium inline-flex items-center tabular-nums';
+const pill = 'h-[22px] px-2 rounded-pill text-xs font-medium inline-flex items-center tabular-nums';
 
 /** How tall a day's meals get before they scroll: about five foods in either
  *  view. Log is taller, as each food also carries what the app assumed. */

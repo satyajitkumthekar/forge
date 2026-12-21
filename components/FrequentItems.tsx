@@ -22,7 +22,7 @@ export default function FrequentItems({ items, onItemClick, visibility = DEFAULT
 
   return (
     <div>
-      <h3 className="mx-0.5 mb-2 text-[13px] font-semibold text-ink">Quick add</h3>
+      <h3 className="t-label mx-0.5 mb-2">Quick add</h3>
       <div className="flex flex-wrap gap-2">
         {items.map((item, index) => {
           const isMeal = item.type === 'meal';
@@ -37,7 +37,7 @@ export default function FrequentItems({ items, onItemClick, visibility = DEFAULT
             <button
               key={isMeal ? `meal-${item.mealId}` : `item-${index}`}
               onClick={() => onItemClick(item)}
-              className="max-w-full h-[34px] px-3.5 inline-flex items-center gap-1.5 rounded-full border border-line bg-paper-raised text-[13px] text-ink hover:bg-paper-inset active:bg-paper-deep active:scale-[0.97] transition duration-150 ease-out"
+              className="max-w-full h-[34px] px-3 inline-flex items-center gap-1.5 rounded-ctrl border border-line bg-paper-raised text-[13px] text-ink hover:bg-paper-inset active:bg-paper-deep active:scale-[0.97] transition duration-150 ease-out"
               title={details ? `${item.name} · ${details}` : item.name}
               aria-label={`Add ${item.name}${isMeal ? ', a saved meal' : ''}${details ? `. ${details}` : ''}`}
             >

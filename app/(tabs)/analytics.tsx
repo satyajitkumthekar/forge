@@ -22,6 +22,7 @@ import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import { Skeleton, SkeletonRow } from '@/components/ui/Skeleton';
 import PageTabs from '@/components/admin/PageTabs';
+import TopBar from '@/components/nav/TopBar';
 import PendingAccess from '@/components/admin/PendingAccess';
 import AccessPasses from '@/components/admin/AccessPasses';
 import WebSearchSwitch from '@/components/admin/WebSearchSwitch';
@@ -849,35 +850,104 @@ export default function AnalyticsScreen() {
     .map(u => ({ id: u.user_id, name: u.full_name ?? u.email }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  // The week on screen, with its arrows: under the tabs on a phone, beside
+  // them on a wide screen
+  const weekStepper = (
+    <div className="flex items-center gap-0.5 text-sm font-medium text-ink tabular-nums">
+      <button
+        onClick={() => navigateWeek(-1)}
+        aria-label="Previous week"
+        className="w-8 h-8 rounded-full flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+        </svg>
+      </button>
+      <span className="px-0.5">
+        {weekRangeLabel(format(weekStart, 'yyyy-MM-dd'))} {format(addDays(weekStart, 6), 'yyyy')}
+      </span>
+      <button
+        onClick={() => navigateWeek(1)}
+        disabled={isCurrentWeek()}
+        aria-label="Next week"
+        className="w-8 h-8 rounded-full flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150 disabled:opacity-30 disabled:pointer-events-none"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+      {!isCurrentWeek() && (
+        <Button variant="text" size="sm" className="ml-2 px-1 animate-fade-in" onClick={goToCurrentWeek}>
+          This week
+        </Button>
+      )}
+    </div>
+  );
+
+  // Which clients the grid shows
+  const clientsButton = coachAnalytics.length > 0 && (
+    <ClientsButton
+      selected={filteredCoachAnalytics.length}
+      total={coachAnalytics.length}
+      open={userSelectorOpen}
+      onToggleOpen={() => setUserSelectorOpen(!userSelectorOpen)}
+    />
+  );
+
+  const refreshButton = (
+    <Button variant="text" size="sm" className="px-2" onClick={() => loadAnalytics(true)}>
+      Refresh
+    </Button>
+  );
+  const settingsLink = (
+    <Link
+      href="/settings"
+      className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
+      aria-label="Settings"
+    >
+      <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+    </Link>
+  );
+
   return (
-    <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper p-3 md:p-4">
-      <div className="max-w-7xl mx-auto animate-fade-in">
-        {/* Sticky frosted header with the tabs */}
-        <div className="sticky top-0 z-30 -mx-3 md:-mx-4 px-4 md:px-6 py-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
+    <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper">
+      {/* Wide screen: the top bar, with Refresh and Settings on its right */}
+      <div className="hidden md:block sticky top-0 z-30">
+        <TopBar
+          right={
+            <>
+              {refreshButton}
+              {settingsLink}
+            </>
+          }
+        />
+      </div>
+
+      <div className="max-w-[1600px] mx-auto px-3 pb-3 md:px-7 md:pb-7 animate-fade-in">
+        {/* Phone: a sticky frosted header with the title and the tabs */}
+        <div className="md:hidden sticky top-0 z-30 -mx-3 px-4 pt-3 pb-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
-            <h1 className="flex-1 text-[17px] md:text-xl font-semibold tracking-[-0.01em] text-ink">
-              {role === 'coach' ? 'Clients' : 'Admin'}
-            </h1>
-            {/* Phone: the tabs get their own line under the title */}
-            <div className="order-last w-full md:order-none md:w-auto">
+            <h1 className="t-title-sm flex-1">{role === 'coach' ? 'Clients' : 'Admin'}</h1>
+            <div className="flex items-center gap-1">
+              {refreshButton}
+              {settingsLink}
+            </div>
+            {/* The tabs get their own line under the title */}
+            <div className="w-full">
               <PageTabs tabs={tabs} value={tab} onChange={setTab} />
             </div>
-            <div className="flex items-center gap-1">
-              <Button variant="text" size="sm" className="px-2" onClick={() => loadAnalytics(true)}>
-                Refresh
-              </Button>
-              <Link
-                href="/settings"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-paper-inset active:bg-paper-deep rounded-ctrl transition duration-150"
-                aria-label="Settings"
-              >
-                <svg className="w-5 h-5 text-ink-soft" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </Link>
-            </div>
           </div>
+        </div>
+
+        {/* Wide screen: one line under the top bar. The tabs, then (on
+            Clients) the week and the client picker. */}
+        <div className="hidden md:flex items-center gap-x-5 pt-4">
+          <PageTabs tabs={tabs} value={tab} onChange={setTab} />
+          {tab === 'clients' && weekStepper}
+          {tab === 'clients' && <div className="ml-auto">{clientsButton}</div>}
         </div>
 
         {/* CLIENTS: the weekly grid (the main screen) */}
@@ -903,48 +973,14 @@ export default function AnalyticsScreen() {
               </button>
             )}
 
-            <div className="mt-4 flex items-center justify-between gap-x-3 gap-y-1 flex-wrap">
-              <div className="flex items-center gap-0.5 text-sm font-medium text-ink tabular-nums">
-                <button
-                  onClick={() => navigateWeek(-1)}
-                  aria-label="Previous week"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-                <span className="px-0.5">
-                  {weekRangeLabel(format(weekStart, 'yyyy-MM-dd'))} {format(addDays(weekStart, 6), 'yyyy')}
-                </span>
-                <button
-                  onClick={() => navigateWeek(1)}
-                  disabled={isCurrentWeek()}
-                  aria-label="Next week"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-ink-soft hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150 disabled:opacity-30 disabled:pointer-events-none"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </button>
-                {!isCurrentWeek() && (
-                  <Button variant="text" size="sm" className="ml-2 px-1 animate-fade-in" onClick={goToCurrentWeek}>
-                    This week
-                  </Button>
-                )}
-              </div>
-              {coachAnalytics.length > 0 && (
-                <ClientsButton
-                  selected={filteredCoachAnalytics.length}
-                  total={coachAnalytics.length}
-                  open={userSelectorOpen}
-                  onToggleOpen={() => setUserSelectorOpen(!userSelectorOpen)}
-                />
-              )}
+            {/* Phone: the week and the client picker on their own line */}
+            <div className="md:hidden mt-4 flex items-center justify-between gap-x-3 gap-y-1 flex-wrap">
+              {weekStepper}
+              {clientsButton}
             </div>
 
             {userSelectorOpen && coachAnalytics.length > 0 && (
-              <div className="mt-2">
+              <div className="mt-2 md:mt-3">
                 <UserChips
                   users={coachAnalytics}
                   flaggedUsers={flaggedUsers}
@@ -956,7 +992,7 @@ export default function AnalyticsScreen() {
               </div>
             )}
 
-            <div className="mt-2.5 bg-paper-raised rounded-card border border-line overflow-hidden">
+            <div className="mt-2.5 md:mt-3 bg-paper-raised rounded-card border border-line overflow-hidden">
               {coachAnalytics.length === 0 ? (
                 <div className="px-6 py-12 text-center">
                   <p className="text-sm text-ink-muted">No clients yet</p>

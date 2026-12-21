@@ -11,7 +11,7 @@ import { foodsFromAnalysis, type AnalysisProgress, type FoodDraft } from '@/util
 import { compressForAnalysis } from '@/utils/image';
 import { canKeepPhoto, FOOD_PHOTO_KEEP_DAYS } from '@/utils/food-photos';
 import { toast } from '@/lib/toast';
-import GrowingTextBox from '@/components/ui/GrowingTextBox';
+import Composer from '@/components/ui/Composer';
 import { useTabBarShown } from '@/utils/tab-bar';
 
 interface ChatInputProps {
@@ -207,10 +207,10 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
     // With no tab bar it is the bottom of the screen, so it keeps clear of
     // the iPhone home indicator itself.
     <div
-      className="bg-paper border-t border-line"
+      className="bg-paper px-4 md:px-6 lg:px-8"
       style={tabBarShown ? undefined : { paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className="max-w-7xl mx-auto px-3 py-2">
+      <div className="max-w-2xl mx-auto pt-1.5 pb-2.5">
         {/* Error Message */}
         {error && (
           <div className="mb-2 bg-danger-soft border border-danger/20 text-danger px-2.5 py-1.5 rounded-ctrl text-xs flex items-start gap-1.5">
@@ -250,7 +250,7 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
 
         {/* Meal target: where the next item goes, with one-tap overrides */}
         {mealTarget && (
-          <div className="-mt-1 mb-1.5 min-h-[32px] flex items-center justify-between gap-2">
+          <div className="-mt-1.5 mb-0.5 mx-1 min-h-[32px] flex items-center justify-between gap-2">
             <span key={mealTarget.label} className="text-xs text-ink-muted tabular-nums truncate animate-fade-in">
               {mealTarget.label}
             </span>
@@ -281,52 +281,18 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
           </div>
         )}
 
-        {/* Input Bar: the buttons stay level with the last line as the
-            text box grows */}
-        <form onSubmit={handleSubmit} className="flex items-end gap-2">
-          {/* Image Upload Button */}
-          <label
-            aria-label="Add a photo"
-            className="flex-shrink-0 w-11 h-11 flex items-center justify-center rounded-full bg-paper-inset hover:bg-paper-deep active:bg-paper-deep text-ink cursor-pointer transition duration-150"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M4 8h3l2-3h6l2 3h3v11H4z" />
-              <circle cx="12" cy="13" r="3.5" strokeWidth={1.7} />
-            </svg>
-            <input
-              id="chat-image-input"
-              type="file"
-              accept="image/*"
-              onChange={handleImageChange}
-              className="hidden"
-            />
-          </label>
-
-          {/* Text Input: wraps and grows up to five lines */}
-          <GrowingTextBox
-            value={description}
-            onChange={setDescription}
-            inputRef={inputRef}
-            placeholder={mealTarget?.mode === 'pinned' ? `Add to Meal ${mealTarget.number}…` : 'What did you eat?'}
-          />
-
-          {/* Log Button: the one filled button on Track. While the food is
-              being worked out it keeps its width and shows a spinner. */}
-          <button
-            type="submit"
-            disabled={loading || (!description.trim() && !image)}
-            aria-label={loading ? 'Working it out' : undefined}
-            className="relative flex-shrink-0 h-11 px-[18px] bg-ink hover:bg-ink-soft text-white rounded-full transition duration-150 ease-out active:scale-[0.97] disabled:bg-ink-faint disabled:cursor-not-allowed disabled:active:scale-100 font-medium text-[15px] flex items-center justify-center"
-          >
-            <span className={loading ? 'invisible' : undefined}>Log</span>
-            {loading && (
-              <svg className="absolute animate-spin h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-              </svg>
-            )}
-          </button>
-        </form>
+        <Composer
+          value={description}
+          onChange={setDescription}
+          onSubmit={handleSubmit}
+          inputRef={inputRef}
+          placeholder={mealTarget?.mode === 'pinned' ? `Add to Meal ${mealTarget.number}…` : 'What did you eat?'}
+          sendLabel="Log"
+          busy={loading}
+          canSend={Boolean(description.trim() || image)}
+          imageInputId="chat-image-input"
+          onImageChange={handleImageChange}
+        />
       </div>
     </div>
   );

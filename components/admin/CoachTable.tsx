@@ -156,8 +156,8 @@ function OpenRowSkeleton() {
           <div key={d} className="pt-2.5 border-t border-line">
             <Skeleton className="h-3.5 w-12" />
             <div className="flex gap-1 mt-2">
-              <Skeleton className="h-[22px] w-12 rounded-full" />
-              <Skeleton className="h-[22px] w-10 rounded-full" />
+              <Skeleton className="h-[22px] w-12 rounded-pill" />
+              <Skeleton className="h-[22px] w-10 rounded-pill" />
             </div>
             <Skeleton className="h-3 w-full mt-3" />
             <Skeleton className="h-2.5 w-14 mt-1.5" />
@@ -333,7 +333,7 @@ export default function CoachTable({
                           ) : (
                             <>
                               <span
-                                className={`w-full max-w-[72px] h-[22px] rounded-full text-xs font-medium flex items-center justify-center ${getCaloriesColor(
+                                className={`w-full max-w-[72px] h-[22px] rounded-pill text-xs font-medium flex items-center justify-center ${getCaloriesColor(
                                   cal,
                                   user.target_calories,
                                   user.maintenance_calories
@@ -342,7 +342,7 @@ export default function CoachTable({
                                 {cal.toLocaleString('en-US')}
                               </span>
                               <span
-                                className={`w-full max-w-[72px] h-[22px] rounded-full text-xs font-medium flex items-center justify-center ${getProteinColor(
+                                className={`w-full max-w-[72px] h-[22px] rounded-pill text-xs font-medium flex items-center justify-center ${getProteinColor(
                                   pro,
                                   user.target_protein
                                 )}`}

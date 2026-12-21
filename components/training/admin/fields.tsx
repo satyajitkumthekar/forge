@@ -97,9 +97,9 @@ export function Chips<T extends string>({ options, value, onChange, disabled, ar
             aria-checked={active}
             disabled={disabled}
             onClick={() => onChange(option.value)}
-            className={`min-h-[34px] px-3 rounded-full text-[13px] font-medium border transition-colors duration-150 disabled:cursor-not-allowed ${
+            className={`min-h-[34px] px-3 rounded-pill text-[13px] font-medium border transition-colors duration-150 disabled:cursor-not-allowed ${
               active
-                ? 'border-ink text-ink shadow-[inset_0_0_0_0.5px_#141414]'
+                ? 'border-ink text-ink shadow-[inset_0_0_0_0.5px_rgb(var(--c-ink))]'
                 : 'border-line text-ink-muted hover:text-ink hover:border-line-strong disabled:opacity-50'
             }`}
           >
@@ -285,7 +285,7 @@ export function PillButton({ children, onPress, disabled }: { children: React.Re
       type="button"
       onClick={onPress}
       disabled={disabled}
-      className="h-[38px] px-4 shrink-0 rounded-full bg-ink text-white text-sm font-medium hover:bg-ink-soft active:scale-[0.97] disabled:bg-ink-faint disabled:active:scale-100 transition duration-150"
+      className="h-[38px] px-4 shrink-0 rounded-btn bg-ink text-ink-on text-sm font-medium hover:bg-ink-soft active:scale-[0.97] disabled:bg-ink-faint disabled:active:scale-100 transition duration-150"
     >
       {children}
     </button>
@@ -321,7 +321,7 @@ export function BuilderHeader({
           <ChevronLeft />
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-ink truncate">{title}</h1>
+          <h1 className="t-title-sm truncate">{title}</h1>
           {subtitle && <p className="text-xs text-ink-muted truncate">{subtitle}</p>}
         </div>
         {action}

@@ -9,15 +9,19 @@
  * Track would be the only tab, the bar is hidden: nothing to switch to.
  * Meals is not a tab: Track's Meals button opens it as a full page with a
  * back arrow, so the bar hides there too.
+ *
+ * The bottom bar is for phones. On a wide screen it is hidden and each page
+ * draws the same pages as a top bar instead (components/nav/TopBar.tsx).
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Tabs } from 'expo-router';
+import { BottomTabBar } from '@react-navigation/bottom-tabs';
 import { tokens } from '@/lib/design-tokens';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { loadWeightUnit } from '@/lib/weight-unit';
-import { ProgramAccessContext, TabBarShownContext } from '@/utils/tab-bar';
+import { NavTabsContext, ProgramAccessContext, TabBarShownContext, type NavTab } from '@/utils/tab-bar';
 import { programAccess } from '@/utils/training';
 import Svg, { Circle, Path } from 'react-native-svg';
 
@@ -145,21 +149,44 @@ export default function TabLayout() {
   const showProgram = hasTraining && access === 'yes';
   // Track alone needs no bar
   const showBar = showProgram || isStaff;
+  const adminTitle = accountType === 'coach' ? 'Clients' : 'Admin';
+  // The same pages, for the top bar a wide screen shows instead
+  const navTabs = useMemo<NavTab[]>(
+    () =>
+      showBar
+        ? [
+            { href: '/', label: 'Track' },
+            ...(showProgram ? [{ href: '/train' as const, label: 'Program' }] : []),
+            ...(isStaff ? [{ href: '/analytics' as const, label: adminTitle }] : []),
+          ]
+        : [],
+    [showBar, showProgram, isStaff, adminTitle]
+  );
 
   return (
     <ProgramAccessContext.Provider value={access}>
     <TabBarShownContext.Provider value={showBar}>
+    <NavTabsContext.Provider value={navTabs}>
       <Tabs
+        // Phones only: a wide screen gets the top bar instead
+        tabBar={(props) => (
+          <div className="md:hidden">
+            <BottomTabBar {...props} />
+          </div>
+        )}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: tokens.colors.ink.DEFAULT,
           tabBarInactiveTintColor: tokens.colors.ink.muted,
-          tabBarLabelStyle: { fontSize: 11, fontWeight: '500' },
+          // Room for the whole label: the library's own icon box squeezes an
+          // 11px label and cuts the tails off its letters
+          tabBarLabelStyle: { fontSize: 11, fontWeight: '500', lineHeight: 14 },
+          tabBarIconStyle: { height: 25 },
           tabBarStyle: showBar
             ? {
-                backgroundColor: tokens.colors.paper.raised,
-                borderTopWidth: 1,
-                borderTopColor: tokens.colors.line.DEFAULT,
+                // The bar sits on the page itself: no fill of its own, no line
+                backgroundColor: tokens.colors.paper.DEFAULT,
+                borderTopWidth: 0,
                 elevation: 0,
                 shadowOpacity: 0,
               }
@@ -208,12 +235,13 @@ export default function TabLayout() {
         <Tabs.Screen
           name="analytics"
           options={{
-            title: accountType === 'coach' ? 'Clients' : 'Admin',
+            title: adminTitle,
             tabBarIcon: ({ color, focused }) => <AdminIcon color={color} focused={focused} />,
             href: isStaff ? undefined : null,
           }}
         />
       </Tabs>
+    </NavTabsContext.Provider>
     </TabBarShownContext.Provider>
     </ProgramAccessContext.Provider>
   );

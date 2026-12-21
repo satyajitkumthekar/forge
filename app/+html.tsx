@@ -19,10 +19,12 @@ export default function Root({ children }: { children: React.ReactNode }) {
 
         {/* Self-hosted Inter (no external font requests) */}
         <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        {/* Self-hosted Source Serif 4, for titles and the big numbers */}
+        <link rel="preload" href="/fonts/SourceSerif4Variable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
 
         {/* PWA Configuration */}
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#F5F3EE" />
+        <meta name="theme-color" content="#FAF9F5" />
 
         {/* Apple Touch Icons */}
         <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -47,11 +49,11 @@ export default function Root({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Light-only app: keep the eggshell base even on dark-mode devices so the
+// Light-only app: keep the paper base even on dark-mode devices so the
 // launch never flashes black
 const responsiveBackground = `
 body {
-  background-color: #F5F3EE;
+  background-color: #FAF9F5;
 }`;
 
 // The app frame. 100dvh = dynamic viewport height: the browser keeps it in

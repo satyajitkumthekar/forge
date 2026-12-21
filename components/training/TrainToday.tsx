@@ -267,7 +267,7 @@ export function TickBox({ on, round = false, size = 22 }: { on: boolean; round?:
   return (
     <span
       className={`${box} ${corner} shrink-0 flex items-center justify-center transition-colors duration-150 ${
-        on ? 'bg-ink text-white' : 'border-[1.5px] border-line-strong text-transparent'
+        on ? 'bg-ink text-ink-on' : 'border-[1.5px] border-ink-faint text-transparent'
       }`}
       aria-hidden="true"
     >

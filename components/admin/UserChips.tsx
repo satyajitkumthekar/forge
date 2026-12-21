@@ -83,7 +83,7 @@ export default function UserChips({ users, selectedUsers, flaggedUsers, onToggle
               onClick={() => onToggleUser(user.user_id)}
               aria-pressed={isSelected}
               title={isFlagged ? `${name}: nothing logged on 2 or more days this week` : name}
-              className={`h-8 rounded-full pl-2.5 pr-3 text-[13px] inline-flex items-center gap-1 max-w-[220px] transition duration-150 ${
+              className={`h-8 rounded-pill pl-2.5 pr-3 text-[13px] inline-flex items-center gap-1 max-w-[220px] transition duration-150 ${
                 isFlagged
                   ? 'bg-adherence-danger text-adherence-danger-text'
                   : isSelected
