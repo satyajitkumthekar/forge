@@ -43,6 +43,9 @@ export interface SetTarget {
   seconds?: number | null;
 }
 
+/** The three parts of a workout, in the order they are done */
+export type WorkoutSection = 'primary' | 'secondary' | 'tertiary';
+
 /** One exercise inside a workout. `key` is stable: logged sets point at it. */
 export interface WorkoutBlock {
   key: string;
@@ -67,9 +70,15 @@ export interface WorkoutBlock {
    *  never carry it. */
   added_by_client?: boolean;
   /** Exercises next to each other that share this id are one superset: a set
-   *  of each back to back, then rest. One on its own counts as none. */
+   *  of each in turn, with a rest after every set. One on its own counts as none. */
   superset?: string | null;
-  /** Seconds to rest after each set of this exercise */
+  /** The part of the workout this line is in, or 'none' for a line outside
+   *  the parts (a walk). A workout saved before there were parts has this on
+   *  no line: its first three supersets are read as primary, secondary and
+   *  tertiary. Read through sectionsOf, which understands both. */
+  section?: WorkoutSection | 'none' | null;
+  /** Seconds to rest after each set of this exercise. A line in a part rests
+   *  for as long as its part says instead (restSecondsFor). */
   rest_seconds?: number | null;
   /** The sets that are drop sets, as set numbers from 1: at failure, drop to
    *  about half the weight and carry on to failure again with no rest. The

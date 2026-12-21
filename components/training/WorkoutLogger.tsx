@@ -13,6 +13,15 @@
  * Add set) and How to do it (space for a future video, numbered steps, the
  * tempo in words, the coach's note, body part and equipment).
  *
+ * The list is laid out in the workout's parts: a card each for Primary,
+ * Secondary and Tertiary with the part's rest in its header, and a plain
+ * card for lines outside the parts (a walk). While the workout is being done
+ * (its own day, from the first tick to Finish) the progress line also shows
+ * the workout time, and ticking a set starts that part's rest above Finish
+ * workout: the time left, a line that drains, and Skip. A line outside the
+ * parts rests for its own time when it has one. The clocks live on this
+ * screen only: nothing about them is saved.
+ *
  * Each tick saves that set on the spot; a failed save says so on the row and
  * nothing is held back to retry later. A future workout opens as a preview
  * ("Move to today" moves it); a past one that was never started offers the
@@ -59,6 +68,7 @@ import {
   blockProgress,
   canMoveOrRemove,
   canRemoveBlock,
+  clockText,
   dropSetHow,
   dropSetNumbers,
   finishedLine,
@@ -75,6 +85,12 @@ import {
   supersetPlaces,
   supersetSentence,
   planLine,
+  restSecondsFor,
+  restText,
+  SECTION_NAME,
+  sectionRestText,
+  sectionRuns,
+  sectionsOf,
   TEXT_ONLY_SECONDS,
   rowCount,
   sessionWeekLabel,
@@ -108,6 +124,10 @@ const EMPTY: Typed = { reps: '', kg: '', seconds: '' };
 /** How long a finished exercise stays open before the next one opens */
 const FOLD_DELAY_MS = 600;
 const LIBRARY_TTL_MS = 10 * 60 * 1000;
+/** How long "Rest over" stays up once the rest has run out */
+const REST_OVER_MS = 6000;
+/** A workout clock past this is one left open, not one being done: it isn't shown */
+const CLOCK_MAX_MS = 6 * 60 * 60 * 1000;
 
 const rowKey = (blockKey: string, index: number) => `${blockKey}:${index}`;
 
@@ -188,6 +208,9 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [summary, setSummary] = useState<Summary | null>(null);
   /** A finished workout opens to look at; Edit workout unlocks its numbers */
   const [editing, setEditing] = useState(false);
+  /** The rest running after the set just ticked: the row that started it, when it ends and how long it is */
+  const [rest, setRest] = useState<{ row: string; endsAt: number; seconds: number } | null>(null);
+  const endRest = useCallback(() => setRest(null), []);
   const changed = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ session, extra });
@@ -344,6 +367,15 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const places = useMemo(() => supersetPlaces(session?.blocks ?? []), [session]);
   const sameGroup = (a: string | null | undefined, b: string) => a === b || (!!a && (places.get(a)?.keys.includes(b) ?? false));
 
+  // The three parts (Primary, Secondary, Tertiary): which line is in which, and the list as cards
+  const sections = useMemo(() => sectionsOf(session?.blocks ?? []), [session]);
+  const runs = useMemo(() => sectionRuns(session?.blocks ?? []), [session]);
+
+  // The workout clock runs from the first tick until Finish, on the workout's own day
+  const startedMs = session?.started_at ? new Date(session.started_at).getTime() : null;
+  const clockOn =
+    !!session && !summary && session.status === 'planned' && session.session_date === today && session.sets.length > 0 && startedMs != null && !Number.isNaN(startedMs);
+
   // ============================================
   // LOADING AND ERROR
   // ============================================
@@ -410,6 +442,16 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     }
     return n;
   })();
+
+  // A line in a part rests for as long as its part says (the part's header
+  // says so once); a line outside the parts keeps its own rest in its plan
+  const restWords = (block: WorkoutBlock): string | null => {
+    const section = sections.get(block.key);
+    if (section) return sectionRestText(section);
+    const own = restSecondsFor(block, null);
+    return own ? restText(own) : null;
+  };
+  const forPlan = (block: WorkoutBlock): WorkoutBlock => (sections.get(block.key) ? { ...block, rest_seconds: null } : block);
 
   const exerciseInfo = (id: string): ExerciseInfo | null => {
     const e = libraryById.get(id);
@@ -493,6 +535,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       try {
         await db.training.clearSet(session.id, block.key, index);
         changed.current = true;
+        setRest((r) => (r?.row === key ? null : r));
         setSession((s) => {
           if (!s) return s;
           const sets = s.sets.filter((x) => !(x.block_key === block.key && x.set_index === index));
@@ -538,6 +581,14 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       });
       setPastChoice(true);
       if (!wasFinished) scheduleAdvance(block.key);
+      // A new set starts the rest: its part's time, or the line's own. Not for a
+      // walk, a corrected set, another day's workout, or when no set is left to rest for.
+      if (!existing && !textOnly && session.status === 'planned' && session.session_date === today) {
+        const seconds = restSecondsFor(block, sections.get(block.key));
+        const setsNow = [...(latest.current.session?.sets ?? session.sets).filter((x) => !(x.block_key === block.key && x.set_index === index)), saved];
+        const moreToDo = session.blocks.some((b) => !isTextOnly(b) && !blockProgress(b, setsNow, latest.current.extra[b.key] ?? 0).finished);
+        setRest(seconds && moreToDo ? { row: key, endsAt: Date.now() + seconds * 1000, seconds } : null);
+      }
     } catch (err) {
       setRowError(key, failMessage(err, index + 1));
     } finally {
@@ -599,6 +650,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       await db.training.finishSession(session.id);
       changed.current = true;
       cancelAdvance();
+      setRest(null);
       const now = new Date();
       const started = session.started_at ? new Date(session.started_at) : null;
       const minutes = started ? Math.round((now.getTime() - started.getTime()) / 60000) : null;
@@ -709,14 +761,17 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       Done
     </Button>
   ) : (
-    <Button
-      fullWidth
-      className="min-h-[48px]"
-      onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
-      disabled={busy || loggedCount === 0}
-    >
-      {busy ? 'Finishing…' : 'Finish workout'}
-    </Button>
+    <>
+      {rest && <RestTimer key={rest.endsAt} endsAt={rest.endsAt} seconds={rest.seconds} onClose={endRest} />}
+      <Button
+        fullWidth
+        className="min-h-[48px]"
+        onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
+        disabled={busy || loggedCount === 0}
+      >
+        {busy ? 'Finishing…' : 'Finish workout'}
+      </Button>
+    </>
   );
 
   const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
@@ -877,7 +932,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               (places.get(block.key)?.keys ?? [])
                 .filter((key) => key !== block.key)
                 .map((key) => session.blocks.find((b) => b.key === key)?.name ?? '')
-                .filter(Boolean)
+                .filter(Boolean),
+              restWords(block)
             )}
           </p>
         )}
@@ -894,7 +950,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <div className="flex items-start gap-2">
           <button type="button" onClick={() => toggleBlock(block.key)} aria-expanded className="min-w-0 flex-1 text-left">
             <span className="block text-[15px] font-semibold text-ink break-words">{block.name}</span>
-            <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(block, unit)}</span>
+            <span className="block text-xs text-ink-muted tabular-nums mt-px">{planLine(forPlan(block), unit)}</span>
           </button>
           {!locked && canRemoveBlock(session, block) && (
             <OverflowMenu
@@ -950,7 +1006,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{block.name}</span>
           <span className="block text-xs text-ink-muted tabular-nums mt-px">
-            {finished ? finishedLine(block, session.sets, x, unit) : foldedLine(block, session.sets, x, unit)}
+            {finished ? finishedLine(block, session.sets, x, unit) : foldedLine(forPlan(block), session.sets, x, unit)}
           </span>
         </span>
       </button>
@@ -967,8 +1023,11 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
             />
           </div>
-          <div className="text-xs text-ink-muted tabular-nums mt-1.5">
-            {progress.done} of {plural(progress.total, 'set')} done
+          <div className="flex items-baseline justify-between gap-3 text-xs text-ink-muted tabular-nums mt-1.5">
+            <span>
+              {progress.done} of {plural(progress.total, 'set')} done
+            </span>
+            {clockOn && startedMs != null && <WorkoutClock startedMs={startedMs} />}
           </div>
         </div>
       )}
@@ -1000,22 +1059,44 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <p className="text-[13px] text-ink-muted">No exercises yet</p>
         </div>
       ) : (
-        <Card className="mt-3.5 overflow-hidden">
-          {session.blocks.map((block, i) => (
-            <div
-              key={block.key}
-              ref={(el) => {
-                if (el) blockEls.current.set(block.key, el);
-                else blockEls.current.delete(block.key);
-              }}
-              className={`relative ${i > 0 ? 'border-t border-line-divider' : ''}`}
-            >
-              {places.get(block.key) && <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />}
-              {places.get(block.key)?.position === 0 && <div className="px-4 pt-2.5 -mb-1.5 text-xs font-medium text-ink-soft">Superset</div>}
-              {sameGroup(openKey, block.key) ? renderOpen(block) : renderFolded(block)}
-            </div>
-          ))}
-        </Card>
+        <div className="mt-3.5 space-y-2.5">
+          {runs.map((run) => {
+            // A part that is one superset says so once, in its header
+            const wholeSuperset = !!run.section && run.keys.length > 1 && places.get(run.keys[0])?.keys.length === run.keys.length;
+            return (
+              <Card key={run.keys[0]} className="overflow-hidden">
+                {run.section && (
+                  <div className="flex items-baseline justify-between gap-3 px-4 pt-3 pb-2.5 border-b border-line-divider">
+                    <h2 className="text-[13px] font-semibold text-ink">{SECTION_NAME[run.section]}</h2>
+                    <span className="text-xs text-ink-muted tabular-nums">
+                      {wholeSuperset ? 'Superset · ' : ''}rest {sectionRestText(run.section)}
+                    </span>
+                  </div>
+                )}
+                {run.keys.map((key, i) => {
+                  const block = session.blocks.find((b) => b.key === key);
+                  if (!block) return null;
+                  return (
+                    <div
+                      key={block.key}
+                      ref={(el) => {
+                        if (el) blockEls.current.set(block.key, el);
+                        else blockEls.current.delete(block.key);
+                      }}
+                      className={`relative ${i > 0 ? 'border-t border-line-divider' : ''}`}
+                    >
+                      {places.get(block.key) && <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />}
+                      {!wholeSuperset && places.get(block.key)?.position === 0 && (
+                        <div className="px-4 pt-2.5 -mb-1.5 text-xs font-medium text-ink-soft">Superset</div>
+                      )}
+                      {sameGroup(openKey, block.key) ? renderOpen(block) : renderFolded(block)}
+                    </div>
+                  );
+                })}
+              </Card>
+            );
+          })}
+        </div>
       )}
 
       {!isRemoved && !locked && (
@@ -1122,6 +1203,82 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
 const gridCols = (kind: WorkoutBlock['kind']) =>
   kind === 'weight_reps' ? 'grid-cols-[24px_minmax(0,1fr)_64px_56px_36px]' : 'grid-cols-[24px_minmax(0,1fr)_88px_36px]';
+
+/** The time now, kept ticking while the piece that asks is on screen */
+function useNow(everyMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
+
+/** "Workout time 12:34", counted from the first tick. A workout left open for hours shows none. */
+function WorkoutClock({ startedMs }: { startedMs: number }) {
+  const elapsed = useNow(1000) - startedMs;
+  if (elapsed < 0 || elapsed > CLOCK_MAX_MS) return null;
+  const text = clockText(elapsed / 1000);
+  return (
+    <span role="timer" aria-label={`Workout time ${text}`}>
+      Workout time <span className="text-ink">{text}</span>
+    </span>
+  );
+}
+
+/**
+ * The rest after a set, above Finish workout: the time left, a line that
+ * drains, and Skip. It is worked out from the clock, so it is still right
+ * after the phone was locked. When it runs out it says "Rest over" (with a
+ * short buzz where the phone can), then clears itself.
+ */
+function RestTimer({ endsAt, seconds, onClose }: { endsAt: number; seconds: number; onClose: () => void }) {
+  const now = useNow(250);
+  const over = now >= endsAt;
+  const gone = now >= endsAt + REST_OVER_MS;
+  const left = clockText(Math.max(0, Math.ceil((endsAt - now) / 1000)));
+  useEffect(() => {
+    if (!over) return;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(200);
+    } catch {
+      // No buzz on this phone: the screen says it
+    }
+  }, [over]);
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
+  return (
+    <div className="mb-3 animate-fade-in" role="timer" aria-label={over ? 'Rest over' : `Rest, ${left} left`}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex items-baseline gap-2.5">
+          {over ? (
+            <span className="text-[15px] leading-[22px] font-semibold text-ink">Rest over</span>
+          ) : (
+            <>
+              <span className="text-[13px] text-ink-muted">Rest</span>
+              <span className="text-[22px] leading-none font-semibold tracking-[-0.01em] text-ink tabular-nums">{left}</span>
+            </>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[36px] -my-2 px-1 text-[13px] font-medium text-ink-soft hover:text-ink transition-colors duration-150"
+        >
+          {over ? 'Hide' : 'Skip'}
+        </button>
+      </div>
+      <div className="mt-2 h-[3px] rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
+        <div
+          className="h-full bg-ink transition-[width] duration-300 ease-linear"
+          style={{ width: `${Math.min(100, Math.max(0, ((endsAt - now) / (seconds * 1000)) * 100))}%` }}
+        />
+      </div>
+    </div>
+  );
+}
 
 function PlusIcon() {
   return (
