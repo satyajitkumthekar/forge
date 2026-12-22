@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Link } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import Logo from '@/components/Logo';
 import { friendlyAuthError } from '@/lib/auth-errors';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -85,9 +86,7 @@ export default function SignUpScreen() {
       <div className="w-full max-w-sm">
         {/* Logo / Title */}
         <div className="flex flex-col items-center mb-8">
-          <div className="w-16 h-16 bg-ink rounded-card flex items-center justify-center mb-4">
-            <span className="text-ink-on text-2xl font-semibold tracking-tight">SL</span>
-          </div>
+          <Logo className="mb-4" />
           <h1 className="t-title">Create Account</h1>
           <p className="text-sm text-ink-muted mt-2">Start tracking your nutrition with AI</p>
         </div>

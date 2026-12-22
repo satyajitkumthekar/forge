@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from 'react';
+import Logo from '@/components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/database';
 import Button from '@/components/ui/Button';
@@ -43,9 +44,7 @@ export default function WaitlistScreen() {
   return (
     <div className="min-h-[calc(100dvh-var(--safe-top))] bg-paper flex items-center justify-center px-6 py-10">
       <div className="w-full max-w-md text-center animate-fade-in">
-        <div className="w-16 h-16 mx-auto mb-6 bg-ink rounded-card flex items-center justify-center">
-          <span className="text-ink-on text-2xl font-semibold tracking-tight">SL</span>
-        </div>
+        <Logo className="mx-auto mb-6" />
 
         <h1 className="t-title mb-3">Request received</h1>
 
