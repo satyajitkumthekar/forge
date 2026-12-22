@@ -26,7 +26,7 @@ export default function FoodPhotoViewer({ photo, title, onClose, onRemove }: Foo
   // would cover the Remove button
   return createPortal(
     <div className="fixed inset-0 z-[90] flex flex-col" role="dialog" aria-modal="true" aria-label={`${title} photo`}>
-      <div className="absolute inset-0 bg-ink/90 animate-fade-in" onClick={onClose} />
+      <div className="absolute inset-0 bg-scrim/95 animate-fade-in" onClick={onClose} />
 
       {/* Top bar */}
       <div

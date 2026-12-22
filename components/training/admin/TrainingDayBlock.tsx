@@ -113,7 +113,7 @@ function TickBox({ done, missed }: { done: boolean; missed: boolean }) {
       }`}
     >
       {done && (
-        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg width="9" height="9" viewBox="0 0 24 24" className="text-ink-on" fill="none" stroke="currentColor" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M5 12.5l4.5 4.5L19 7.5" />
         </svg>
       )}

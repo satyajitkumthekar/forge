@@ -294,7 +294,7 @@ export default function PdfViewer({ title, load, onClose, onOpened, whose = 'you
 
         {status === 'ready' && pageCount > 1 && (
           <div
-            className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-[61] rounded-full bg-ink/80 px-3 py-1 text-xs font-medium text-white tabular-nums shadow-overlay transition-opacity duration-300 ${
+            className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-[61] rounded-full bg-scrim/80 px-3 py-1 text-xs font-medium text-white tabular-nums shadow-overlay transition-opacity duration-300 ${
               counterVisible ? 'opacity-100' : 'opacity-0'
             }`}
             style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }}

@@ -436,7 +436,7 @@ export function DialogFrame({ open, title, subtitle, onClose, busy = false, onBa
   return (
     <Portal>
       <div className="fixed inset-0 z-[80] flex items-end md:items-center justify-center md:p-6" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="absolute inset-0 bg-ink/40 animate-fade-in" onClick={() => !busy && onClose()} />
+        <div className="absolute inset-0 bg-scrim/40 animate-fade-in" onClick={() => !busy && onClose()} />
         <div
           ref={panel}
           tabIndex={-1}

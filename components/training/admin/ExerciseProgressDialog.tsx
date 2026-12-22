@@ -56,7 +56,7 @@ export function ExerciseDialogFrame({ label, onClose, children }: { label: strin
   return (
     <Portal>
       <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-        <div className="absolute inset-0 bg-ink/40 animate-fade-in" onClick={onClose} aria-hidden />
+        <div className="absolute inset-0 bg-scrim/40 animate-fade-in" onClick={onClose} aria-hidden />
         <div
           ref={panel}
           tabIndex={-1}

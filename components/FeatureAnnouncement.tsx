@@ -17,7 +17,7 @@ export default function FeatureAnnouncement({ open, onExplore, onDismiss }: Feat
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-6" role="dialog" aria-modal="true">
-      <div className="absolute inset-0 bg-ink/40" onClick={onDismiss} />
+      <div className="absolute inset-0 bg-scrim/40" onClick={onDismiss} />
       <div className="relative bg-paper-raised rounded-card shadow-overlay p-6 w-full max-w-sm text-center animate-toast-in">
         <div className="w-14 h-14 mx-auto mb-4 bg-accent-50 rounded-full flex items-center justify-center">
           <svg className="w-7 h-7 text-accent-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

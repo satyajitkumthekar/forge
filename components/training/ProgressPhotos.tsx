@@ -359,7 +359,7 @@ function Spinner({ over = false }: { over?: boolean }) {
     </svg>
   );
   if (!over) return <span className="text-ink-muted">{icon}</span>;
-  return <span className="absolute inset-0 flex items-center justify-center bg-ink/40 text-white">{icon}</span>;
+  return <span className="absolute inset-0 flex items-center justify-center bg-scrim/40 text-white">{icon}</span>;
 }
 
 interface PhotoViewerProps {
@@ -390,7 +390,7 @@ function PhotoViewer({ photo, title, busy, onClose, onReplace, onRemove }: Photo
   return (
     <Portal>
       <div className="fixed inset-0 z-[90] flex flex-col" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="absolute inset-0 bg-ink/90 animate-fade-in" onClick={onClose} />
+        <div className="absolute inset-0 bg-scrim/95 animate-fade-in" onClick={onClose} />
 
         <div className="relative flex items-center justify-between px-3 text-white" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
           <div className="px-1 py-3 text-sm font-semibold">{title}</div>

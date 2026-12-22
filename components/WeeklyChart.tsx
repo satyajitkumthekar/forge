@@ -7,19 +7,7 @@ import React from 'react';
 import { View, Text, useWindowDimensions } from 'react-native';
 import { BarChart } from 'react-native-gifted-charts';
 import { parseYMD } from '@/utils/date';
-import { tokens } from '@/lib/design-tokens';
-
-// Chart palette from design tokens (RN style objects need raw values)
-const C = {
-  ink: tokens.colors.ink.DEFAULT,
-  muted: tokens.colors.ink.muted,
-  line: tokens.colors.line.DEFAULT,
-  paper: tokens.colors.paper.raised,
-  good: tokens.colors.accent[500],
-  warn: tokens.colors.warn.DEFAULT,
-  alert: tokens.colors.alert.DEFAULT,
-  danger: tokens.colors.danger.DEFAULT,
-};
+import { useThemeColors } from '@/lib/theme';
 import type { DayData } from '@/types';
 
 interface WeeklyChartProps {
@@ -42,6 +30,18 @@ export default function WeeklyChart({
 }: WeeklyChartProps) {
   // Hooks must run unconditionally (before any early return)
   const { width: windowWidth } = useWindowDimensions();
+  const colors = useThemeColors();
+  // Chart palette from design tokens (RN style objects need raw values)
+  const C = {
+    ink: colors.ink.DEFAULT,
+    muted: colors.ink.muted,
+    line: colors.line.DEFAULT,
+    paper: colors.paper.raised,
+    good: colors.accent[500],
+    warn: colors.warn.DEFAULT,
+    alert: colors.alert.DEFAULT,
+    danger: colors.danger.DEFAULT,
+  };
   const chartWidth = Math.min(windowWidth - 48, 800); // Account for padding
 
   if (!dailyData || dailyData.length === 0) {

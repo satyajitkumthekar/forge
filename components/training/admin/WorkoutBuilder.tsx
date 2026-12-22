@@ -40,7 +40,6 @@ import { toast } from '@/lib/toast';
 import type { Exercise, ExerciseKind, SetTarget, SupersetName, TrainingSession, Workout, WorkoutBlock, WorkoutDraft } from '@/types/training';
 import Portal from '../Portal';
 import { newUuid } from '@/utils/training-habits';
-import { tokens } from '@/lib/design-tokens';
 import {
   dropSetNumbers,
   dropSetWhere,
@@ -1068,9 +1067,8 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
                     aria-label={`Set ${n}`}
                     onClick={() => onChange({ dropSets: on ? block.dropSets.filter((x) => x !== n) : [...block.dropSets, n].sort((a, b) => a - b) })}
                     className={`h-8 min-w-[32px] px-2 rounded-pill border text-[13px] tabular-nums transition-colors duration-150 ${
-                      on ? 'font-medium' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
+                      on ? 'font-medium border-alert bg-alert-soft text-adherence-alert-text' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
                     }`}
-                    style={on ? { borderColor: tokens.colors.alert.DEFAULT, background: tokens.colors.alert.soft, color: tokens.colors.adherence.alert.text } : undefined}
                   >
                     {n}
                   </button>
@@ -1083,7 +1081,7 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
             <div className="flex items-center gap-1.5 text-xs text-ink-muted">
               <DropDot />
               <span>
-                <span className="font-medium" style={{ color: tokens.colors.adherence.alert.text }}>
+                <span className="font-medium text-adherence-alert-text">
                   Auto target on.
                 </span>{' '}
                 {clientName ?? 'The client'} sees a line above the sets: stay at the weight, or go heavier.
@@ -1157,7 +1155,7 @@ function TargetBoxes({
 
 /** The orange dot that marks a drop set */
 const DropDot = () => (
-  <span aria-hidden className="inline-block rounded-full shrink-0" style={{ width: 7, height: 7, background: tokens.colors.alert.DEFAULT }} />
+  <span aria-hidden className="inline-block w-[7px] h-[7px] rounded-full shrink-0 bg-alert" />
 );
 
 function QuietButton({ children, onPress }: { children: React.ReactNode; onPress: () => void }) {

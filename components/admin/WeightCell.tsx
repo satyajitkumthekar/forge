@@ -31,7 +31,7 @@ export default function WeightCell({ trend, loading, failed, today }: WeightCell
     );
   }
   if (failed) return <div className="text-ink-faint">-</div>;
-  if (!trend) return <div className="text-ink-faint whitespace-nowrap">No weigh-ins</div>;
+  if (!trend) return <div className="text-ink-muted whitespace-nowrap">No weigh-ins</div>;
 
   const { latest } = trend;
   const month = windowed(trend.points, latest.date, 30);
@@ -52,7 +52,7 @@ export default function WeightCell({ trend, loading, failed, today }: WeightCell
           <TrendChart points={chartPoints(month, unit)} compact byDate height={18} width={88} />
         </div>
       )}
-      <div className="text-[10px] text-ink-faint mt-1 whitespace-nowrap">{relativeDay(latest.date, today)}</div>
+      <div className="text-[10px] text-ink-muted mt-1 whitespace-nowrap">{relativeDay(latest.date, today)}</div>
     </div>
   );
 }

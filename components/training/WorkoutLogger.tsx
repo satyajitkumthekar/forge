@@ -114,7 +114,6 @@ import {
   tempoCode,
   tempoSentence,
 } from '@/utils/training-workout';
-import { tokens } from '@/lib/design-tokens';
 import { liftKg, liftText, sameLift, type WeightUnit } from '@/utils/units';
 
 interface WorkoutLoggerProps {
@@ -1451,7 +1450,7 @@ function Shell({
 
 /** The orange dot that marks a drop set */
 const DropDot = () => (
-  <span aria-hidden className="inline-block rounded-full shrink-0" style={{ width: 6, height: 6, background: tokens.colors.alert.DEFAULT }} />
+  <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full shrink-0 bg-alert" />
 );
 
 /** How the round tick looks in each state */
@@ -1598,7 +1597,7 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
         </p>
       )}
       {drop && (
-        <p className="-mt-1 pb-1.5 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: tokens.colors.adherence.alert.text }}>
+        <p className="-mt-1 pb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-adherence-alert-text">
           <DropDot />
           Drop set
         </p>

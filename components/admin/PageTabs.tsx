@@ -39,7 +39,7 @@ export default function PageTabs<T extends string>({ tabs, value, onChange }: Pa
             {tab.label}
             {!!tab.count && tab.count > 0 && (
               <span
-                className="min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-medium tabular-nums inline-flex items-center justify-center animate-fade-in bg-warn-text text-white"
+                className="min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-medium tabular-nums inline-flex items-center justify-center animate-fade-in bg-warn-text text-ink-on"
                 aria-label={tab.countLabel}
               >
                 {tab.count}

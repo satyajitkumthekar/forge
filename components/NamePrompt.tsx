@@ -43,7 +43,7 @@ export default function NamePrompt({ open, onSave }: NamePromptProps) {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-6" role="dialog" aria-modal="true">
       {/* No onClick: this prompt cannot be dismissed */}
-      <div className="absolute inset-0 bg-ink/40" />
+      <div className="absolute inset-0 bg-scrim/40" />
       <div className="relative bg-paper-raised rounded-card shadow-overlay p-6 w-full max-w-sm animate-toast-in">
         <h2 className="text-lg font-semibold tracking-tight text-ink mb-1.5">
           What&apos;s your full name?

@@ -190,6 +190,9 @@ textarea:focus-visible {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
   animation: shimmer 1.4s ease-in-out infinite;
 }
+[data-theme="dark"] .skeleton-shimmer::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+}
 
 /* Scroll-edge cue for horizontally scrollable tables (sticky first column) */
 .scroll-edge-r::after {
@@ -199,8 +202,11 @@ textarea:focus-visible {
   right: -12px;
   width: 12px;
   height: 100%;
-  background: linear-gradient(to right, rgb(var(--c-ink) / 0.06), transparent);
+  background: linear-gradient(to right, rgb(var(--c-scrim) / 0.06), transparent);
   pointer-events: none;
+}
+[data-theme="dark"] .scroll-edge-r::after {
+  background: linear-gradient(to right, rgb(var(--c-scrim) / 0.35), transparent);
 }
 
 /* Respect reduced-motion everywhere */

@@ -50,7 +50,7 @@ export default function Sheet({ open, title, subtitle, onClose, children, footer
   return (
     <Portal>
       <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="absolute inset-0 bg-ink/30 animate-fade-in" onClick={close} />
+        <div className="absolute inset-0 bg-scrim/30 animate-fade-in" onClick={close} />
         <div className="absolute bottom-0 left-0 right-0">
           <div
             className={`${size === 'lg' ? 'max-w-lg' : 'max-w-md'} mx-auto bg-paper-raised rounded-t-[20px] shadow-overlay animate-sheet-up flex flex-col ${

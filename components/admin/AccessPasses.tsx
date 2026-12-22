@@ -103,14 +103,13 @@ export default function AccessPasses({
       ) : (
         <div className="divide-y divide-line/60">
           {passes.map((pass) => {
-            const spent = pass.uses_remaining === 0;
             return (
               <div key={pass.id} className="px-6 py-3 flex items-center justify-between gap-3 flex-wrap">
                 <div className="min-w-0 flex items-center gap-3">
                   <span className="text-sm font-semibold text-ink tabular-nums tracking-wider">
                     {pass.code}
                   </span>
-                  <span className={`text-xs tabular-nums ${spent ? 'text-ink-faint' : 'text-ink-muted'}`}>
+                  <span className="text-xs tabular-nums text-ink-muted">
                     {pass.uses_remaining} of {pass.max_uses} left
                   </span>
                 </div>

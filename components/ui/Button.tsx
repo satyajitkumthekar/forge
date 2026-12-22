@@ -36,7 +36,7 @@ const variantClasses: Record<Exclude<Variant, 'text'>, string> = {
   primary: 'bg-ink text-ink-on hover:bg-ink-soft disabled:bg-ink-faint',
   secondary: 'bg-paper-raised text-ink border border-line hover:bg-paper-inset active:bg-paper-deep disabled:text-ink-faint',
   ghost: 'text-ink-soft hover:bg-paper-inset active:bg-paper-deep disabled:text-ink-faint',
-  destructive: 'bg-danger text-white hover:brightness-110 disabled:bg-ink-faint',
+  destructive: 'bg-danger text-ink-on hover:brightness-110 disabled:bg-ink-faint',
 };
 
 const sizeClasses: Record<Size, string> = {

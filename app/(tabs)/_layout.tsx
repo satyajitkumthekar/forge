@@ -17,9 +17,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Tabs } from 'expo-router';
 import { BottomTabBar } from '@react-navigation/bottom-tabs';
-import { tokens } from '@/lib/design-tokens';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
+import { useThemeColors } from '@/lib/theme';
 import { loadWeightUnit } from '@/lib/weight-unit';
 import { NavTabsContext, ProgramAccessContext, TabBarShownContext, type NavTab } from '@/utils/tab-bar';
 import { programAccess } from '@/utils/training';
@@ -65,6 +65,7 @@ const AdminIcon = ({ color, focused }: { color: string; focused: boolean }) => (
 );
 
 export default function TabLayout() {
+  const colors = useThemeColors();
   // 'admin' and 'coach' both get the staff tab; a coach's copy is scoped
   // to their assigned clients and titled "Clients"
   const [accountType, setAccountType] = useState<string | null>(
@@ -176,8 +177,8 @@ export default function TabLayout() {
         )}
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: tokens.colors.ink.DEFAULT,
-          tabBarInactiveTintColor: tokens.colors.ink.muted,
+          tabBarActiveTintColor: colors.ink.DEFAULT,
+          tabBarInactiveTintColor: colors.ink.muted,
           // Room for the whole label: the library's own icon box squeezes an
           // 11px label and cuts the tails off its letters
           tabBarLabelStyle: { fontSize: 11, fontWeight: '500', lineHeight: 14 },
@@ -185,7 +186,7 @@ export default function TabLayout() {
           tabBarStyle: showBar
             ? {
                 // The bar sits on the page itself: no fill of its own, no line
-                backgroundColor: tokens.colors.paper.DEFAULT,
+                backgroundColor: colors.paper.DEFAULT,
                 borderTopWidth: 0,
                 elevation: 0,
                 shadowOpacity: 0,

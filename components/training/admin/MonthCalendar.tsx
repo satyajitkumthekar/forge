@@ -75,9 +75,9 @@ interface MonthData {
 const DOT: Record<DayWorkoutState, string> = {
   done: 'bg-ink border-ink',
   started: 'bg-ink/40 border-ink',
-  planned: 'border-[#CFCAC0]',
+  planned: 'border-line-strong',
   missed: 'border-warn',
-  removed: 'border-[#CFCAC0]',
+  removed: 'border-line-strong',
 };
 
 const ORDER: Record<DayWorkoutState, number> = { done: 0, started: 1, missed: 2, planned: 3, removed: 4 };
@@ -281,7 +281,7 @@ export default function MonthCalendar({ userId, firstName, today, programs, onCh
                     aria-pressed={chosen}
                     aria-label={`${dayTitle(date)}${sessions.length ? `, ${sessions.length} workout${sessions.length === 1 ? '' : 's'}` : ''}`}
                     className={`relative min-h-[64px] md:min-h-[100px] p-1.5 md:p-2 text-left align-top flex flex-col transition-colors duration-150 ${
-                      inMonth(date) ? 'bg-paper-raised' : 'bg-[#F8F6F1]'
+                      inMonth(date) ? 'bg-paper-raised' : 'bg-paper'
                     } ${chosen ? 'shadow-[inset_0_0_0_1.5px_rgb(var(--c-ink))] z-[1]' : 'hover:bg-paper-inset/60'}`}
                   >
                     <span
@@ -526,5 +526,5 @@ function HabitBox({ done, missed }: { done: boolean; missed: boolean }) {
       </span>
     );
   }
-  return <span className={`w-3.5 h-3.5 shrink-0 rounded-[4px] border-[1.5px] ${missed ? 'border-warn' : 'border-[#CFCAC0]'}`} aria-hidden="true" />;
+  return <span className={`w-3.5 h-3.5 shrink-0 rounded-[4px] border-[1.5px] ${missed ? 'border-warn' : 'border-line-strong'}`} aria-hidden="true" />;
 }

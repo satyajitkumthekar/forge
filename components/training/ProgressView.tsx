@@ -31,7 +31,6 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
-import { tokens } from '@/lib/design-tokens';
 import { clientProgramInput } from '@/lib/db-training';
 import { toast } from '@/lib/toast';
 import type { WeightTrend } from '@/lib/db-weight';
@@ -455,12 +454,9 @@ function TargetSwitch({
       onClick={() => onFlip(target.exercise_id)}
       disabled={busy}
       // On wears the target's own orange, as the line in the client's workout and the builder's "Auto target on."
-      style={{
-        width: TARGET_COLUMN,
-        ...(on ? { background: tokens.colors.adherence.alert.DEFAULT, color: tokens.colors.adherence.alert.text, borderColor: tokens.colors.adherence.alert.DEFAULT } : {}),
-      }}
+      style={{ width: TARGET_COLUMN }}
       className={`shrink-0 mr-4 h-7 rounded-full text-[11px] font-semibold border transition-colors duration-150 ${
-        on ? '' : 'bg-paper-inset text-ink-muted border-line hover:bg-paper-deep'
+        on ? 'bg-adherence-alert text-adherence-alert-text border-adherence-alert' : 'bg-paper-inset text-ink-muted border-line hover:bg-paper-deep'
       } ${busy ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
     >
       {on ? 'On' : 'Off'}

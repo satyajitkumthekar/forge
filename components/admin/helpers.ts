@@ -68,11 +68,11 @@ export const formatLogGap = (prevCreatedAt: string, currCreatedAt: string): stri
 export const getTierColor = (tier: string) => {
   switch (tier) {
     case 'admin':
-      return 'bg-purple-100 text-purple-700 border-purple-200';
+      return 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-400/15 dark:text-purple-300 dark:border-purple-400/25';
     case 'coach':
-      return 'bg-teal-100 text-teal-700 border-teal-200';
+      return 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-400/15 dark:text-teal-300 dark:border-teal-400/25';
     case 'pro':
-      return 'bg-blue-100 text-blue-700 border-blue-200';
+      return 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-400/15 dark:text-blue-300 dark:border-blue-400/25';
     default:
       return 'bg-paper-inset text-ink-soft border-line';
   }

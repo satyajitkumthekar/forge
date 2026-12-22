@@ -28,9 +28,9 @@ const CALENDAR_CACHE_TTL = 5 * 60 * 1000;
 
 const STATUS_CLASSES: Record<DayStatus, string> = {
   good: 'bg-ink text-ink-on font-semibold',
-  warn: 'bg-warn text-white font-semibold',
-  alert: 'bg-alert text-white font-semibold',
-  danger: 'bg-danger text-white font-semibold',
+  warn: 'bg-warn text-ink-on font-semibold',
+  alert: 'bg-alert text-ink-on font-semibold',
+  danger: 'bg-danger text-ink-on font-semibold',
   empty: 'bg-paper-inset text-ink-faint',
 };
 
@@ -119,7 +119,7 @@ export default function CalendarSheet({ open, onClose, settings, viewedDate, onS
   return (
     <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label="Calendar">
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-ink/40 animate-fade-in" onClick={onClose} />
+      <div className="absolute inset-0 bg-scrim/40 animate-fade-in" onClick={onClose} />
 
       {/* Sheet */}
       <div className="absolute bottom-0 left-0 right-0">

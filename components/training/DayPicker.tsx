@@ -87,7 +87,7 @@ export default function DayPicker({ min, max, value, onChange, today, marked, cu
               >
                 {dayNum}
                 {marked?.has(day) && (
-                  <span className={`absolute bottom-1 left-1/2 -translate-x-1/2 h-1 w-1 rounded-full ${selected ? 'bg-white' : 'bg-ink-muted'}`} />
+                  <span className={`absolute bottom-1 left-1/2 -translate-x-1/2 h-1 w-1 rounded-full ${selected ? 'bg-ink-on' : 'bg-ink-muted'}`} />
                 )}
               </button>
             </div>

@@ -21,7 +21,7 @@ export default function CookbookReveal({ cookbook, onOpen, onLater }: CookbookRe
   return (
     <Portal>
       <div className="fixed inset-0 z-[80] flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-label="Your coach made you a cookbook">
-        <div className="absolute inset-0 bg-ink/40 animate-fade-in" onClick={onLater} />
+        <div className="absolute inset-0 bg-scrim/40 animate-fade-in" onClick={onLater} />
         <div className="relative bg-paper-raised rounded-card shadow-overlay p-6 w-full max-w-sm text-center animate-toast-in">
           <div className="text-xs text-ink-muted mb-5">
             Superhuman Lab

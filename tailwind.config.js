@@ -1,10 +1,10 @@
 const plugin = require('tailwindcss/plugin');
-const { colors, darkColors, radii, shadows, fonts } = require('./lib/tokens');
+const { colors, darkColors, radii, shadows, darkShadows, fonts } = require('./lib/tokens');
 
 // Every colour in lib/tokens.js becomes a CSS variable, and the Tailwind
 // class points at the variable: bg-paper-raised reads --c-paper-raised.
 // The light values sit on :root; the dark set swaps in when the html tag
-// carries data-theme="dark" (nothing sets that yet, see lib/tokens.js). A
+// carries data-theme="dark" (see lib/theme.ts). Shadows swap the same way. A
 // variable holds the three channels ("250 249 245") so opacity classes like
 // bg-ink/40 work.
 const channels = (hex) => {
@@ -26,6 +26,7 @@ const asVariables = (tree) => {
   });
   return out;
 };
+const asShadowVariables = (set) => Object.fromEntries(Object.entries(set).map(([key, value]) => [`--shadow-${key}`, value]));
 const asClasses = (tree, path = []) =>
   Object.fromEntries(
     Object.entries(tree).map(([key, value]) => {
@@ -36,6 +37,9 @@ const asClasses = (tree, path = []) =>
 
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  // dark: classes follow the same mark. Only for a colour that is not one of
+  // ours (the plan tags in Admin); everything else switches by itself.
+  darkMode: ['class', '[data-theme="dark"]'],
   content: [
     "./app/**/*.{js,jsx,ts,tsx}",
     "./components/**/*.{js,jsx,ts,tsx}",
@@ -54,9 +58,9 @@ module.exports = {
         pill: radii.pill,
       },
       boxShadow: {
-        card: shadows.card,
-        overlay: shadows.overlay,
-        composer: shadows.composer,
+        card: 'var(--shadow-card)',
+        overlay: 'var(--shadow-overlay)',
+        composer: 'var(--shadow-composer)',
       },
       keyframes: {
         'toast-in': {
@@ -89,7 +93,10 @@ module.exports = {
   },
   plugins: [
     plugin(({ addBase }) => {
-      addBase({ ':root': asVariables(colors), ':root[data-theme="dark"]': asVariables(darkColors) });
+      addBase({
+        ':root': { colorScheme: 'light', ...asVariables(colors), ...asShadowVariables(shadows) },
+        ':root[data-theme="dark"]': { colorScheme: 'dark', ...asVariables(darkColors), ...asShadowVariables(darkShadows) },
+      });
     }),
   ],
 }

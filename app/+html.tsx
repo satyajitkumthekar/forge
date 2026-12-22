@@ -5,6 +5,9 @@
 // above the bottom until a navigation forces re-layout. `100dvh` tracks the
 // live viewport natively. viewportFrame below replicates the rest of the reset.
 
+import { tokens } from '../lib/design-tokens';
+import { THEME_BOOT_SCRIPT } from '../lib/theme';
+
 // This file is web-only and used to configure the root HTML for every
 // web page during static rendering.
 // The contents of this function only run in Node.js environments and
@@ -24,7 +27,9 @@ export default function Root({ children }: { children: React.ReactNode }) {
 
         {/* PWA Configuration */}
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#FAF9F5" />
+        <meta name="theme-color" content={tokens.colors.paper.DEFAULT} />
+        {/* Dark mode, when it is on, goes on before the first paint */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
 
         {/* Apple Touch Icons */}
         <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -40,8 +45,8 @@ export default function Root({ children }: { children: React.ReactNode }) {
         {/* Viewport frame + body-scroll disable (replaces ScrollViewStyleReset — see note at top) */}
         <style dangerouslySetInnerHTML={{ __html: viewportFrame }} />
 
-        {/* Using raw CSS styles as an escape-hatch to ensure the background color never flickers in dark-mode. */}
-        <style dangerouslySetInnerHTML={{ __html: responsiveBackground }} />
+        {/* The page colour before the stylesheet arrives */}
+        <style dangerouslySetInnerHTML={{ __html: pageBackground }} />
         {/* Add any additional <head> elements that you want globally available on web... */}
       </head>
       <body>{children}</body>
@@ -49,11 +54,14 @@ export default function Root({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Light-only app: keep the paper base even on dark-mode devices so the
-// launch never flashes black
-const responsiveBackground = `
+// The look follows the app's own Dark mode switch, never the phone's
+// setting, so the launch flashes neither black nor white
+const pageBackground = `
 body {
-  background-color: #FAF9F5;
+  background-color: ${tokens.colors.paper.DEFAULT};
+}
+[data-theme="dark"] body {
+  background-color: ${tokens.darkColors.paper.DEFAULT};
 }`;
 
 // The app frame. 100dvh = dynamic viewport height: the browser keeps it in

@@ -32,7 +32,7 @@ export default function NameMealDialog({ open, onSave, onCancel }: NameMealDialo
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-6" role="dialog" aria-modal="true">
-      <div className="absolute inset-0 bg-ink/40" onClick={onCancel} />
+      <div className="absolute inset-0 bg-scrim/40" onClick={onCancel} />
       <div className="relative bg-paper-raised rounded-card shadow-overlay p-5 w-full max-w-sm">
         <h2 className="text-sm font-semibold tracking-tight text-ink">Name this meal</h2>
         <form onSubmit={handleSubmit}>

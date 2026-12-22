@@ -164,7 +164,7 @@ export default function TrendChart({
         <div className="text-xs text-ink-muted">{dayShort(pick.date, true)}</div>
       </div>
       <div className="flex gap-2">
-        <div className="flex flex-col justify-between text-[10px] text-ink-faint tabular-nums py-1 text-right min-w-[36px]" style={{ height: h }}>
+        <div className="flex flex-col justify-between text-[10px] text-ink-muted tabular-nums py-1 text-right min-w-[36px]" style={{ height: h }}>
           <span>{formatValue(hi)}{suffix}</span>
           {hi !== lo && <span>{formatValue(lo)}{suffix}</span>}
         </div>
@@ -196,7 +196,7 @@ export default function TrendChart({
         </div>
       </div>
       {points.length > 1 && (
-        <div className="flex justify-between text-[10px] text-ink-faint tabular-nums mt-1 pl-[44px]">
+        <div className="flex justify-between text-[10px] text-ink-muted tabular-nums mt-1 pl-[44px]">
           <span>{dayShort(points[0].date)}</span>
           <span>{dayShort(points[points.length - 1].date)}</span>
         </div>

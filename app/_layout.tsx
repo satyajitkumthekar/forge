@@ -1,16 +1,16 @@
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import 'react-native-reanimated';
 import Head from 'expo-router/head';
 import { Platform } from 'react-native';
 import './global.css';
 
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
-import { tokens } from '../lib/design-tokens';
+import { useTheme, useThemeColors } from '../lib/theme';
 import { db } from '@/lib/database';
 import ToastHost from '@/components/ui/Toast';
 
@@ -22,13 +22,6 @@ export {
 export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
   initialRouteName: '(tabs)',
-};
-
-// The page behind every screen is the app's own paper colour, not the
-// navigation library's default grey.
-const APP_THEME = {
-  ...DefaultTheme,
-  colors: { ...DefaultTheme.colors, background: tokens.colors.paper.DEFAULT, card: tokens.colors.paper.DEFAULT },
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -144,6 +137,19 @@ function useProtectedRoute(user: any, authLoading: boolean) {
 
 function RootLayoutNav() {
   const { user, loading } = useAuth();
+  const theme = useTheme();
+  const colors = useThemeColors();
+
+  // The page behind every screen is the app's own paper colour, not the
+  // navigation library's default grey.
+  const navigationTheme = useMemo(
+    () => ({
+      ...DefaultTheme,
+      dark: theme === 'dark',
+      colors: { ...DefaultTheme.colors, background: colors.paper.DEFAULT, card: colors.paper.DEFAULT, text: colors.ink.DEFAULT },
+    }),
+    [theme, colors]
+  );
 
   useProtectedRoute(user, loading);
 
@@ -153,7 +159,7 @@ function RootLayoutNav() {
   }
 
   return (
-    <ThemeProvider value={APP_THEME}>
+    <ThemeProvider value={navigationTheme}>
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
       </Head>
