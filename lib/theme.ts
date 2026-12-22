@@ -1,5 +1,6 @@
 /**
- * Light or dark: the Dark mode switch in Settings.
+ * Light or dark: the sun and moon on the home screen (ThemeButton), and the
+ * Dark mode switch in Settings.
  *
  * Off until the person turns it on, and kept on the device it was turned on
  * for (like brightness, a phone and a laptop can differ). The look is one
