@@ -32,6 +32,7 @@ export default function Root({ children }: { children: React.ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
 
         {/* Apple Touch Icons */}
+        <link rel="icon" href="/favicon.ico" sizes="any" />
         <link rel="apple-touch-icon" href="/icon-180.png" />
 
         {/* iOS PWA Support */}
