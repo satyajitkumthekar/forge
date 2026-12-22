@@ -3,8 +3,8 @@
  * Implements caching strategies for offline support with proper error handling
  */
 
-const CACHE_NAME = 'forge-cache-v6';
-const RUNTIME_CACHE = 'forge-runtime-v6';
+const CACHE_NAME = 'forge-cache-v7';
+const RUNTIME_CACHE = 'forge-runtime-v7';
 // Cookbook PDFs and the PDF.js files that show them. Both sit at paths whose
 // content never changes (each upload gets a new file name; PDF.js sits under
 // its version number), so a kept copy is always right. Kept apart from the
