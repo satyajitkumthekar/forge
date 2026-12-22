@@ -13,7 +13,7 @@ import { queueOperation, processQueue, checkOnlineStatus } from '@/utils/offline
 import { getFrequentItems } from '@/utils/frequent-items';
 import { groupIntoMeals, resolveTargetMeal, type MealPin } from '@/utils/meal-groups';
 import { useMacroVisibility, refreshMacroVisibility } from '@/utils/use-macro-visibility';
-import { missingOptional, optionalMissedMessage, showsOptional } from '@/utils/macros';
+import { missingOptional, optionalMissedMessage, optionalTargetsFrom, showsOptional } from '@/utils/macros';
 import { ensureOptional } from '@/utils/optional-estimate';
 import { withLookup, type AnalysisProgress, type FoodDraft } from '@/utils/plate';
 import type { WorkingState } from '@/components/WorkingBlock';
@@ -1023,7 +1023,7 @@ export default function TrackScreen() {
                   isToday={currentDate === appToday()}
                 />
               )}
-              <OptionalTotals entries={entries} visibility={visibility} />
+              <OptionalTotals entries={entries} visibility={visibility} targets={optionalTargetsFrom(settings)} />
             </div>
           )}
         </div>

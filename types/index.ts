@@ -97,6 +97,10 @@ export interface UserSettings {
   target_calories: number;
   maintenance_calories: number;
   target_protein: number;
+  /** Optional daily targets in grams, set by staff; null or absent = none */
+  target_carbs?: number | null;
+  target_fat?: number | null;
+  target_saturated_fat?: number | null;
   created_at: string;
   updated_at: string;
   /** IANA timezone captured silently from the client's device */
@@ -177,6 +181,10 @@ export interface UserMetric {
   show_carbs?: boolean;
   show_fat?: boolean;
   show_saturated_fat?: boolean;
+  /** Optional daily targets in grams; null or absent = none */
+  target_carbs?: number | null;
+  target_fat?: number | null;
+  target_saturated_fat?: number | null;
   /** The owner shows the Program part (training) to this client */
   program_enabled?: boolean;
   access_granted: boolean;

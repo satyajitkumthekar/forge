@@ -13,16 +13,20 @@ import {
   MACRO_KEYS,
   MACRO_LABELS,
   cleanSaturatedFat,
+  dayAmount,
   flagsFromVisibility,
   groupOptionalLine,
   missingOptional,
   onlyOptional,
   optionalLine,
   optionalMissedMessage,
+  optionalTargetsFrom,
   optionalTotalLine,
+  readTargetGrams,
   sameVisibility,
   showsOptional,
   summarizeOptional,
+  targetPercent,
   visibilityFromFlags,
   visibilityFromLegacyHidden,
   withEstimate,
@@ -176,4 +180,35 @@ test('the missed message names what the person is shown, in plain words', () => 
   for (const visibility of [see('carbs'), see('fat', 'saturated_fat'), ALL]) {
     assert.equal(/[‒-―]/.test(optionalMissedMessage(visibility)), false);
   }
+});
+
+test('a target is read from a row, and anything else is no target', () => {
+  const none = { carbs: null, fat: null, saturated_fat: null };
+  assert.deepEqual(optionalTargetsFrom({ target_fat: 55, target_saturated_fat: 20 }), { carbs: null, fat: 55, saturated_fat: 20 });
+  // Settings saved by an older copy of the app, or before anything loaded
+  for (const row of [null, undefined, {}, { target_carbs: null }, { target_carbs: 0 }, { target_carbs: '200' }]) {
+    assert.deepEqual(optionalTargetsFrom(row), none);
+  }
+});
+
+test('a bar fills up to the target and stays full past it', () => {
+  assert.equal(targetPercent(0, 55), 0);
+  assert.equal(targetPercent(11, 55), 20);
+  assert.equal(targetPercent(55, 55), 100);
+  assert.equal(targetPercent(90, 55), 100);
+  assert.equal(targetPercent(10, 0), 0);
+});
+
+test('a target box takes whole grams, empties to none, and refuses the rest', () => {
+  assert.equal(readTargetGrams('55'), 55);
+  assert.equal(readTargetGrams(' 55g '), 55);
+  assert.equal(readTargetGrams('55.6'), 56);
+  assert.equal(readTargetGrams('999'), 999);
+  for (const cleared of ['', '   ', '0']) assert.equal(readTargetGrams(cleared), null);
+  for (const refused of ['1000', '-5', 'abc', '5e2', '12 kcal', '1,5']) assert.equal(readTargetGrams(refused), undefined, refused);
+});
+
+test('one number of the day is worded as it is in the line', () => {
+  assert.equal(dayAmount('saturated_fat', 14.4), 'Sat fat 14g');
+  assert.equal(optionalTotalLine({ carbs: 1, fat: 48, saturated_fat: 14.4 }, ['fat', 'saturated_fat']), 'Fat 48g · Sat fat 14g');
 });

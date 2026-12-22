@@ -20,6 +20,7 @@ import type {
   Meal,
   AccessPass,
   MacroKey,
+  OptionalMacro,
   MacroVisibility,
 } from '../types';
 
@@ -781,6 +782,21 @@ export const db = {
           target_user_id: userId,
           macro,
           visible,
+        });
+
+      if (error) throw error;
+    },
+
+    /**
+     * Set a client's daily target for carbs, fat or saturated fat, in whole
+     * grams; null clears it (staff only)
+     */
+    setMacroTarget: async (userId: string, macro: OptionalMacro, grams: number | null): Promise<void> => {
+      const { error } = await supabase
+        .rpc('admin_set_macro_target', {
+          target_user_id: userId,
+          macro,
+          grams,
         });
 
       if (error) throw error;

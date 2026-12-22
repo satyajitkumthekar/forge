@@ -6,10 +6,11 @@
  */
 
 import React from 'react';
-import type { MacroKey, UserMetric } from '@/types';
+import type { MacroKey, OptionalMacro, UserMetric } from '@/types';
+import MacroTargetInput from '@/components/admin/MacroTargetInput';
 import Button from '@/components/ui/Button';
 import { formatDateTime, getTierColor } from '@/components/admin/helpers';
-import { MACRO_KEYS, MACRO_LABELS, visibilityFromFlags } from '@/utils/macros';
+import { MACRO_KEYS, MACRO_LABELS, optionalTargetsFrom, shownOptional, visibilityFromFlags } from '@/utils/macros';
 
 interface UserActivityTableProps {
   users: UserMetric[]; // current page of filtered+sorted users
@@ -39,6 +40,8 @@ interface UserActivityTableProps {
   onClientToggle: (userId: string, currentValue: boolean) => void;
   /** Flip one of the five numbers (calories, protein, carbs, fat, saturated fat) for a client */
   onMacroVisibilityToggle: (user: UserMetric, macro: MacroKey) => void;
+  /** Save a daily target for carbs, fat or saturated fat (null clears it); true when saved */
+  onMacroTarget: (user: UserMetric, macro: OptionalMacro, grams: number | null) => Promise<boolean>;
   /** Show or hide the Program part (training) for a client (admin only) */
   onProgramToggle: (user: UserMetric) => void;
   onAccessToggle: (userId: string, currentValue: boolean) => void;
@@ -76,6 +79,7 @@ export default function UserActivityTable({
   onTierChange,
   onClientToggle,
   onMacroVisibilityToggle,
+  onMacroTarget,
   onProgramToggle,
   onAccessToggle,
   onCoachAssign,
@@ -138,6 +142,7 @@ export default function UserActivityTable({
                   <th className={headerCellClass}>Maintenance cal</th>
                   <th className={headerCellClass}>Target cal</th>
                   <th className={headerCellClass}>Target pro</th>
+                  <th className={headerCellClass}>Other targets (g)</th>
                   <th className={headerCellClass}>Food logs</th>
                   <th className={headerCellClass}>Last active</th>
                   {isAdminViewer && <th className={headerCellClass}></th>}
@@ -335,6 +340,20 @@ export default function UserActivityTable({
                         disabled={updatingMacros === user.user_id}
                         className={macroInputClass}
                       />
+                    </td>
+                    <td className="px-4 py-3">
+                      {/* Carbs, fat and saturated fat: a box for each one this client
+                          is shown. Empty = no target, so no bar on their day. */}
+                      <div className="flex items-center gap-4">
+                        {shownOptional(visibilityFromFlags(user)).map((macro) => (
+                          <MacroTargetInput
+                            key={macro}
+                            macro={macro}
+                            value={optionalTargetsFrom(user)[macro]}
+                            onSave={(grams) => onMacroTarget(user, macro, grams)}
+                          />
+                        ))}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-sm text-ink-soft tabular-nums">{user.food_logs_count}</td>
                     <td className="px-4 py-3 text-sm text-ink-muted">{formatDateTime(user.last_active)}</td>

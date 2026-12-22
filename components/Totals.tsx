@@ -9,13 +9,23 @@
  * out by the same rules as before (see getCalorieStatus and
  * getProteinStatus) and is read out after the numbers for screen readers.
  *
- * OptionalTotals is the day's optional carbs, fat and saturated fat: one quiet line that
- * sits under the numbers, with no bar, target or status colour of its own.
+ * OptionalTotals is the day's optional carbs, fat and saturated fat: one quiet
+ * line that sits under the numbers. One that staff gave a target gets a
+ * hairline clay bar under its words, showing how full it is; it never changes
+ * colour, and stays full when over.
  */
 
 import React from 'react';
 import { useCountUp } from '@/utils/use-count-up';
-import { optionalTotalLine, summarizeOptional, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
+import {
+  dayAmount,
+  optionalTotalLine,
+  summarizeOptional,
+  targetPercent,
+  DEFAULT_MACRO_VISIBILITY,
+  MACRO_LABELS,
+  type OptionalTargets,
+} from '@/utils/macros';
 import type { FoodEntry, MacroVisibility } from '@/types';
 
 interface TotalsProps {
@@ -33,8 +43,20 @@ interface TotalsProps {
  * none of the day's food has the numbers. A day where only some food has
  * them says so ("counting 3 of 5 foods"), so a partial total never passes
  * for the whole day.
+ *
+ * With a target on at least one of them, each number stands on its own and
+ * the ones with a target are underlined by their bar. The note then gets its
+ * own line below.
  */
-export function OptionalTotals({ entries, visibility }: { entries: FoodEntry[]; visibility: MacroVisibility }) {
+export function OptionalTotals({
+  entries,
+  visibility,
+  targets,
+}: {
+  entries: FoodEntry[];
+  visibility: MacroVisibility;
+  targets: OptionalTargets;
+}) {
   const summary = summarizeOptional(entries, visibility);
   // Display-only animated values (hooks run every render, line or not)
   const carbs = useCountUp(Math.round(summary?.carbs ?? 0));
@@ -43,9 +65,41 @@ export function OptionalTotals({ entries, visibility }: { entries: FoodEntry[]; 
 
   if (!summary) return null;
 
+  const shown = { carbs, fat, saturated_fat };
+
+  if (summary.keys.some((key) => targets[key] !== null)) {
+    return (
+      <div className="mt-[13px] text-[13px] leading-[1.4] text-ink-muted tabular-nums animate-fade-in">
+        <div className="flex flex-wrap gap-x-[18px] gap-y-2">
+          {summary.keys.map((key) => {
+            const target = targets[key];
+            if (target === null) return <div key={key}>{dayAmount(key, shown[key])}</div>;
+            return (
+              <div
+                key={key}
+                role="img"
+                aria-label={`${MACRO_LABELS[key].name} ${Math.round(summary[key])} of ${target} grams`}
+                className="whitespace-nowrap"
+              >
+                {dayAmount(key, shown[key])}
+                <div className="mt-1 h-0.5 rounded-full bg-paper-deep overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-clay transition-[width] duration-500"
+                    style={{ width: `${targetPercent(summary[key], target)}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {summary.note && <div className="mt-1.5 text-xs first-letter:uppercase">{summary.note}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className="mt-3 text-[13px] text-ink-muted tabular-nums animate-fade-in">
-      {optionalTotalLine({ carbs, fat, saturated_fat }, summary.keys)}
+      {optionalTotalLine(shown, summary.keys)}
       {summary.note && <span>, {summary.note}</span>}
     </div>
   );

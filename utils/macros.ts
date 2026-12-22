@@ -6,7 +6,9 @@
  * Calories and protein keep their own places on every screen. Carbs, fat
  * and saturated fat are the optional numbers: off for everyone until staff
  * switch one on, and always shown as one quiet line of text built here, so
- * every screen words and rounds them the same way.
+ * every screen words and rounds them the same way. Staff can also give each
+ * a daily target; only the client's day view shows it, as a thin bar under
+ * that number.
  *
  * An optional number can be unknown (null): food logged before the app
  * tracked it, or an estimate that failed. Unknown is never treated as zero,
@@ -165,9 +167,12 @@ export function optionalLine(
   return parts.length > 0 ? parts.join(SEPARATOR) : null;
 }
 
+/** One number in a day's totals: "Sat fat 20g" */
+export const dayAmount = (key: OptionalMacro, value: number): string => `${WORDS[key].day} ${grams(value)}`;
+
 /** Under a day's totals: "Carbs 182g · Fat 61g · Sat fat 20g" */
 export function optionalTotalLine(totals: Record<OptionalMacro, number>, keys: OptionalMacro[]): string {
-  return keys.map((key) => `${WORDS[key].day} ${grams(totals[key])}`).join(SEPARATOR);
+  return keys.map((key) => dayAmount(key, totals[key])).join(SEPARATOR);
 }
 
 export interface OptionalSummary extends Record<OptionalMacro, number> {
@@ -223,6 +228,49 @@ export function groupOptionalLine(foods: OptionalNumbers[], visibility: MacroVis
   const summary = summarizeOptional(foods, visibility);
   if (!summary || summary.total === 0 || summary.counted < summary.total) return null;
   return optionalLine(summary, visibility, summary.keys);
+}
+
+// ============================================
+// OPTIONAL TARGETS
+// ============================================
+
+/** Grams a day for each optional number, or null for no target */
+export type OptionalTargets = Record<OptionalMacro, number | null>;
+
+/** Where each target sits on a person's settings, and on the staff list */
+export const TARGET_FIELDS = {
+  carbs: 'target_carbs',
+  fat: 'target_fat',
+  saturated_fat: 'target_saturated_fat',
+} as const satisfies Record<OptionalMacro, string>;
+
+type TargetRow = { [field in (typeof TARGET_FIELDS)[OptionalMacro]]?: number | null };
+
+/** A row's targets. Missing (saved by an older copy of the app), zero or nonsense is no target. */
+export function optionalTargetsFrom(row: TargetRow | null | undefined): OptionalTargets {
+  const read = (key: OptionalMacro): number | null => {
+    const value = row?.[TARGET_FIELDS[key]];
+    return isKnown(value) && value > 0 ? value : null;
+  };
+  return { carbs: read('carbs'), fat: read('fat'), saturated_fat: read('saturated_fat') };
+}
+
+/** How full a bar is, 0 to 100. Over the target it stays full. */
+export const targetPercent = (value: number, target: number): number =>
+  target > 0 ? Math.min(100, Math.max(0, (value / target) * 100)) : 0;
+
+/**
+ * What staff typed in a target box: whole grams from 1 to 999, null when it
+ * was emptied (or set to 0) to clear the target, undefined when it is not a
+ * target at all.
+ */
+export function readTargetGrams(text: string): number | null | undefined {
+  const typed = text.trim();
+  if (typed === '') return null;
+  if (!/^\d+(\.\d+)?\s*g?$/i.test(typed)) return undefined;
+  const value = Math.round(parseFloat(typed));
+  if (value === 0) return null;
+  return value <= 999 ? value : undefined;
 }
 
 // ============================================

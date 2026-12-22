@@ -37,8 +37,8 @@ import type { RowTraining, TrainingDayMarker } from '@/components/admin/CoachTab
 import type { TrainingProgress, TrainingRange, WeekTrainingMarker } from '@/types/training';
 import { weekRangeLabel } from '@/utils/training';
 import type { WeightTrend } from '@/lib/db-weight';
-import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, flagsFromVisibility, visibilityFromFlags } from '@/utils/macros';
-import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, AccessPass } from '@/types';
+import { DEFAULT_MACRO_VISIBILITY, MACRO_LABELS, TARGET_FIELDS, flagsFromVisibility, visibilityFromFlags } from '@/utils/macros';
+import type { UserMetric, CoachAnalyticsRow, FoodEntry, MacroKey, OptionalMacro, AccessPass } from '@/types';
 
 type AdminTab = 'clients' | 'library' | 'manage';
 
@@ -433,6 +433,33 @@ export default function AnalyticsScreen() {
         remaining.delete(savingKey);
         return remaining;
       });
+    }
+  };
+
+  // A daily target for carbs, fat or saturated fat, or null to clear it. The
+  // list and its cached copy are patched once it is saved, like the switches
+  // above, so nothing reloads. True when it was saved; the box goes back to
+  // its old number when it was not.
+  const handleMacroTarget = async (user: UserMetric, macro: OptionalMacro, grams: number | null): Promise<boolean> => {
+    try {
+      await db.analytics.setMacroTarget(user.user_id, macro, grams);
+
+      const patch = (list: UserMetric[]) =>
+        list.map((row) => (row.user_id === user.user_id ? { ...row, [TARGET_FIELDS[macro]]: grams } : row));
+      setUserMetrics(patch);
+      const cached = getCached<{ users: UserMetric[] }>(CACHE_KEYS.analytics);
+      if (cached) {
+        setCached(CACHE_KEYS.analytics, { ...cached, users: patch(cached.users) }, ANALYTICS_CACHE_TTL);
+      }
+
+      const { name } = MACRO_LABELS[macro];
+      const who = user.full_name?.trim().split(/\s+/)[0] || 'this client';
+      toast.success(grams === null ? `${name} target removed for ${who}.` : `${name} target for ${who} is now ${grams}g.`);
+      return true;
+    } catch (err) {
+      console.error('Error updating macro target:', err);
+      toast.error('Could not save the target. Please try again.');
+      return false;
     }
   };
 
@@ -1094,6 +1121,7 @@ export default function AnalyticsScreen() {
               onTierChange={handleTierChange}
               onClientToggle={handleClientToggle}
               onMacroVisibilityToggle={handleMacroVisibilityToggle}
+              onMacroTarget={handleMacroTarget}
               onProgramToggle={handleProgramToggle}
               onAccessToggle={handleAccessToggle}
               onCoachAssign={handleCoachAssign}
