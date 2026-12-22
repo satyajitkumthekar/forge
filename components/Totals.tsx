@@ -4,17 +4,16 @@
  * its name above, its target beside it and a thin bar underneath. Each shows
  * only when staff let this person see that number.
  *
- * Bar colour: ink when on track, ochre when a little off, a deeper orange
- * when further off, red when well off. The rules for when each applies are
- * unchanged from the original design (see getCalorieStatus and
- * getProteinStatus); only how they are drawn changed.
+ * The bar is always the app's one accent colour (clay). How the day is going
+ * against the target (on track, a little off, off, well off) is still worked
+ * out by the same rules as before (see getCalorieStatus and
+ * getProteinStatus) and is read out after the numbers for screen readers.
  *
  * OptionalTotals is the day's optional carbs, fat and saturated fat: one quiet line that
  * sits under the numbers, with no bar, target or status colour of its own.
  */
 
 import React from 'react';
-import { tokens } from '@/lib/design-tokens';
 import { useCountUp } from '@/utils/use-count-up';
 import { optionalTotalLine, summarizeOptional, DEFAULT_MACRO_VISIBILITY } from '@/utils/macros';
 import type { FoodEntry, MacroVisibility } from '@/types';
@@ -52,17 +51,9 @@ export function OptionalTotals({ entries, visibility }: { entries: FoodEntry[]; 
   );
 }
 
-const STATUS = {
-  none: tokens.colors.ink.faint,
-  good: tokens.colors.ink.DEFAULT,
-  warn: tokens.colors.warn.DEFAULT,
-  alert: tokens.colors.alert.DEFAULT,
-  danger: tokens.colors.danger.DEFAULT,
-};
+type Status = 'none' | 'good' | 'warn' | 'alert' | 'danger';
 
-type Status = keyof typeof STATUS;
-
-/** Read out after the numbers, so the colour is never the only signal */
+/** Read out after the numbers */
 const CALORIE_WORDS: Record<Status, string> = {
   none: '',
   good: 'on track',
@@ -84,14 +75,13 @@ const formatNumber = (n: number) => n.toLocaleString('en-US');
 interface StatProps {
   /** 0 to 100 */
   percentage: number;
-  color: string;
   value: string;
   target: string;
   label: string;
   description: string;
 }
 
-function Stat({ percentage, color, value, target, label, description }: StatProps) {
+function Stat({ percentage, value, target, label, description }: StatProps) {
   return (
     <div role="img" aria-label={description} className="min-w-0">
       <div className="text-[13px] text-ink-muted" aria-hidden="true">
@@ -102,10 +92,7 @@ function Stat({ percentage, color, value, target, label, description }: StatProp
         <span className="text-[13px] tabular-nums text-ink-muted whitespace-nowrap">{target}</span>
       </div>
       <div className="mt-2.5 h-1 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
-        <div
-          className="h-full rounded-full transition-[width,background-color] duration-500"
-          style={{ width: `${percentage}%`, backgroundColor: color }}
-        />
+        <div className="h-full rounded-full bg-clay transition-[width] duration-500" style={{ width: `${percentage}%` }} />
       </div>
     </div>
   );
@@ -194,7 +181,6 @@ export default function Totals({
       {visibility.calories && (
         <Stat
           percentage={caloriePercentage}
-          color={STATUS[calorieStatus]}
           value={formatNumber(shownCalories)}
           target={`of ${formatNumber(targetCalories)}`}
           label="Calories"
@@ -210,7 +196,6 @@ export default function Totals({
       {visibility.protein && (
         <Stat
           percentage={proteinPercentage}
-          color={STATUS[proteinStatus]}
           value={`${shownProtein}g`}
           target={`of ${targetProtein}g`}
           label="Protein"
