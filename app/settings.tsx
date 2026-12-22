@@ -237,7 +237,7 @@ export default function SettingsScreen() {
                   </div>
                 ))}
               </Card>
-              <p className="mt-2 px-0.5 text-xs text-ink-muted">Your coach sets these.</p>
+              <p className="mt-2 px-0.5 text-xs text-ink-muted">{managedByCoach ?? 'Your coach sets these.'}</p>
             </section>
           ) : (
           <>

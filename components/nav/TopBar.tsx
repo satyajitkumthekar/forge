@@ -4,7 +4,8 @@
  * puts on the right (Refresh, Settings). It stands in for the bottom tab
  * bar, which phones keep and wide screens hide (app/(tabs)/_layout.tsx).
  *
- * Draws nothing on a phone, and nothing when there is only one page.
+ * Draws nothing on a phone, and nothing when there is only one page and the
+ * page has nothing to put on the right.
  */
 
 import React from 'react';
@@ -14,7 +15,7 @@ import { useNavTabs } from '@/utils/tab-bar';
 export default function TopBar({ right }: { right?: React.ReactNode }) {
   const tabs = useNavTabs();
   const pathname = usePathname();
-  if (tabs.length === 0) return null;
+  if (tabs.length === 0 && !right) return null;
 
   return (
     <div className="hidden md:block shrink-0 border-b border-line bg-paper">

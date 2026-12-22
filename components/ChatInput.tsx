@@ -204,11 +204,13 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
   return (
     // In-flow footer: the parent screen's flex column pins it above the tab
     // bar, so no fixed positioning or tab-bar-height guesses are needed.
-    // With no tab bar it is the bottom of the screen, so it keeps clear of
-    // the iPhone home indicator itself.
+    // With no tab bar under it (Track alone, or a wide screen, where the bar
+    // is at the top) it is the bottom of the screen, so it keeps clear of the
+    // iPhone and iPad home indicator itself.
     <div
-      className="bg-paper px-4 md:px-6 lg:px-8"
-      style={tabBarShown ? undefined : { paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      className={`bg-paper px-4 md:px-6 lg:px-8 ${
+        tabBarShown ? 'md:pb-[env(safe-area-inset-bottom,0px)]' : 'pb-[env(safe-area-inset-bottom,0px)]'
+      }`}
     >
       <div className="max-w-2xl mx-auto pt-1.5 pb-2.5">
         {/* Error Message */}
