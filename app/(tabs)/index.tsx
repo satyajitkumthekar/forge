@@ -840,27 +840,30 @@ export default function TrackScreen() {
     }
   };
 
+  // Delete acts on the tap, with no question first, so two can be on their
+  // way at once. Like saving, every step reads the current list and touches
+  // only this row (never restores a snapshot).
   const handleDeleteEntry = async (entryId: string) => {
     // Invalidate any in-flight background load; this mutation owns the final state
     loadSeqRef.current++;
 
+    const date = currentDate;
+    const listFor = () =>
+      date === currentDateRef.current ? entriesRef.current : getCached<FoodEntry[]>(CACHE_KEYS.entries(date)) ?? [];
+    const without = () => listFor().filter((entry) => entry.id !== entryId);
+
+    const place = listFor().findIndex((entry) => entry.id === entryId);
+    if (place === -1) return;
+    const deleted = listFor()[place];
+
     try {
-      const originalEntries = entries;
+      // Update UI immediately
+      commitEntries(date, without());
 
-      // Optimistic update
-      const deleted = entries.find((entry) => entry.id === entryId);
-      const optimisticEntries = entries.filter((entry) => entry.id !== entryId);
-      setEntries(optimisticEntries);
-
-      const cacheKey = CACHE_KEYS.entries(currentDate);
-      setCached(cacheKey, optimisticEntries);
-
-      const isOnline = checkOnlineStatus();
-
-      if (!isOnline) {
+      if (!checkOnlineStatus()) {
         await queueOperation({
           type: 'delete_entry',
-          date: currentDate,
+          date,
           entryId,
         });
         setError('Offline: Entry deleted and will sync when online.');
@@ -871,19 +874,17 @@ export default function TrackScreen() {
       try {
         // Use database abstraction
         await db.food.delete(entryId);
+        // A reload that landed mid-delete may have brought the row back
+        commitEntries(date, without());
 
         // A photo goes with the last food logged from it. Best effort: a
         // file left behind is shown to nobody and the 30-day purge takes it.
-        const photoPath = deleted?.photo_path;
-        if (photoPath && photoIsUnused(photoPath, optimisticEntries)) {
+        const photoPath = deleted.photo_path;
+        if (photoPath && photoIsUnused(photoPath, listFor())) {
           forgetFoodPhotoUrl(photoPath);
           db.foodPhotos.remove([photoPath]).catch((err) => console.error('Error removing food photo:', err));
         }
 
-        // Reload fresh data and update cache
-        const updatedEntries = await db.food.getByDate(currentDate);
-        setEntries(updatedEntries);
-        setCached(cacheKey, updatedEntries);
         setDataVersion((prev) => prev + 1);
 
       } catch (err) {
@@ -892,14 +893,15 @@ export default function TrackScreen() {
         if (!checkOnlineStatus()) {
           await queueOperation({
             type: 'delete_entry',
-            date: currentDate,
+            date,
             entryId,
           });
           setError('Connection lost: Entry deleted and will sync when online.');
         } else {
           setError('Failed to delete entry. Please try again.');
-          setEntries(originalEntries);
-          setCached(cacheKey, originalEntries);
+          // Back where it was
+          const list = without();
+          commitEntries(date, [...list.slice(0, place), deleted, ...list.slice(place)]);
         }
       }
     } catch (err) {

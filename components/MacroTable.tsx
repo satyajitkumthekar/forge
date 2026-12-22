@@ -15,8 +15,7 @@
  * (WorkingBlock).
  */
 
-import React, { useMemo, useState } from 'react';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import React, { useMemo, useRef, useState } from 'react';
 import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
@@ -142,6 +141,8 @@ const NO_WORKING: Record<string, WorkingState> = {};
 const NO_LANDED: string[] = [];
 /** Gap between rows that land together */
 const LANDING_STEP_MS = 70;
+/** A second tap on Delete this soon is a double tap, not another food */
+const DOUBLE_TAP_MS = 500;
 
 export default function MacroTable({
   entries,
@@ -158,7 +159,6 @@ export default function MacroTable({
   working: liveWorking = NO_WORKING,
   landed = NO_LANDED,
 }: MacroTableProps) {
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
@@ -219,6 +219,17 @@ export default function MacroTable({
 
   const handleDuplicate = (entryId: string) => {
     onDuplicateEntry(entryId);
+  };
+
+  // Deletes at once: the food has to be opened first, so there is no question.
+  // The list then closes up, which can put the next open food's Delete under
+  // the same finger, so a double tap must not take that one too.
+  const lastDeleteAt = useRef(0);
+  const handleDelete = (entryId: string) => {
+    const now = Date.now();
+    if (now - lastDeleteAt.current < DOUBLE_TAP_MS) return;
+    lastDeleteAt.current = now;
+    onDeleteEntry(entryId);
   };
 
   const canSelect = onSaveAsMeal !== undefined && entries.length >= 2;
@@ -431,7 +442,7 @@ export default function MacroTable({
                 variant="text"
                 size="sm"
                 className="px-2 ml-auto !text-danger"
-                onClick={() => setConfirmDeleteId(entry.id)}
+                onClick={() => handleDelete(entry.id)}
               >
                 Delete
               </Button>
@@ -505,19 +516,6 @@ export default function MacroTable({
           )}
         </div>
       )}
-
-      <ConfirmDialog
-        open={confirmDeleteId !== null}
-        title="Delete this entry?"
-        message="This will remove it from your log."
-        confirmLabel="Delete"
-        destructive
-        onConfirm={() => {
-          if (confirmDeleteId) onDeleteEntry(confirmDeleteId);
-          setConfirmDeleteId(null);
-        }}
-        onCancel={() => setConfirmDeleteId(null)}
-      />
 
       <FoodPhotoViewer
         photo={viewing && viewingUrl ? { url: viewingUrl, created_at: viewing.created_at } : null}
