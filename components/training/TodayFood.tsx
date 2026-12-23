@@ -1,8 +1,9 @@
 /**
  * TodayFood - the day's food on Program, as one thin line: calories and
- * protein, each with a bar under it, then any other numbers switched on, as
- * words. It is a glance, not the Log screen: the targets and the detail stay
- * there. Tapping the line opens Log on today, the place food is typed.
+ * protein, each with a bar under it. It is a glance, not the Log screen: the
+ * targets, the other numbers and the detail stay there. (Someone with calories
+ * and protein both switched off sees their other numbers instead.) Tapping the
+ * line opens Log on today, the place food is typed.
  *
  * It reads what Log last saved for an instant first look and never writes
  * that copy: Log may be saving a food while this is loading.
@@ -54,7 +55,8 @@ export default function TodayFood({ today }: { today: string }) {
   const items = entries?.length ?? 0;
   const calories = Math.round(entries?.reduce((sum, e) => sum + (e.calories || 0), 0) ?? 0);
   const protein = Math.round((entries?.reduce((sum, e) => sum + (e.protein || 0), 0) ?? 0) * 10) / 10;
-  const others = entries ? summarizeOptional(entries, visibility) : null;
+  // The other numbers only when neither of the two main ones is switched on
+  const others = entries && !visibility.calories && !visibility.protein ? summarizeOptional(entries, visibility) : null;
   const numbers = visibility.calories || visibility.protein || others !== null;
 
   return (

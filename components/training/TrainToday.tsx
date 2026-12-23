@@ -1,14 +1,12 @@
 /**
  * TrainToday - the client's day in three parts, under the date and "Week 9
- * of 12". Food: one thin line of today's numbers. Training: today's workout
- * as the one card with its name and the black button (Start workout or
- * Continue), any other workouts of the day as quiet rows, "Add", and the
- * cardio habit on cardio days. Habits: the ones due today as tick boxes. A
- * workout not started yet has a ⋯ menu with Move and Remove. What a workout
- * holds is inside the workout, and earlier days are on Week, so neither is
- * repeated here.
- * Below: the coach's note for the program, and a line when it ends soon.
- * On a day with no workout: "Rest day" and what's next.
+ * of 12", with nothing said twice. Food: one thin line of calories and
+ * protein. Training: one black button that names today's workout (Start or
+ * Continue) with its ⋯ menu (Move, Remove), any other workouts of the day as
+ * quiet rows, and the cardio habit on cardio days. Habits: the ones due today
+ * as tick boxes. "Add" (a workout or a habit) sits under all three, and the
+ * coach's note for the program under that. On a day with no workout: "Rest
+ * day" and what's next.
  */
 
 import OverflowMenu from '@/components/ui/OverflowMenu';
@@ -20,7 +18,7 @@ import TodayFood from '@/components/training/TodayFood';
 import type { TrainingRange, TrainingSession } from '@/types/training';
 import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay, weekOfLabel } from '@/utils/training';
 import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { addedByClient, canMoveOrRemove, dayTitle, type LinePart } from '@/utils/training-workout';
+import { addedByClient, canMoveOrRemove, type LinePart } from '@/utils/training-workout';
 
 interface TrainTodayProps {
   range: TrainingRange;
@@ -76,7 +74,7 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
   return (
     <div className="animate-fade-in">
       <div className="text-xs text-ink-muted mx-0.5 mb-2">
-        {dayTitle(today)}
+        {dayShort(today)}
         {program ? ` · ${weekOfLabel(program, today)}` : ''}
       </div>
 
@@ -104,7 +102,7 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
         </Card>
       ) : (
         <div className="space-y-2.5">
-          {main && <MainCard session={main} onOpen={onOpen} menu={menuFor(main)} />}
+          {main && <MainWorkout session={main} onOpen={onOpen} menu={menuFor(main)} />}
           {others.map((session) => (
             <Card key={session.id} className="overflow-hidden animate-entry-in">
               <SessionRow session={session} state={stateWord(session)} onOpen={onOpen} menu={menuFor(session)} />
@@ -112,11 +110,6 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
           ))}
         </div>
       )}
-
-      <Button variant="text" onClick={() => onAddWorkout(today)} className="mt-1 px-0.5">
-        <PlusIcon />
-        Add
-      </Button>
 
       {(cardioTarget != null || cardioLogged != null) && (
         <Card className="mt-2.5 overflow-hidden">
@@ -126,6 +119,11 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
 
       {habits.length > 0 && <HabitsCard habits={habits} date={today} onTick={onTickHabit} onRemove={onRemoveHabit} />}
 
+      <Button variant="text" onClick={() => onAddWorkout(today)} className="mt-1.5 px-0.5">
+        <PlusIcon />
+        Add
+      </Button>
+
       {program?.notes && (
         <>
           <SectionTitle>From your coach</SectionTitle>
@@ -134,8 +132,6 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
           </Card>
         </>
       )}
-
-      {program && <EndsNote end={program.end_date} today={today} />}
 
       <ConfirmDialog
         open={!!confirmRemove}
@@ -196,21 +192,17 @@ export function LineParts({ parts }: { parts: LinePart[] }) {
 const stateWord = (session: TrainingSession): string | null =>
   session.status === 'done' ? 'Done' : session.sets.length > 0 ? 'In progress' : null;
 
-/** Today's workout to do: its name and the one black button */
-function MainCard({ session, onOpen, menu }: { session: TrainingSession; onOpen: (s: TrainingSession) => void; menu?: React.ReactNode }) {
+/** Today's workout to do: one black button that names it, and its ⋯ menu */
+function MainWorkout({ session, onOpen, menu }: { session: TrainingSession; onOpen: (s: TrainingSession) => void; menu?: React.ReactNode }) {
   const started = session.sets.length > 0;
   const empty = session.blocks.length === 0;
   return (
-    <Card className="p-4 animate-entry-in">
-      <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 text-[15px] font-semibold text-ink break-words">{session.name}</span>
-        {started && <span className="shrink-0 text-xs text-ink-muted pt-0.5">In progress</span>}
-        {menu && <span className="shrink-0 -mt-2.5 -mr-2.5">{menu}</span>}
-      </div>
-      <Button fullWidth className="mt-3.5" onClick={() => onOpen(session)}>
-        {empty ? 'Add exercises' : started ? 'Continue' : 'Start workout'}
+    <div className="flex items-center gap-1 animate-entry-in">
+      <Button className="min-w-0 flex-1 py-2.5 leading-snug break-words" onClick={() => onOpen(session)}>
+        {empty ? `Add exercises to ${session.name}` : started ? `Continue ${session.name}` : `Start ${session.name}`}
       </Button>
-    </Card>
+      {menu && <span className="shrink-0 -mr-2">{menu}</span>}
+    </div>
   );
 }
 
@@ -301,7 +293,6 @@ function HabitsCard({
 }) {
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const done = habits.filter((h) => h.done).length;
   const idOf = (h: DueHabit) => `${h.client_program_id}:${h.key}`;
 
   const toggle = async (habit: DueHabit) => {
@@ -320,12 +311,7 @@ function HabitsCard({
 
   return (
     <>
-      <div className="flex items-baseline justify-between mx-0.5 mt-3.5 mb-2">
-        <h2 className="text-[13px] font-semibold text-ink">Habits</h2>
-        <span className="text-xs text-ink-muted tabular-nums">
-          {done} of {habits.length} done
-        </span>
-      </div>
+      <SectionTitle>Habits</SectionTitle>
       <Card className="overflow-hidden divide-y divide-line-divider">
         {habits.map((habit) => (
           <div key={idOf(habit)} className="flex items-center">
@@ -356,15 +342,5 @@ function HabitsCard({
         </p>
       )}
     </>
-  );
-}
-
-function EndsNote({ end, today }: { end: string; today: string }) {
-  const left = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
-  if (left > 6 || left < 0) return null;
-  return (
-    <p className="text-xs text-ink-muted text-center pt-4">
-      {left === 0 ? 'Your program ends today.' : `Your program ends ${relativeDay(end, today) === 'Tomorrow' ? 'tomorrow' : `on ${dayShort(end)}`}.`}
-    </p>
   );
 }

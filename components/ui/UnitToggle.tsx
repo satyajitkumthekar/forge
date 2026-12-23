@@ -1,9 +1,9 @@
 /**
- * UnitToggle - the small kg | lbs switch. It sits at the top of Program and
- * in the weigh-in sheet. It changes how the signed-in person sees weights,
- * on every device: the choice is saved on their account, and their coach
- * sees their weights in the same unit. Weights are always stored in
- * kilograms, so nothing already logged changes.
+ * UnitToggle - the small kg | lbs switch. It sits in the weigh-in sheet and
+ * changes how the signed-in person sees every weight, on every device: the
+ * choice is saved on their account, and their coach sees their weights in the
+ * same unit. Weights are always stored in kilograms, so nothing already
+ * logged changes.
  */
 
 import React from 'react';

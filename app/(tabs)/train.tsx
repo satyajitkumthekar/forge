@@ -14,7 +14,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, Redirect, useFocusEffect } from 'expo-router';
 import SegmentedControl from '@/components/admin/SegmentedControl';
-import UnitToggle from '@/components/ui/UnitToggle';
 import TopBar from '@/components/nav/TopBar';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -241,30 +240,12 @@ function ProgramScreen() {
     <div className="h-full flex flex-col bg-paper">
       <TopBar />
 
-      {/* Header on the page: the title, Settings, then Today | Week | Progress */}
+      {/* Header on the page: Today | Week | Progress, then Settings. No title:
+          the tab bar already says Program. kg or lbs is set on the weigh-in. */}
       <header className="px-4 md:px-6 lg:px-8">
-        <div className="max-w-2xl mx-auto">
-          <div className="flex items-center pt-6">
-            <h1 className="t-title flex-1 min-w-0 truncate">Program</h1>
-            {/* kg | lbs for every weight in Program (and the weigh-in), saved on the account */}
-            <UnitToggle className="mr-1" />
-            <Link
-              href="/settings"
-              className="w-11 h-11 -my-1.5 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:text-ink-soft active:opacity-70 transition duration-150"
-              aria-label="Settings"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" strokeWidth={1.6} />
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.6}
-                  d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"
-                />
-              </svg>
-            </Link>
-          </div>
-          <div className="pt-3.5">
+        <div className="max-w-2xl mx-auto flex items-center gap-1.5 pt-4">
+          <h1 className="sr-only">Program</h1>
+          <div className="min-w-0 flex-1">
             <SegmentedControl
               size="md"
               fullWidth
@@ -277,6 +258,21 @@ function ProgramScreen() {
               onChange={(v) => switchView(v as View)}
             />
           </div>
+            <Link
+              href="/settings"
+              className="w-11 h-11 -mr-3 flex-shrink-0 flex items-center justify-center rounded-ctrl text-ink hover:text-ink-soft active:opacity-70 transition duration-150"
+              aria-label="Settings"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" strokeWidth={1.6} />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={1.6}
+                  d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"
+                />
+              </svg>
+            </Link>
         </div>
       </header>
 
