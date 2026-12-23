@@ -1,7 +1,7 @@
 /**
  * TodayFood - the day's food on Program, so the whole day is in one place:
- * the workout, the food, cardio and habits. The same totals and number
- * switches as the Log screen, to look at only; "Log food" opens Log on
+ * a small strip above the workout. The same numbers and number switches as
+ * the Log screen, to look at only; "Log food" opens Log on
  * today, which stays the place food is typed.
  *
  * It reads what Log last saved for an instant first look and never writes
@@ -57,40 +57,48 @@ export default function TodayFood({ today }: { today: string }) {
   const items = entries?.length ?? 0;
 
   return (
-    <Card className="mt-2.5 px-4 pt-3.5 pb-1">
-      {ready ? (
-        <>
-          {visibility.calories || visibility.protein ? (
-            <Totals
-              entries={entries}
-              targetCalories={settings.target_calories}
-              targetProtein={settings.target_protein}
-              maintenanceCalories={settings.maintenance_calories}
-              visibility={visibility}
-            />
+    <Card className="mb-2.5 px-4 py-2">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          {ready ? (
+            visibility.calories || visibility.protein ? (
+              <Totals
+                compact
+                entries={entries}
+                targetCalories={settings.target_calories}
+                targetProtein={settings.target_protein}
+                maintenanceCalories={settings.maintenance_calories}
+                visibility={visibility}
+              />
+            ) : (
+              <p className="text-sm text-ink-muted">
+                {items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged today`}
+              </p>
+            )
+          ) : !failed ? (
+            <div aria-label="Loading today's food">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-4 w-32 mt-2" />
+            </div>
           ) : (
-            <p className="text-sm text-ink-muted">
-              {items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged today`}
+            <p className="text-xs text-danger" role="alert">
+              Couldn't load today's food. Check your connection.
             </p>
           )}
-          <OptionalTotals entries={entries} visibility={visibility} targets={optionalTargetsFrom(settings)} />
-        </>
-      ) : !failed ? (
-        <div aria-label="Loading today's food">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-6 w-32 mt-2" />
         </div>
-      ) : null}
+        <Button variant="text" size="sm" onClick={openLog} className="shrink-0">
+          Log food
+        </Button>
+      </div>
 
-      {failed && (
-        <p className="text-xs text-danger mt-2" role="alert">
-          {ready ? "Couldn't refresh your food. These may be old numbers." : "Couldn't load today's food. Check your connection."}
+      {/* Carbs, fat and saturated fat, when switched on: one line of words here; their bars stay on Log */}
+      {ready && <OptionalTotals compact entries={entries} visibility={visibility} targets={optionalTargetsFrom(null)} />}
+
+      {ready && failed && (
+        <p className="text-xs text-danger mt-1" role="alert">
+          Couldn't refresh your food. These may be old numbers.
         </p>
       )}
-
-      <Button variant="text" onClick={openLog} className="mt-1 px-0">
-        Log food
-      </Button>
     </Card>
   );
 }

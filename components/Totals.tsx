@@ -35,6 +35,8 @@ interface TotalsProps {
   maintenanceCalories?: number;
   /** Which rings to draw; both when omitted */
   visibility?: MacroVisibility;
+  /** Smaller numbers and thinner bars, for a summary on another screen */
+  compact?: boolean;
 }
 
 /**
@@ -52,10 +54,13 @@ export function OptionalTotals({
   entries,
   visibility,
   targets,
+  compact = false,
 }: {
   entries: FoodEntry[];
   visibility: MacroVisibility;
   targets: OptionalTargets;
+  /** Tighter and smaller, under the compact totals */
+  compact?: boolean;
 }) {
   const summary = summarizeOptional(entries, visibility);
   // Display-only animated values (hooks run every render, line or not)
@@ -98,7 +103,7 @@ export function OptionalTotals({
   }
 
   return (
-    <div className="mt-3 text-[13px] text-ink-muted tabular-nums animate-fade-in">
+    <div className={`${compact ? 'mt-1.5 text-xs' : 'mt-3 text-[13px]'} text-ink-muted tabular-nums animate-fade-in`}>
       {optionalTotalLine(shown, summary.keys)}
       {summary.note && <span>, {summary.note}</span>}
     </div>
@@ -133,19 +138,20 @@ interface StatProps {
   target: string;
   label: string;
   description: string;
+  compact?: boolean;
 }
 
-function Stat({ percentage, value, target, label, description }: StatProps) {
+function Stat({ percentage, value, target, label, description, compact }: StatProps) {
   return (
     <div role="img" aria-label={description} className="min-w-0">
-      <div className="text-[13px] text-ink-muted" aria-hidden="true">
+      <div className={`${compact ? 'text-xs' : 'text-[13px]'} text-ink-muted`} aria-hidden="true">
         {label}
       </div>
-      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-[7px]" aria-hidden="true">
-        <span className="t-num">{value}</span>
-        <span className="text-[13px] tabular-nums text-ink-muted whitespace-nowrap">{target}</span>
+      <div className={`mt-0.5 flex flex-wrap items-baseline ${compact ? 'gap-x-1' : 'gap-x-[7px]'}`} aria-hidden="true">
+        <span className={compact ? 'text-[15px] font-semibold text-ink tabular-nums' : 't-num'}>{value}</span>
+        <span className={`${compact ? 'text-xs' : 'text-[13px]'} tabular-nums text-ink-muted whitespace-nowrap`}>{target}</span>
       </div>
-      <div className="mt-2.5 h-1 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
+      <div className={`${compact ? 'mt-1 h-[3px]' : 'mt-2.5 h-1'} rounded-full bg-paper-deep overflow-hidden`} aria-hidden="true">
         <div className="h-full rounded-full bg-clay transition-[width] duration-500" style={{ width: `${percentage}%` }} />
       </div>
     </div>
@@ -158,6 +164,7 @@ export default function Totals({
   targetProtein,
   maintenanceCalories,
   visibility = DEFAULT_MACRO_VISIBILITY,
+  compact = false,
 }: TotalsProps) {
   // Calculate totals
   const totals = entries.reduce(
@@ -231,9 +238,10 @@ export default function Totals({
     `${name} ${amount} of ${target}${word ? `, ${word}` : ''}`;
 
   return (
-    <div className="grid grid-cols-2 gap-x-[22px]">
+    <div className={`grid grid-cols-2 ${compact ? 'gap-x-4' : 'gap-x-[22px]'}`}>
       {visibility.calories && (
         <Stat
+          compact={compact}
           percentage={caloriePercentage}
           value={formatNumber(shownCalories)}
           target={`of ${formatNumber(targetCalories)}`}
@@ -249,6 +257,7 @@ export default function Totals({
 
       {visibility.protein && (
         <Stat
+          compact={compact}
           percentage={proteinPercentage}
           value={`${shownProtein}g`}
           target={`of ${targetProtein}g`}

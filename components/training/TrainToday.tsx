@@ -1,11 +1,12 @@
 /**
  * TrainToday - the client's day, kept to today's workouts and habits: the
- * date and "Week 9 of 12", today's workout as the one card with its name
- * and the black button (Start workout or Continue), any other workouts of
- * the day as quiet rows, "Add", today's food with "Log food", the cardio
- * habit on cardio days, and the habits due today as tick boxes. A workout not started yet has a ⋯ menu
- * with Move and Remove. What a workout holds is inside the workout, and
- * earlier days are on Week, so neither is repeated here.
+ * date and "Week 9 of 12", a small strip of today's food with "Log food",
+ * today's workout as the one card with its name and the black button (Start
+ * workout or Continue), any other workouts of the day as quiet rows, "Add",
+ * the cardio habit on cardio days, and the habits due today as tick boxes. A
+ * workout not started yet has a ⋯ menu with Move and Remove. What a workout
+ * holds is inside the workout, and earlier days are on Week, so neither is
+ * repeated here.
  * Below: the coach's note for the program, and a line when it ends soon.
  * On a day with no workout: "Rest day" and what's next.
  */
@@ -79,6 +80,8 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
         {program ? ` · ${weekOfLabel(program, today)}` : ''}
       </div>
 
+      <TodayFood today={today} />
+
       {todays.length === 0 ? (
         <Card className="p-4">
           <div className="text-[15px] font-semibold text-ink">Rest day</div>
@@ -112,8 +115,6 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
         <PlusIcon />
         Add
       </Button>
-
-      <TodayFood today={today} />
 
       {(cardioTarget != null || cardioLogged != null) && (
         <Card className="mt-2.5 overflow-hidden">
