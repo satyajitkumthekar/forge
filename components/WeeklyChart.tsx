@@ -7,6 +7,7 @@ import React from 'react';
 import { View, Text, useWindowDimensions } from 'react-native';
 import { BarChart } from 'react-native-gifted-charts';
 import { parseYMD } from '@/utils/date';
+import { niceTicks } from '@/utils/training-progress';
 import { useThemeColors } from '@/lib/theme';
 import type { DayData } from '@/types';
 
@@ -18,6 +19,12 @@ interface WeeklyChartProps {
   /** Each chart shows only when that number is shown to this person; both by default */
   showCalories?: boolean;
   showProtein?: boolean;
+}
+
+/** Round numbers up the side ("500, 1000, 1500"), so each faint line sits on one */
+function roundAxis(values: number[]): { maxValue: number; noOfSections: number } {
+  const ticks = niceTicks(0, Math.max(1, ...values), { count: 6, integer: true });
+  return { maxValue: ticks[ticks.length - 1], noOfSections: ticks.length - 1 };
 }
 
 export default function WeeklyChart({
@@ -183,14 +190,16 @@ export default function WeeklyChart({
             spacing={Math.max((chartWidth - 100) / 14, 20)}
             roundedTop
             roundedBottom={false}
-            noOfSections={5}
+            {...roundAxis(dailyData.map((d) => d.calories))}
             yAxisThickness={1}
             xAxisThickness={1}
             yAxisColor={C.line}
             xAxisColor={C.line}
             yAxisTextStyle={{ color: C.muted, fontSize: 12 }}
             xAxisLabelTextStyle={{ color: C.muted, fontSize: 12 }}
-            hideRules
+            rulesType="solid"
+            rulesColor={C.line}
+            rulesThickness={1}
             showGradient={false}
             isAnimated
             animationDuration={300}
@@ -240,14 +249,16 @@ export default function WeeklyChart({
               spacing={Math.max((chartWidth - 100) / 14, 20)}
               roundedTop
               roundedBottom={false}
-              noOfSections={5}
+              {...roundAxis(dailyData.map((d) => d.protein))}
               yAxisThickness={1}
               xAxisThickness={1}
               yAxisColor={C.line}
               xAxisColor={C.line}
               yAxisTextStyle={{ color: C.muted, fontSize: 12 }}
               xAxisLabelTextStyle={{ color: C.muted, fontSize: 12 }}
-              hideRules
+              rulesType="solid"
+              rulesColor={C.line}
+              rulesThickness={1}
               showGradient={false}
               isAnimated
               animationDuration={300}

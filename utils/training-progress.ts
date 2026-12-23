@@ -405,3 +405,16 @@ export function niceTicks(min: number, max: number, options: { count?: number; i
   for (let v = first; v <= last + step / 1000; v += step) ticks.push(Math.round(v * 1000) / 1000);
   return ticks;
 }
+
+/**
+ * The point a mouse or finger is closest to, by where it sits across the
+ * chart: `xs` are the points' places from left to right, `x` is the pointer
+ * on the same scale. A tie goes to the earlier point; no points gives -1.
+ */
+export function nearestIndex(xs: number[], x: number): number {
+  let best = -1;
+  for (let i = 0; i < xs.length; i++) {
+    if (best < 0 || Math.abs(xs[i] - x) < Math.abs(xs[best] - x)) best = i;
+  }
+  return best;
+}

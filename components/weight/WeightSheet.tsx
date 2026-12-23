@@ -21,7 +21,6 @@ import {
   changeOver,
   changeSentence,
   chartPoints,
-  formatKg,
   formatWeight,
   lastBefore,
   parseWeight,
@@ -242,7 +241,7 @@ export default function WeightSheet({
                   <div className="text-[13px] font-semibold text-ink">Last 30 days</div>
                   {change && <div className="text-xs font-medium text-ink-soft">{changeSentence(change, unit)}</div>}
                 </div>
-                <TrendChart points={chartPoints(month, unit)} byDate height={110} unit={unit} formatValue={formatKg} />
+                <TrendChart points={chartPoints(month, unit)} byDate height={110} label="Your weight, the last 30 days" />
               </div>
             )}
 

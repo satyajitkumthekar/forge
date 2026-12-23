@@ -40,7 +40,7 @@ import { addDays, dayShort, isLiveProgram, isTextOnly, trainingErrorMessage } fr
 import { exerciseSummary, programPeriod, sparkValues, type DateWindow, type ExerciseSummary } from '@/utils/training-progress';
 import { programTargets, withTargets, type ProgramTarget } from '@/utils/training-workout';
 import { useWeightUnit } from '@/lib/weight-unit';
-import { changeInDays, changeOver, chartPoints, formatKg, weightWords, windowed } from '@/utils/weight';
+import { changeInDays, changeOver, chartPoints, weightWords, windowed } from '@/utils/weight';
 
 interface ProgressViewProps {
   userId: string;
@@ -594,8 +594,8 @@ function WeightCard({ weight, today }: { weight: ReturnType<typeof useBodyWeight
             />
           </div>
           {shown.length >= 2 ? (
-            // Keyed by its range, so the chosen dot starts on the latest weigh-in
-            <TrendChart key={range} points={chartPoints(shown, unit)} byDate height={150} unit={unit} formatValue={formatKg} />
+            // Keyed by its range, so a label left on the chart goes away with the old range
+            <TrendChart key={range} points={chartPoints(shown, unit)} byDate height={150} label={`Body weight, ${RANGE_WORDS[range]}`} />
           ) : (
             <p className="text-xs text-ink-muted py-6 text-center">
               {shown.length === 1 ? `One weigh-in in ${RANGE_WORDS[range]}.` : `No weigh-ins in ${RANGE_WORDS[range]}.`}

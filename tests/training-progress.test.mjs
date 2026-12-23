@@ -16,6 +16,7 @@ import {
   dayMonthLabel,
   exerciseNote,
   exerciseSummary,
+  nearestIndex,
   niceTicks,
   programPeriod,
   programPeriodFor,
@@ -204,6 +205,24 @@ test("the chart's round numbers cover the values", () => {
     assert.ok(ticks.length >= 2 && ticks.length <= 5, `${lo}..${hi} -> ${ticks}`);
   }
   assert.deepEqual(niceTicks(NaN, 3), []);
+});
+
+test('four round numbers for a weight chart, and the point nearest the pointer', () => {
+  // A month of weigh-ins and a year of them, as the weight chart asks
+  assert.deepEqual(niceTicks(81.1, 82.4, { count: 4 }), [81, 81.5, 82, 82.5]);
+  assert.deepEqual(niceTicks(81.3, 88.2, { count: 4 }), [80, 82.5, 85, 87.5, 90]);
+  assert.deepEqual(niceTicks(178.6, 183.9, { count: 4 }), [178, 180, 182, 184]);
+
+  const xs = [0, 10, 40, 100];
+  assert.equal(nearestIndex(xs, -20), 0);
+  assert.equal(nearestIndex(xs, 4), 0);
+  assert.equal(nearestIndex(xs, 6), 1);
+  assert.equal(nearestIndex(xs, 71), 3);
+  assert.equal(nearestIndex(xs, 500), 3);
+  // Exactly between two points: the earlier one
+  assert.equal(nearestIndex(xs, 25), 1);
+  assert.equal(nearestIndex([50], 3), 0);
+  assert.equal(nearestIndex([], 3), -1);
 });
 
 test("the days a pop-up covers: the program's, when the exercise was done in it", () => {
