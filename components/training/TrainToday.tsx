@@ -94,11 +94,6 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
                   ? 'Nothing else planned in the next couple of weeks.'
                   : 'No program right now. Your coach will set up the next one.'}
           </p>
-          {next && (
-            <Button variant="text" size="sm" onClick={() => onOpen(next)} className="-mb-2.5">
-              Look at {next.name}
-            </Button>
-          )}
         </Card>
       ) : (
         <div className="space-y-2.5">
