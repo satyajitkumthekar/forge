@@ -96,7 +96,10 @@ export default function TrainToday({ range, day, today, onOpen, onMove, onRemove
                   ? `${upcoming.name} starts ${dayShort(upcoming.start_date)}.`
                   : program
                     ? 'Nothing else planned in the next couple of weeks.'
-                    : 'No program right now. Your coach will set up the next one.'}
+                    : // A later day past the program's end is not "no program right now"
+                      programOn(range.programs, today)
+                      ? null
+                      : 'No program right now. Your coach will set up the next one.'}
             </p>
           )}
         </Card>
