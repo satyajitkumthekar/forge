@@ -20,6 +20,7 @@ import {
   daysBetween,
   formatSet,
   isoWeekday,
+  isOverProgram,
   lastTimeFor,
   nameTakenProblem,
   newBests,
@@ -376,4 +377,13 @@ test('a walk counts as one tick, however many sets it was saved with', () => {
   assert.equal(unloggedSetCount({ blocks: [squat, walk], sets: [] }), 4);
   const ticked = { block_key: 'w', set_index: 0, reps: null, weight_kg: null, seconds: 60 };
   assert.equal(unloggedSetCount({ blocks: [squat, walk], sets: [ticked] }), 3);
+});
+
+test('a program ended early today is over for the coach, one on its last planned day is not', () => {
+  const content = { phases: [{ name: 'Phase 1', weeks: 2, days: [null, null, null, null, null, null, null] }] };
+  const program = (end_date) => ({ start_date: '2026-12-07', end_date, content });
+  assert.equal(isOverProgram(program('2026-12-20'), '2026-12-20'), false); // last planned day
+  assert.equal(isOverProgram(program('2026-12-20'), '2026-12-21'), true);
+  assert.equal(isOverProgram(program('2026-12-15'), '2026-12-15'), true); // ended early, today
+  assert.equal(isOverProgram(program('2026-12-15'), '2026-12-14'), false); // still to come
 });

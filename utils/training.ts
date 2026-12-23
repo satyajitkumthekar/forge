@@ -218,6 +218,13 @@ export function cardioSummary(content: ProgramContent): string | null {
 /** A program that ended before it began (end < start) never counts */
 export const isLiveProgram = (program: ClientProgram): boolean => program.end_date >= program.start_date;
 
+/** Over, for the coach: its days have passed, or it was ended early and today
+ *  is its last day (it keeps today when something was already logged today).
+ *  The client still has it for the rest of today */
+export const isOverProgram = (program: ClientProgram, today: string): boolean =>
+  program.end_date < today ||
+  (program.end_date === today && program.end_date < addDays(program.start_date, programWeeks(program.content) * 7 - 1));
+
 /** The program running on a date, if any */
 export function programOn(programs: ClientProgram[], date: string): ClientProgram | null {
   const matches = programs.filter((p) => isLiveProgram(p) && p.start_date <= date && date <= p.end_date);

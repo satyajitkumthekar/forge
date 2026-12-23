@@ -55,6 +55,7 @@ import {
   dayMonth,
   dayShort,
   isLiveProgram,
+  isOverProgram,
   LIMITS,
   nameTakenProblem,
   plural,
@@ -151,8 +152,8 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
   }, [onChanged]);
 
   const live = useMemo(() => (programs ?? []).filter(isLiveProgram), [programs]);
-  const running = live.filter((p) => p.end_date >= today).sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
-  const past = live.filter((p) => p.end_date < today).sort((a, b) => (a.end_date < b.end_date ? 1 : -1));
+  const running = live.filter((p) => !isOverProgram(p, today)).sort((a, b) => (a.start_date < b.start_date ? -1 : 1));
+  const past = live.filter((p) => isOverProgram(p, today)).sort((a, b) => (a.end_date < b.end_date ? 1 : -1));
   // The program shown open: the one picked, else the current one, else the next to start
   const focus = (focusId ? running.find((p) => p.id === focusId) : null) ?? running.find((p) => p.start_date <= today) ?? running[0] ?? null;
   const started = !!focus && focus.start_date <= today;
