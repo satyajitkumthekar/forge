@@ -241,7 +241,7 @@ function ProgramScreen() {
       <TopBar />
 
       {/* Header on the page: Today | Week | Progress, then Settings. No title:
-          the tab bar already says Program. kg or lbs is set on the weigh-in. */}
+          the tab bar already says Program. kg or lbs is in Settings. */}
       <header className="px-4 md:px-6 lg:px-8">
         <div className="max-w-2xl mx-auto flex items-center gap-1.5 pt-4">
           <h1 className="sr-only">Program</h1>

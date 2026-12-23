@@ -1,5 +1,5 @@
 /**
- * Settings Screen - dark mode, the daily targets, and Sign out
+ * Settings Screen - dark mode, kg or lbs, the daily targets, and Sign out
  *
  * Dark mode applies at once and is kept on the device (lib/theme.ts). The
  * targets are set by the coach: a client reads them here and can't change
@@ -18,6 +18,7 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Switch from '@/components/ui/Switch';
+import UnitToggle from '@/components/ui/UnitToggle';
 import type { UserSettings, RateLimitStatus } from '@/types';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 
@@ -204,12 +205,19 @@ export default function SettingsScreen() {
       {/* Content */}
       <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8 pt-3 pb-8">
         <div className="max-w-2xl mx-auto space-y-5">
-          <Card className="pl-4 pr-3.5 py-2 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="text-[15px] text-ink">Dark mode</div>
-              <div className="text-xs text-ink-muted">On this device</div>
+          <Card className="divide-y divide-line-divider">
+            <div className="pl-4 pr-3.5 py-2 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-[15px] text-ink">Dark mode</div>
+                <div className="text-xs text-ink-muted">On this device</div>
+              </div>
+              <Switch on={theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} label="Dark mode" />
             </div>
-            <Switch on={theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} label="Dark mode" />
+            {/* kg | lbs for every weight, saved on the account */}
+            <div className="pl-4 pr-3.5 min-h-[56px] py-2 flex items-center justify-between gap-4">
+              <div className="text-[15px] text-ink">Weight</div>
+              <UnitToggle />
+            </div>
           </Card>
 
           {fields.length === 0 ? (

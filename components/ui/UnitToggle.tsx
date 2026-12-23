@@ -1,6 +1,6 @@
 /**
- * UnitToggle - the small kg | lbs switch. It sits in the weigh-in sheet and
- * changes how the signed-in person sees every weight, on every device: the
+ * UnitToggle - the small kg | lbs switch. It sits in Settings and in the
+ * weigh-in sheet, and changes how the signed-in person sees every weight, on every device: the
  * choice is saved on their account, and their coach sees their weights in the
  * same unit. Weights are always stored in kilograms, so nothing already
  * logged changes.
