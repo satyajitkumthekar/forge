@@ -1,6 +1,7 @@
 /**
- * Program (the tab once called Train) - the client's training: Today, Week
- * and Progress.
+ * Program (the tab once called Train) - the client's training: Day, Week
+ * and Progress. Day opens on today and steps back and forward; tapping a day
+ * in Week opens it there.
  * Shown as a tab only to clients who have (or had) a program and whom the
  * owner has switched it on for; anyone else who types this page's address is
  * sent back to Track. Track stays the first screen.
@@ -22,6 +23,7 @@ import TrainWeek from '@/components/training/TrainWeek';
 import ProgressView from '@/components/training/ProgressView';
 import WorkoutLogger from '@/components/training/WorkoutLogger';
 import MoveSheet from '@/components/training/MoveSheet';
+import Stepper from '@/components/training/Stepper';
 import CardioSheet from '@/components/training/CardioSheet';
 import AddToDaySheet from '@/components/training/AddToDaySheet';
 import { useAuth } from '@/contexts/AuthContext';
@@ -31,11 +33,11 @@ import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
 import { useProgramAccess } from '@/utils/tab-bar';
 import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
-import { addDays, dayShort, relativeDay, trainingErrorMessage, weekStartOf } from '@/utils/training';
+import { addDays, dayShort, programOn, relativeDay, trainingErrorMessage, weekOfLabel, weekStartOf } from '@/utils/training';
 import type { DueHabit } from '@/utils/training-habits';
 import { addedByClient } from '@/utils/training-workout';
 
-type View = 'today' | 'week' | 'progress';
+type View = 'day' | 'week' | 'progress';
 
 /** Three weeks from the Monday: the week on screen plus enough to find what's next */
 const WINDOW_DAYS = 20;
@@ -59,7 +61,10 @@ function ProgramScreen() {
   const userId = user?.id ?? null;
 
   const [today, setToday] = useState(() => appToday());
-  const [view, setView] = useState<View>('today');
+  const [view, setView] = useState<View>('day');
+  // The day on the Day view; null follows today
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked ?? today;
   const [weekStart, setWeekStart] = useState(() => weekStartOf(appToday()));
   const [range, setRange] = useState<TrainingRange | null>(() =>
     getCached<TrainingRange>(CACHE_KEYS.trainingWeek(weekStartOf(appToday())))
@@ -73,6 +78,10 @@ function ProgramScreen() {
   const latest = useRef(0);
   const weekRef = useRef(weekStart);
   weekRef.current = weekStart;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
 
   const load = useCallback(
     async (start: string) => {
@@ -106,17 +115,24 @@ function ProgramScreen() {
     useCallback(() => {
       const now = appToday();
       setToday(now);
-      const current = weekStartOf(now);
-      if (view === 'today' && weekRef.current !== current) changeWeek(current);
+      const shown = weekStartOf(pickedRef.current ?? now);
+      if (viewRef.current === 'day' && weekRef.current !== shown) changeWeek(shown);
       else load(weekRef.current);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [load])
+    }, [load, changeWeek])
   );
 
   const switchView = (next: View) => {
     setView(next);
-    const current = weekStartOf(today);
-    if (next === 'today' && weekStart !== current) changeWeek(current);
+    // Week may have been left on another week; the day needs its own loaded
+    const shown = weekStartOf(day);
+    if (next === 'day' && weekStart !== shown) changeWeek(shown);
+  };
+
+  const showDay = (date: string) => {
+    setPicked(date === today ? null : date);
+    setView('day');
+    const start = weekStartOf(date);
+    if (weekStart !== start) changeWeek(start);
   };
 
   const refresh = () => load(weekRef.current);
@@ -156,7 +172,7 @@ function ProgramScreen() {
         await db.training.removeSession(session.id);
         patchSession(session.id, { status: 'removed', removed_by_client: true });
         // Today drops it from view, so say where it went (Week shows it with Undo)
-        if (view === 'today') toast.success(`${session.name} removed. You can restore it from Week.`);
+        if (view === 'day') toast.success(`${session.name} removed. You can restore it from Week.`);
       }
       return true;
     } catch (err) {
@@ -236,11 +252,13 @@ function ProgramScreen() {
 
   const openCardio = (date: string, target: number | null, logged: number | null) => setCardio({ date, target, logged });
 
+  const shownProgram = programOn(programs, day);
+
   return (
     <div className="h-full flex flex-col bg-paper">
       <TopBar />
 
-      {/* Header on the page: Today | Week | Progress, then Settings. No title:
+      {/* Header on the page: Day | Week | Progress, then Settings. No title:
           the tab bar already says Program. kg or lbs is in Settings. */}
       <header className="px-4 md:px-6 lg:px-8">
         <div className="max-w-2xl mx-auto flex items-center gap-1.5 pt-4">
@@ -250,7 +268,7 @@ function ProgramScreen() {
               size="md"
               fullWidth
               options={[
-                { value: 'today', label: 'Today' },
+                { value: 'day', label: 'Day' },
                 { value: 'week', label: 'Week' },
                 { value: 'progress', label: 'Progress' },
               ]}
@@ -287,31 +305,42 @@ function ProgramScreen() {
             </div>
           )}
 
-          {view === 'today' &&
-            (range ? (
-              <TrainToday
-                range={range}
-                today={today}
-                onOpen={setLogger}
-                onMove={setMoving}
-                onRemove={remove}
-                onAddWorkout={setAdding}
-                onCardio={openCardio}
-                onTickHabit={tickHabit}
-                onRemoveHabit={removeHabit}
+          {view === 'day' && (
+            <>
+              <Stepper
+                label={dayShort(day)}
+                unit="day"
+                onPrevious={() => showDay(addDays(day, -1))}
+                onNext={() => showDay(addDays(day, 1))}
+                back={day !== today ? { label: 'Today', onPress: () => showDay(today) } : undefined}
+                note={shownProgram ? weekOfLabel(shownProgram, day) : undefined}
               />
-            ) : !error ? (
-              <div aria-label="Loading today">
-                <Skeleton className="h-3 w-44 mb-2" />
-                <div className="rounded-card border border-line bg-paper-raised p-4">
-                  <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-3 w-36 mt-2" />
-                  <Skeleton className="h-3 w-full mt-4" />
-                  <Skeleton className="h-11 w-full rounded-full mt-4" />
+              {range ? (
+                <TrainToday
+                  range={range}
+                  day={day}
+                  today={today}
+                  onOpen={setLogger}
+                  onMove={setMoving}
+                  onRemove={remove}
+                  onAddWorkout={setAdding}
+                  onCardio={openCardio}
+                  onTickHabit={tickHabit}
+                  onRemoveHabit={removeHabit}
+                />
+              ) : !error ? (
+                <div className="mt-1" aria-label="Loading the day">
+                  <div className="rounded-card border border-line bg-paper-raised p-4">
+                    <Skeleton className="h-4 w-28" />
+                    <Skeleton className="h-3 w-36 mt-2" />
+                    <Skeleton className="h-3 w-full mt-4" />
+                    <Skeleton className="h-11 w-full rounded-full mt-4" />
+                  </div>
+                  <Skeleton className="h-4 w-28 mt-4" />
                 </div>
-                <Skeleton className="h-4 w-28 mt-4" />
-              </div>
-            ) : null)}
+              ) : null}
+            </>
+          )}
 
           {view === 'week' && (
             <TrainWeek
@@ -319,7 +348,7 @@ function ProgramScreen() {
               weekStart={weekStart}
               today={today}
               onWeekChange={changeWeek}
-              onOpen={setLogger}
+              onOpenDay={showDay}
               onMove={setMoving}
               onRemove={remove}
               onRestore={restore}

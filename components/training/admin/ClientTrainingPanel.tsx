@@ -406,7 +406,7 @@ export default function ClientTrainingPanel({ userId, email, fullName, foodTarge
                                 rows={4}
                                 disabled={notesBusy}
                                 autoFocus
-                                placeholder="Shown on their Today screen…"
+                                placeholder="Shown on their Program screen…"
                               />
                               <ErrorLine>{notesError}</ErrorLine>
                               <div className="flex items-center gap-5">

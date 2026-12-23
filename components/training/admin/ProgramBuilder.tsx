@@ -524,7 +524,7 @@ export default function ProgramBuilder(props: ProgramBuilderProps) {
                     onChange={(v) => edit(() => setNotes(v))}
                     max={LIMITS.instructionsMax}
                     rows={2}
-                    placeholder="Shown on their Today screen, e.g. Add 2.5 kg when you hit the top of the rep range on every set."
+                    placeholder="Shown on their Program screen, e.g. Add 2.5 kg when you hit the top of the rep range on every set."
                   />
                 </Card>
 

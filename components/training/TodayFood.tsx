@@ -1,9 +1,9 @@
 /**
- * TodayFood - the day's food on Program, as one thin line: calories and
+ * TodayFood - a day's food on Program, as one thin line: calories and
  * protein, each with a bar under it. It is a glance, not the Log screen: the
  * targets, the other numbers and the detail stay there. (Someone with calories
  * and protein both switched off sees their other numbers instead.) Tapping the
- * line opens Log on today, the place food is typed.
+ * line opens Log on that day, the place food is typed.
  *
  * It reads what Log last saved for an instant first look and never writes
  * that copy: Log may be saving a food while this is loading.
@@ -15,14 +15,14 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
 import { getCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { dayAmount, summarizeOptional, targetPercent } from '@/utils/macros';
-import { askLogForToday } from '@/utils/open-log';
+import { askLogFor } from '@/utils/open-log';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 import type { FoodEntry, UserSettings } from '@/types';
 
-export default function TodayFood({ today }: { today: string }) {
+export default function TodayFood({ date, today }: { date: string; today: string }) {
   const router = useRouter();
   const visibility = useMacroVisibility();
-  const [entries, setEntries] = useState<FoodEntry[] | null>(() => getCached<FoodEntry[]>(CACHE_KEYS.entries(today)));
+  const [entries, setEntries] = useState<FoodEntry[] | null>(() => getCached<FoodEntry[]>(CACHE_KEYS.entries(date)));
   const [settings, setSettings] = useState<UserSettings | null>(() => getCached<UserSettings>(CACHE_KEYS.settings));
   const [failed, setFailed] = useState(false);
 
@@ -30,8 +30,8 @@ export default function TodayFood({ today }: { today: string }) {
     useCallback(() => {
       let live = true;
       setFailed(false);
-      setEntries(getCached<FoodEntry[]>(CACHE_KEYS.entries(today)));
-      Promise.all([db.food.getByDate(today), db.settings.get()])
+      setEntries(getCached<FoodEntry[]>(CACHE_KEYS.entries(date)));
+      Promise.all([db.food.getByDate(date), db.settings.get()])
         .then(([freshEntries, freshSettings]) => {
           if (!live) return;
           setEntries(freshEntries);
@@ -43,11 +43,11 @@ export default function TodayFood({ today }: { today: string }) {
       return () => {
         live = false;
       };
-    }, [today])
+    }, [date])
   );
 
   const openLog = () => {
-    askLogForToday();
+    askLogFor(date);
     router.navigate('/(tabs)');
   };
 
@@ -80,7 +80,7 @@ export default function TodayFood({ today }: { today: string }) {
           ))}
           {others?.note && <span className="first-letter:uppercase">{others.note}</span>}
           {!numbers && (
-            <span>{items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged today`}</span>
+            <span>{items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged`}</span>
           )}
         </span>
       ) : !failed ? (
@@ -89,7 +89,7 @@ export default function TodayFood({ today }: { today: string }) {
         </span>
       ) : (
         <span className="block text-xs text-danger" role="alert">
-          Couldn't load today's food. Check your connection.
+          Couldn't load {date === today ? "today's" : "that day's"} food. Check your connection.
         </span>
       )}
 

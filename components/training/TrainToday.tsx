@@ -1,12 +1,13 @@
 /**
- * TrainToday - the client's day in three parts, under the date and "Week 9
- * of 12", with nothing said twice. Food: one thin line of calories and
- * protein. Training: one black button that names today's workout (Start or
- * Continue) with its ⋯ menu (Move, Remove), any other workouts of the day as
- * quiet rows, and the cardio habit on cardio days. Habits: the ones due today
- * as tick boxes. "Add" (a workout or a habit) sits under all three, and the
- * coach's note for the program under that. On a day with no workout: "Rest
- * day" and what's next.
+ * TrainToday - the Day view: one day in three parts, under its date (today
+ * unless stepped to another), with nothing said twice. Food: one thin line of
+ * calories and protein (not on a day still to come). Training: on today one
+ * black button that names the workout (Start or Continue) with its ⋯ menu
+ * (Move, Remove); on other days, and for any more of today's, quiet rows that
+ * say where each stands; and the cardio habit on cardio days. Habits: the ones
+ * due that day as tick boxes, ticked today and the 6 days before. "Add" (a
+ * workout or a habit) sits under all three, and the coach's note for the
+ * program under that. On a day with no workout: "Rest day" and what's next.
  */
 
 import OverflowMenu from '@/components/ui/OverflowMenu';
@@ -16,12 +17,14 @@ import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import TodayFood from '@/components/training/TodayFood';
 import type { TrainingRange, TrainingSession } from '@/types/training';
-import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay, weekOfLabel } from '@/utils/training';
-import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { addedByClient, canMoveOrRemove, type LinePart } from '@/utils/training-workout';
+import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay, sessionState, STATE_LABELS } from '@/utils/training';
+import { canTickOn, habitsDueOn, type DueHabit } from '@/utils/training-habits';
+import { addedByClient, canAddWorkoutOn, canMoveOrRemove, type LinePart } from '@/utils/training-workout';
 
 interface TrainTodayProps {
   range: TrainingRange;
+  /** The day on screen */
+  day: string;
   today: string;
   onOpen: (session: TrainingSession) => void;
   onMove: (session: TrainingSession) => void;
@@ -35,7 +38,7 @@ interface TrainTodayProps {
   onRemoveHabit: (habit: DueHabit) => void;
 }
 
-export default function TrainToday({ range, today, onOpen, onMove, onRemove, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
+export default function TrainToday({ range, day, today, onOpen, onMove, onRemove, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
   const [confirmRemove, setConfirmRemove] = useState<TrainingSession | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -60,47 +63,49 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
     ) : null;
 
   const live = range.sessions.filter((s) => s.status !== 'removed');
-  const todays = live.filter((s) => s.session_date === today);
-  // The one card with the black button: the first of today's not yet done
-  const main = todays.find((s) => s.status !== 'done') ?? null;
-  const others = todays.filter((s) => s !== main);
-  const next = live.find((s) => s.session_date > today && s.status === 'planned');
-  const program = programOn(range.programs, today);
-  const upcoming = program ? null : nextProgram(range.programs, today);
-  const cardioTarget = cardioTargetOn(range.programs, today);
-  const cardioLogged = range.cardio.find((c) => c.log_date === today)?.minutes ?? null;
-  const habits = habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], today);
+  const sessions = live.filter((s) => s.session_date === day);
+  // The black button is for today: the first of its workouts not yet done
+  const main = day === today ? sessions.find((s) => s.status !== 'done') ?? null : null;
+  const others = sessions.filter((s) => s !== main);
+  const next = day >= today ? live.find((s) => s.session_date > day && s.status === 'planned') : undefined;
+  const program = programOn(range.programs, day);
+  const upcoming = program ? null : nextProgram(range.programs, day);
+  const cardioTarget = cardioTargetOn(range.programs, day);
+  const cardioLogged = range.cardio.find((c) => c.log_date === day)?.minutes ?? null;
+  const habits = habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], day);
 
   return (
     <div className="animate-fade-in">
-      <div className="text-xs text-ink-muted mx-0.5 mb-2">
-        {dayShort(today)}
-        {program ? ` · ${weekOfLabel(program, today)}` : ''}
-      </div>
-
-      <SectionTitle>Food</SectionTitle>
-      <TodayFood today={today} />
+      {day <= today && (
+        <>
+          <SectionTitle>Food</SectionTitle>
+          <TodayFood key={day} date={day} today={today} />
+        </>
+      )}
 
       <SectionTitle>Training</SectionTitle>
-      {todays.length === 0 ? (
+      {sessions.length === 0 ? (
         <Card className="p-4">
           <div className="text-[15px] font-semibold text-ink">Rest day</div>
-          <p className="text-[13px] text-ink-muted mt-0.5">
-            {next
-              ? `Next: ${next.name} ${relativeDay(next.session_date, today) === 'Tomorrow' ? 'tomorrow' : `on ${relativeDay(next.session_date, today)}`}.`
-              : upcoming
-                ? `${upcoming.name} starts ${dayShort(upcoming.start_date)}.`
-                : program
-                  ? 'Nothing else planned in the next couple of weeks.'
-                  : 'No program right now. Your coach will set up the next one.'}
-          </p>
+          {/* A day gone by is just a rest day: what came next is history */}
+          {day >= today && (
+            <p className="text-[13px] text-ink-muted mt-0.5">
+              {next
+                ? `Next: ${next.name} ${relativeDay(next.session_date, today) === 'Tomorrow' ? 'tomorrow' : `on ${relativeDay(next.session_date, today)}`}.`
+                : upcoming
+                  ? `${upcoming.name} starts ${dayShort(upcoming.start_date)}.`
+                  : program
+                    ? 'Nothing else planned in the next couple of weeks.'
+                    : 'No program right now. Your coach will set up the next one.'}
+            </p>
+          )}
         </Card>
       ) : (
         <div className="space-y-2.5">
           {main && <MainWorkout session={main} onOpen={onOpen} menu={menuFor(main)} />}
           {others.map((session) => (
             <Card key={session.id} className="overflow-hidden animate-entry-in">
-              <SessionRow session={session} state={stateWord(session)} onOpen={onOpen} menu={menuFor(session)} />
+              <SessionRow session={session} state={stateWord(session, today)} onOpen={onOpen} menu={menuFor(session)} />
             </Card>
           ))}
         </div>
@@ -108,16 +113,20 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
 
       {(cardioTarget != null || cardioLogged != null) && (
         <Card className="mt-2.5 overflow-hidden">
-          <CardioRow target={cardioTarget} logged={cardioLogged} onPress={() => onCardio(today, cardioTarget, cardioLogged)} />
+          <CardioRow target={cardioTarget} logged={cardioLogged} disabled={day > today} onPress={() => onCardio(day, cardioTarget, cardioLogged)} />
         </Card>
       )}
 
-      {habits.length > 0 && <HabitsCard habits={habits} date={today} onTick={onTickHabit} onRemove={onRemoveHabit} />}
+      {habits.length > 0 && (
+        <HabitsCard key={day} habits={habits} date={day} tickable={canTickOn(day, today)} ahead={day > today} onTick={onTickHabit} onRemove={onRemoveHabit} />
+      )}
 
-      <Button variant="text" onClick={() => onAddWorkout(today)} className="mt-1.5 px-0.5">
-        <PlusIcon />
-        Add
-      </Button>
+      {canAddWorkoutOn(day, today) && (
+        <Button variant="text" onClick={() => onAddWorkout(day)} className="mt-1.5 px-0.5">
+          <PlusIcon />
+          Add
+        </Button>
+      )}
 
       {program?.notes && (
         <>
@@ -183,9 +192,11 @@ export function LineParts({ parts }: { parts: LinePart[] }) {
   );
 }
 
-/** Where a workout of today stands, in a word; nothing for one not started */
-const stateWord = (session: TrainingSession): string | null =>
-  session.status === 'done' ? 'Done' : session.sets.length > 0 ? 'In progress' : null;
+/** Where a workout stands, in a word; nothing for one still to do */
+const stateWord = (session: TrainingSession, today: string): string | null => {
+  const state = sessionState(session, today);
+  return state === 'done' || state === 'in_progress' || state === 'missed' ? STATE_LABELS[state] : null;
+};
 
 /** Today's workout to do: one black button that names it, and its ⋯ menu */
 function MainWorkout({ session, onOpen, menu }: { session: TrainingSession; onOpen: (s: TrainingSession) => void; menu?: React.ReactNode }) {
@@ -222,7 +233,7 @@ function SessionRow({
       >
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{session.name}</span>
-          {state && <span className="block text-xs text-ink-muted mt-0.5">{state}</span>}
+          {state && <span className={`block text-xs mt-0.5 ${state === STATE_LABELS.missed ? 'text-warn-text' : 'text-ink-muted'}`}>{state}</span>}
         </span>
         {!menu && <Chevron />}
       </button>
@@ -245,7 +256,7 @@ export function CardioRow({ target, logged, onPress, disabled }: { target: numbe
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-medium text-ink">Cardio</span>
         <span className="block text-xs text-ink-muted tabular-nums mt-0.5">
-          {done ? `${logged} min done${target ? ` · target ${target} min` : ''}` : `${target} min · tap when done`}
+          {done ? `${logged} min done${target ? ` · target ${target} min` : ''}` : disabled ? `${target} min` : `${target} min · tap when done`}
         </span>
       </span>
       <Chevron />
@@ -272,17 +283,23 @@ export function TickBox({ on, round = false, size = 22 }: { on: boolean; round?:
 }
 
 /**
- * The habits due today, one tick box each. A tap shows at once and saves
- * straight away; if the save fails the box goes back and says why.
+ * The habits due on the day, one tick box each. A tap shows at once and saves
+ * straight away; if the save fails the box goes back and says why. Outside the
+ * days a tick can be saved, the boxes only show what's there.
  */
 function HabitsCard({
   habits,
   date,
+  tickable,
+  ahead,
   onTick,
   onRemove,
 }: {
   habits: DueHabit[];
   date: string;
+  tickable: boolean;
+  /** A day still to come: the boxes are faint */
+  ahead: boolean;
   onTick: TrainTodayProps['onTickHabit'];
   onRemove: TrainTodayProps['onRemoveHabit'];
 }) {
@@ -316,9 +333,12 @@ function HabitsCard({
               aria-checked={habit.done}
               aria-busy={pending.has(idOf(habit))}
               onClick={() => toggle(habit)}
-              className="min-w-0 flex-1 flex items-center gap-3 min-h-[50px] px-4 py-2 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
+              disabled={!tickable}
+              className="min-w-0 flex-1 flex items-center gap-3 min-h-[50px] px-4 py-2 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150 disabled:cursor-default disabled:hover:bg-transparent"
             >
-              <TickBox on={habit.done} />
+              <span className={ahead ? 'opacity-60' : undefined}>
+                <TickBox on={habit.done} />
+              </span>
               <span className="min-w-0 text-sm text-ink break-words">{habit.name}</span>
             </button>
             {habit.origin === 'client' && (

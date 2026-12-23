@@ -1,7 +1,8 @@
 /**
  * TrainWeek - Monday to Sunday in one card, a row per day: each workout with
  * its quiet sub line ("Added by you", done, missed in ochre), the cardio
- * habit and the day's habits as small tick boxes. Adding is done on Today.
+ * habit and the day's habits as small tick boxes. Tapping a day, or a workout
+ * on it, opens that day on the Day view, where workouts are started and added.
  * A planned workout's ⋯ holds Move and Remove. One the coach planned stays
  * visible when removed, with Undo for a few seconds and then Restore; one
  * the client added is deleted. Habits tick for today and the 6 days before.
@@ -9,23 +10,22 @@
 
 import React, { useEffect, useState } from 'react';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
+import Stepper from '@/components/training/Stepper';
 import { Chevron, LineParts, TickBox } from '@/components/training/TrainToday';
 import Button from '@/components/ui/Button';
 import OverflowMenu from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
 import type { TrainingRange, TrainingSession } from '@/types/training';
-import { addDays, cardioTargetOn, weekDates, weekRangeLabel, weekStartOf, WEEKDAY_SHORT } from '@/utils/training';
+import { addDays, cardioTargetOn, dayLong, weekDates, weekRangeLabel, weekStartOf, WEEKDAY_SHORT } from '@/utils/training';
 import { canTickOn, habitsDueOn, type DueHabit } from '@/utils/training-habits';
 import { addedByClient, canMoveOrRemove, sessionLineParts } from '@/utils/training-workout';
-
-const STEP = 'w-9 h-10 flex items-center justify-center rounded-ctrl hover:text-ink active:text-ink transition-colors duration-150';
 
 interface TrainWeekProps {
   range: TrainingRange | null;
   weekStart: string;
   today: string;
   onWeekChange: (weekStart: string) => void;
-  onOpen: (session: TrainingSession) => void;
+  onOpenDay: (date: string) => void;
   onMove: (session: TrainingSession) => void;
   /** Removes (the coach's) or deletes (one the client added); false if it failed */
   onRemove: (session: TrainingSession) => Promise<boolean>;
@@ -42,7 +42,7 @@ export default function TrainWeek({
   weekStart,
   today,
   onWeekChange,
-  onOpen,
+  onOpenDay,
   onMove,
   onRemove,
   onRestore,
@@ -100,29 +100,13 @@ export default function TrainWeek({
 
   return (
     <div>
-      {/* The week, small, like the day's date on the Track screen */}
-      <div className="-ml-3 w-fit flex items-center h-10 text-[13px] text-ink-muted">
-        <button type="button" onClick={() => onWeekChange(addDays(weekStart, -7))} className={STEP} aria-label="Previous week">
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
-        <span className="tabular-nums whitespace-nowrap">{weekRangeLabel(weekStart)}</span>
-        <button type="button" onClick={() => onWeekChange(addDays(weekStart, 7))} className={STEP} aria-label="Next week">
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 18l6-6-6-6" />
-          </svg>
-        </button>
-        {weekStart !== currentWeek && (
-          <button
-            type="button"
-            onClick={() => onWeekChange(currentWeek)}
-            className="h-10 px-1.5 rounded-ctrl font-medium text-ink hover:text-ink-soft active:opacity-70 transition duration-150 animate-fade-in"
-          >
-            This week
-          </button>
-        )}
-      </div>
+      <Stepper
+        label={weekRangeLabel(weekStart)}
+        unit="week"
+        onPrevious={() => onWeekChange(addDays(weekStart, -7))}
+        onNext={() => onWeekChange(addDays(weekStart, 7))}
+        back={weekStart !== currentWeek ? { label: 'This week', onPress: () => onWeekChange(currentWeek) } : undefined}
+      />
 
       {!range ? (
         <WeekSkeleton />
@@ -139,7 +123,12 @@ export default function TrainWeek({
             const quiet = sessions.length === 0 && !showCardio && habits.length === 0;
             return (
               <div key={day} className="flex gap-2 pl-2 pr-2 py-2">
-                <div className="w-11 shrink-0 text-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenDay(day)}
+                  aria-label={`Open ${dayLong(day)}`}
+                  className="w-11 shrink-0 self-start text-center pt-2 pb-1 rounded-ctrl hover:bg-paper-inset/60 active:bg-paper-inset transition-colors duration-150"
+                >
                   <div className={`text-[11px] font-medium ${isToday ? 'text-ink' : 'text-ink-muted'}`}>{WEEKDAY_SHORT[i]}</div>
                   <div
                     aria-current={isToday ? 'date' : undefined}
@@ -149,10 +138,14 @@ export default function TrainWeek({
                   >
                     {Number(day.slice(8, 10))}
                   </div>
-                </div>
+                </button>
 
                 <div className="min-w-0 flex-1">
-                  {quiet && <div className="text-[13px] text-ink-muted pt-2.5 pb-1 px-1">Rest</div>}
+                  {quiet && (
+                    <button type="button" onClick={() => onOpenDay(day)} className="w-full text-left text-[13px] text-ink-muted pt-2.5 pb-2 px-1 rounded-ctrl hover:text-ink">
+                      Rest
+                    </button>
+                  )}
 
                   {sessions.map((session) => {
                     const removed = session.status === 'removed';
@@ -166,7 +159,7 @@ export default function TrainWeek({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => onOpen(session)}
+                            onClick={() => onOpenDay(day)}
                             className="min-w-0 flex-1 min-h-[52px] px-1 py-1.5 rounded-ctrl flex items-center gap-2 text-left hover:bg-paper-inset/60 active:bg-paper-inset transition-colors duration-150"
                           >
                             <span className="min-w-0 flex-1">

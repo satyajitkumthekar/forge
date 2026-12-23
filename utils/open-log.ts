@@ -1,18 +1,19 @@
 /**
- * A one-time ask for the Log screen to open on today. The tabs stay open
- * behind each other, so Log may still be on an earlier day; "Log food" on
- * Program shows today's numbers and must not land the food on another day.
+ * A one-time ask for the Log screen to open on a given day. The tabs stay open
+ * behind each other, so Log may still be on an earlier day; tapping the food on
+ * Program must land on the day whose numbers were tapped, or food typed next
+ * would go to another day.
  */
 
-let asked = false;
+let asked: string | null = null;
 
-export const askLogForToday = () => {
-  asked = true;
+export const askLogFor = (date: string) => {
+  asked = date;
 };
 
-/** True once after an ask */
-export const takeLogForToday = () => {
+/** The day asked for, once; null when nothing was asked */
+export const takeLogAsk = (): string | null => {
   const was = asked;
-  asked = false;
+  asked = null;
   return was;
 };

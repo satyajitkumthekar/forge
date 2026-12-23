@@ -32,7 +32,7 @@ import TopBar from '@/components/nav/TopBar';
 import WeightButton from '@/components/weight/WeightButton';
 import WeightSheet from '@/components/weight/WeightSheet';
 import { useWeighIns } from '@/components/weight/useWeighIns';
-import { takeLogForToday } from '@/utils/open-log';
+import { takeLogAsk } from '@/utils/open-log';
 import { appToday, todayLocal, addDaysYMD, maxNavigableDate, parseYMD } from '@/utils/date';
 import Card from '@/components/ui/Card';
 import { Skeleton, SkeletonRow, SkeletonTotal } from '@/components/ui/Skeleton';
@@ -216,8 +216,9 @@ export default function TrackScreen() {
   const isFirstFocusRef = React.useRef(true);
   useFocusEffect(
     React.useCallback(() => {
-      // Program's "Log food" shows today's numbers, so land on today
-      if (takeLogForToday()) setCurrentDate(appToday());
+      // Tapping the food on Program lands on the day whose numbers it showed
+      const asked = takeLogAsk();
+      if (asked) setCurrentDate(asked);
       if (isFirstFocusRef.current) {
         isFirstFocusRef.current = false;
         return;
