@@ -1,9 +1,9 @@
 /**
- * TrainToday - the client's day, kept to today's workouts and habits: the
- * date and "Week 9 of 12", a small strip of today's food with "Log food",
- * today's workout as the one card with its name and the black button (Start
- * workout or Continue), any other workouts of the day as quiet rows, "Add",
- * the cardio habit on cardio days, and the habits due today as tick boxes. A
+ * TrainToday - the client's day in three parts, under the date and "Week 9
+ * of 12". Food: one thin line of today's numbers. Training: today's workout
+ * as the one card with its name and the black button (Start workout or
+ * Continue), any other workouts of the day as quiet rows, "Add", and the
+ * cardio habit on cardio days. Habits: the ones due today as tick boxes. A
  * workout not started yet has a ⋯ menu with Move and Remove. What a workout
  * holds is inside the workout, and earlier days are on Week, so neither is
  * repeated here.
@@ -80,8 +80,10 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
         {program ? ` · ${weekOfLabel(program, today)}` : ''}
       </div>
 
+      <SectionTitle>Food</SectionTitle>
       <TodayFood today={today} />
 
+      <SectionTitle>Training</SectionTitle>
       {todays.length === 0 ? (
         <Card className="p-4">
           <div className="text-[15px] font-semibold text-ink">Rest day</div>

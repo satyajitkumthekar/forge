@@ -1,8 +1,8 @@
 /**
- * TodayFood - the day's food on Program, so the whole day is in one place:
- * a small strip above the workout. The same numbers and number switches as
- * the Log screen, to look at only; "Log food" opens Log on
- * today, which stays the place food is typed.
+ * TodayFood - the day's food on Program, as one thin line: calories and
+ * protein, each with a bar under it, then any other numbers switched on, as
+ * words. It is a glance, not the Log screen: the targets and the detail stay
+ * there. Tapping the line opens Log on today, the place food is typed.
  *
  * It reads what Log last saved for an instant first look and never writes
  * that copy: Log may be saving a food while this is loading.
@@ -10,13 +10,10 @@
 
 import React, { useCallback, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import Totals, { OptionalTotals } from '@/components/Totals';
-import Button from '@/components/ui/Button';
-import Card from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
 import { getCached, CACHE_KEYS } from '@/lib/enhanced-cache';
-import { optionalTargetsFrom } from '@/utils/macros';
+import { dayAmount, summarizeOptional, targetPercent } from '@/utils/macros';
 import { askLogForToday } from '@/utils/open-log';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 import type { FoodEntry, UserSettings } from '@/types';
@@ -55,50 +52,66 @@ export default function TodayFood({ today }: { today: string }) {
 
   const ready = entries !== null && settings !== null;
   const items = entries?.length ?? 0;
+  const calories = Math.round(entries?.reduce((sum, e) => sum + (e.calories || 0), 0) ?? 0);
+  const protein = Math.round((entries?.reduce((sum, e) => sum + (e.protein || 0), 0) ?? 0) * 10) / 10;
+  const others = entries ? summarizeOptional(entries, visibility) : null;
+  const numbers = visibility.calories || visibility.protein || others !== null;
 
   return (
-    <Card className="mb-2.5 px-4 py-2">
-      <div className="flex items-center gap-4">
-        <div className="min-w-0 flex-1">
-          {ready ? (
-            visibility.calories || visibility.protein ? (
-              <Totals
-                compact
-                entries={entries}
-                targetCalories={settings.target_calories}
-                targetProtein={settings.target_protein}
-                maintenanceCalories={settings.maintenance_calories}
-                visibility={visibility}
-              />
-            ) : (
-              <p className="text-sm text-ink-muted">
-                {items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged today`}
-              </p>
-            )
-          ) : !failed ? (
-            <div aria-label="Loading today's food">
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-4 w-32 mt-2" />
-            </div>
-          ) : (
-            <p className="text-xs text-danger" role="alert">
-              Couldn't load today's food. Check your connection.
-            </p>
+    <button
+      type="button"
+      onClick={openLog}
+      className="block w-full text-left bg-paper-raised rounded-card border border-line px-4 py-2.5 hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
+    >
+      {ready ? (
+        <span className="flex flex-wrap items-start gap-x-5 gap-y-2 text-[13px] text-ink-muted tabular-nums">
+          {visibility.calories && (
+            <Underlined label="Calories" shown={calories.toLocaleString('en-US')} value={calories} target={settings.target_calories} />
           )}
-        </div>
-        <Button variant="text" size="sm" onClick={openLog} className="shrink-0">
-          Log food
-        </Button>
-      </div>
-
-      {/* Carbs, fat and saturated fat, when switched on: one line of words here; their bars stay on Log */}
-      {ready && <OptionalTotals compact entries={entries} visibility={visibility} targets={optionalTargetsFrom(null)} />}
+          {visibility.protein && (
+            <Underlined label="Protein" shown={`${protein}g`} value={protein} target={settings.target_protein} />
+          )}
+          {others?.keys.map((key) => (
+            <span key={key} className="whitespace-nowrap">
+              {dayAmount(key, Math.round(others[key]))}
+            </span>
+          ))}
+          {others?.note && <span className="first-letter:uppercase">{others.note}</span>}
+          {!numbers && (
+            <span>{items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged today`}</span>
+          )}
+        </span>
+      ) : !failed ? (
+        <span className="block py-0.5" aria-label="Loading today's food">
+          <Skeleton className="h-4 w-48" />
+        </span>
+      ) : (
+        <span className="block text-xs text-danger" role="alert">
+          Couldn't load today's food. Check your connection.
+        </span>
+      )}
 
       {ready && failed && (
-        <p className="text-xs text-danger mt-1" role="alert">
+        <span className="block text-xs text-danger mt-1.5" role="alert">
           Couldn't refresh your food. These may be old numbers.
-        </p>
+        </span>
       )}
-    </Card>
+      <span className="sr-only">Open the food log</span>
+    </button>
+  );
+}
+
+/** One number with its bar under it, the bar as wide as the words */
+function Underlined({ label, shown, value, target }: { label: string; shown: string; value: number; target: number }) {
+  return (
+    <span className="block whitespace-nowrap">
+      {label} <span className="font-medium text-ink">{shown}</span>
+      {target > 0 && <span className="sr-only"> of {target}</span>}
+      <span className="block mt-1 h-0.5 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
+        {target > 0 && (
+          <span className="block h-full rounded-full bg-clay transition-[width] duration-500" style={{ width: `${targetPercent(value, target)}%` }} />
+        )}
+      </span>
+    </span>
   );
 }
