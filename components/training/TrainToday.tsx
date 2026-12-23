@@ -2,8 +2,8 @@
  * TrainToday - the client's day, kept to today's workouts and habits: the
  * date and "Week 9 of 12", today's workout as the one card with its name
  * and the black button (Start workout or Continue), any other workouts of
- * the day as quiet rows, "Add", the cardio habit on cardio days, and the
- * habits due today as tick boxes. A workout not started yet has a ⋯ menu
+ * the day as quiet rows, "Add", today's food with "Log food", the cardio
+ * habit on cardio days, and the habits due today as tick boxes. A workout not started yet has a ⋯ menu
  * with Move and Remove. What a workout holds is inside the workout, and
  * earlier days are on Week, so neither is repeated here.
  * Below: the coach's note for the program, and a line when it ends soon.
@@ -15,6 +15,7 @@ import React, { useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
+import TodayFood from '@/components/training/TodayFood';
 import type { TrainingRange, TrainingSession } from '@/types/training';
 import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay, weekOfLabel } from '@/utils/training';
 import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
@@ -111,6 +112,8 @@ export default function TrainToday({ range, today, onOpen, onMove, onRemove, onA
         <PlusIcon />
         Add
       </Button>
+
+      <TodayFood today={today} />
 
       {(cardioTarget != null || cardioLogged != null) && (
         <Card className="mt-2.5 overflow-hidden">
