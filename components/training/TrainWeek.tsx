@@ -1,15 +1,13 @@
 /**
  * TrainWeek - Monday to Sunday in one card, a row per day: each workout with
  * its quiet sub line ("Added by you", done, missed in ochre), the cardio
- * habit and the day's habits as small tick boxes, and one Add for the
- * days a workout can be added (6 days ago to 2 months ahead).
+ * habit and the day's habits as small tick boxes. Adding is done on Today.
  * A planned workout's ⋯ holds Move and Remove. One the coach planned stays
  * visible when removed, with Undo for a few seconds and then Restore; one
  * the client added is deleted. Habits tick for today and the 6 days before.
  */
 
 import React, { useEffect, useState } from 'react';
-import WeekSelector from '@/components/admin/WeekSelector';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import { Chevron, LineParts, TickBox } from '@/components/training/TrainToday';
 import Button from '@/components/ui/Button';
@@ -18,7 +16,9 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import type { TrainingRange, TrainingSession } from '@/types/training';
 import { addDays, cardioTargetOn, weekDates, weekRangeLabel, weekStartOf, WEEKDAY_SHORT } from '@/utils/training';
 import { canTickOn, habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { addedByClient, canAddWorkoutOn, canMoveOrRemove, sessionLineParts } from '@/utils/training-workout';
+import { addedByClient, canMoveOrRemove, sessionLineParts } from '@/utils/training-workout';
+
+const STEP = 'w-9 h-10 flex items-center justify-center rounded-ctrl hover:text-ink active:text-ink transition-colors duration-150';
 
 interface TrainWeekProps {
   range: TrainingRange | null;
@@ -31,7 +31,6 @@ interface TrainWeekProps {
   onRemove: (session: TrainingSession) => Promise<boolean>;
   onRestore: (session: TrainingSession) => Promise<void>;
   onCardio: (date: string, target: number | null, logged: number | null) => void;
-  onAddWorkout: (date: string) => void;
   /** Ticks or unticks straight away; resolves with the problem in words if it didn't save */
   onTickHabit: (habit: DueHabit, date: string, done: boolean) => Promise<string | null>;
   /** Takes off a habit the client added themself */
@@ -48,7 +47,6 @@ export default function TrainWeek({
   onRemove,
   onRestore,
   onCardio,
-  onAddWorkout,
   onTickHabit,
   onRemoveHabit,
 }: TrainWeekProps) {
@@ -66,8 +64,6 @@ export default function TrainWeek({
 
   const currentWeek = weekStartOf(today);
   const days = weekDates(weekStart);
-  // One Add for the week: it opens on today, or on this week's first day that can still take one
-  const addDay = days.includes(today) ? today : days.find((day) => canAddWorkoutOn(day, today)) ?? null;
 
   const remove = async (session: TrainingSession) => {
     setConfirmRemove(null);
@@ -104,30 +100,34 @@ export default function TrainWeek({
 
   return (
     <div>
-      <WeekSelector
-        label={weekRangeLabel(weekStart)}
-        isCurrentWeek={weekStart === currentWeek}
-        onPrev={() => onWeekChange(addDays(weekStart, -7))}
-        onNext={() => onWeekChange(addDays(weekStart, 7))}
-        onGoToCurrent={() => onWeekChange(currentWeek)}
-        currentLabel="This week"
-        allowFuture
-      />
-      {addDay && (
-        <div className="flex justify-end mt-1 -mb-1">
-          <Button variant="text" size="sm" onClick={() => onAddWorkout(addDay)} className="px-1">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Add
-          </Button>
-        </div>
-      )}
+      {/* The week, small, like the day's date on the Track screen */}
+      <div className="-ml-3 w-fit flex items-center h-10 text-[13px] text-ink-muted">
+        <button type="button" onClick={() => onWeekChange(addDays(weekStart, -7))} className={STEP} aria-label="Previous week">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+        <span className="tabular-nums whitespace-nowrap">{weekRangeLabel(weekStart)}</span>
+        <button type="button" onClick={() => onWeekChange(addDays(weekStart, 7))} className={STEP} aria-label="Next week">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
+        {weekStart !== currentWeek && (
+          <button
+            type="button"
+            onClick={() => onWeekChange(currentWeek)}
+            className="h-10 px-1.5 rounded-ctrl font-medium text-ink hover:text-ink-soft active:opacity-70 transition duration-150 animate-fade-in"
+          >
+            This week
+          </button>
+        )}
+      </div>
 
       {!range ? (
         <WeekSkeleton />
       ) : (
-        <div className="mt-3 bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden animate-fade-in">
+        <div className="mt-1 bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden animate-fade-in">
           {days.map((day, i) => {
             const sessions = range.sessions.filter((s) => s.session_date === day);
             const cardioTarget = cardioTargetOn(range.programs, day);

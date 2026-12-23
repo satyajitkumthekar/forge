@@ -324,7 +324,6 @@ function ProgramScreen() {
               onRemove={remove}
               onRestore={restore}
               onCardio={openCardio}
-              onAddWorkout={setAdding}
               onTickHabit={tickHabit}
               onRemoveHabit={removeHabit}
             />
