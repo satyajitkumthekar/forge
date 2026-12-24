@@ -251,6 +251,16 @@ export interface TrainingSession {
   sets: LoggedSet[];
   /** Keyed by exercise id */
   history: Record<string, ExerciseHistory>;
+  /** Swapped or deleted from the program's workout and not yet kept or let go */
+  changes?: WorkoutChange[] | null;
+}
+
+/** One exercise swapped or deleted: `name` is the one that left, `to` the key
+ *  of the one in its place (null when it was deleted) */
+export interface WorkoutChange {
+  from: string;
+  name: string;
+  to: string | null;
 }
 
 export interface CardioLog {

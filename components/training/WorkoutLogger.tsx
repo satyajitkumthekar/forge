@@ -82,6 +82,7 @@ import {
   blockProgress,
   canMoveOrRemove,
   canChangeBlock,
+  changeWords,
   clockText,
   dropSetHow,
   dropSetNumbers,
@@ -228,7 +229,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [confirmDelete, setConfirmDelete] = useState<WorkoutBlock | null>(null);
   const [pastChoice, setPastChoice] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<'finish' | 'close' | 'remove' | null>(null);
+  const [confirm, setConfirm] = useState<'finish' | 'keep' | 'close' | 'remove' | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   /** A finished workout opens to look at; Edit workout unlocks its numbers */
   const [editing, setEditing] = useState(false);
@@ -740,10 +741,24 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     }
   };
 
-  const finish = async () => {
+  // After a swap or a delete, Finish first asks whether the workout keeps it
+  const swaps = changeWords(session);
+  const askThenFinish = () => (swaps ? setConfirm('keep') : finish(false));
+
+  const finish = async (keep: boolean) => {
     setConfirm(null);
     setBusy(true);
     try {
+      if (keep) {
+        try {
+          await db.training.keepChanges(session.id, today);
+        } catch (err) {
+          toast.error(trainingErrorMessage(err, "Couldn't save the change to your workout. Check your connection and try again."));
+          return;
+        }
+        changed.current = true;
+        setSession((s) => (s ? { ...s, changes: null } : s));
+      }
       await db.training.finishSession(session.id);
       changed.current = true;
       cancelAdvance();
@@ -757,7 +772,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         minutes: minutes != null && minutes >= 1 && minutes <= 300 ? minutes : null,
         bests: newBests(session),
       });
-      setSession({ ...session, status: 'done', completed_at: session.completed_at ?? now.toISOString() });
+      setSession({ ...session, changes: keep ? null : session.changes, status: 'done', completed_at: session.completed_at ?? now.toISOString() });
+      if (keep) toast.success(`${session.name} updated`);
     } catch (err) {
       toast.error(trainingErrorMessage(err, "Couldn't finish the workout. Check your connection and try again."));
     } finally {
@@ -887,7 +903,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     <Button
       fullWidth
       className="min-h-[48px]"
-      onClick={() => (notTicked > 0 ? setConfirm('finish') : finish())}
+      onClick={() => (notTicked > 0 ? setConfirm('finish') : askThenFinish())}
       disabled={busy || loggedCount === 0}
     >
       {busy ? 'Finishing…' : 'Finish workout'}
@@ -1315,7 +1331,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       <ConfirmDialog
         open={confirmDelete !== null}
         title={`Delete ${confirmDelete?.name ?? 'this exercise'}?`}
-        message="It comes off this workout only."
+        message="It comes off this workout."
         confirmLabel="Delete"
         destructive
         onConfirm={() => confirmDelete && removeBlock(confirmDelete)}
@@ -1328,8 +1344,21 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         message="Finish anyway? Only the ticked sets are saved."
         confirmLabel="Finish"
         cancelLabel="Keep going"
-        onConfirm={finish}
+        onConfirm={() => {
+          setConfirm(null);
+          askThenFinish();
+        }}
         onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === 'keep'}
+        title={`Save this as your new ${session.name}?`}
+        message={`${swaps} If you save it, ${session.name} stays this way from now on. If not, only this one is different.`}
+        confirmLabel="Yes, save"
+        cancelLabel="Just this once"
+        onConfirm={() => finish(true)}
+        onCancel={() => finish(false)}
+        onDismiss={() => setConfirm(null)}
       />
       <ConfirmDialog
         open={confirm === 'close'}

@@ -371,6 +371,11 @@ export const trainingDb = {
   removeExercise: (sessionId: string, blockKey: string): Promise<TrainingSession> =>
     rpc<TrainingSession>('training_remove_exercise', { p_session_id: sessionId, p_block_key: blockKey }),
 
+  /** Puts the day's swaps and deletes into the workout itself, so the days
+   *  still to come have them too. Returns the workout. */
+  keepChanges: (sessionId: string, today: string): Promise<TrainingSession> =>
+    rpc<TrainingSession>('training_keep_changes', { p_session_id: sessionId, p_today: today }),
+
   /** Tick (done true) or untick a habit: the client, on their own program,
    *  today or the 6 days before, on a day it's due */
   tickHabit: (clientProgramId: string, habitKey: string, date: string, done: boolean, today: string): Promise<void> =>

@@ -802,6 +802,18 @@ export function canChangeBlock(session: Pick<TrainingSession, 'status' | 'sets'>
   return !session.sets.some((s) => s.block_key === block.key);
 }
 
+/** "Goblet Squat replaces Deadlift. Leg Curl is removed.": what Finish asks to
+ *  keep in the workout. Empty when nothing was swapped or deleted. */
+export function changeWords(session: Pick<TrainingSession, 'changes' | 'blocks'>): string {
+  const names = new Map(session.blocks.map((b) => [b.key, b.name]));
+  return (session.changes ?? [])
+    .map((c) => {
+      const now = c.to == null ? null : names.get(c.to);
+      return now ? `${now} replaces ${c.name}.` : `${c.name} is removed.`;
+    })
+    .join(' ');
+}
+
 /** Planned and nothing ticked: it can still move to another day or come off the calendar */
 export const canMoveOrRemove = (session: Pick<TrainingSession, 'status' | 'sets'>): boolean =>
   session.status === 'planned' && session.sets.length === 0;

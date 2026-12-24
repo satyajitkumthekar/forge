@@ -17,7 +17,7 @@ import {
   blockProgress,
   canAddWorkoutOn,
   canMoveOrRemove,
-  canChangeBlock,
+  canChangeBlock, changeWords,
   dayMonthOf,
   dayTitle,
   finishedLine,
@@ -93,6 +93,16 @@ const block = (key, n = 3, extra = {}) => ({
 // ============================================
 // WORDS
 // ============================================
+
+test('the question on Finish names what was swapped and what was deleted', () => {
+  const blocks = [{ key: 'n', name: 'Goblet Squat' }];
+  assert.equal(
+    changeWords({ blocks, changes: [{ from: 'a', name: 'Deadlift', to: 'n' }, { from: 'b', name: 'Leg Curl', to: null }] }),
+    'Goblet Squat replaces Deadlift. Leg Curl is removed.'
+  );
+  assert.equal(changeWords({ blocks, changes: null }), '');
+  assert.equal(changeWords({ blocks }), '');
+});
 
 test('dayTitle and dayMonthOf', () => {
   assert.equal(dayTitle(TODAY), 'Thursday 10 Dec');
