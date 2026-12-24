@@ -24,6 +24,7 @@
  *   disabled            greys the button out.
  *   className           extra classes for the ⋯ button, e.g. "-mr-2" to sit
  *                       flush with a card's edge.
+ *   icon                drawn on the button in place of the ⋯.
  *
  * Behaviour: the button is a 44px tap target. The menu floats above
  * everything, sheets and dialogs included, with a soft shadow. It opens below
@@ -46,6 +47,8 @@ interface OverflowMenuProps {
   align?: 'start' | 'end';
   disabled?: boolean;
   className?: string;
+  /** Drawn on the button in place of the ⋯ */
+  icon?: React.ReactNode;
 }
 
 /** Each item is a 44px row; the menu adds 4px above and below */
@@ -69,6 +72,7 @@ export default function OverflowMenu({
   align = 'end',
   disabled = false,
   className = '',
+  icon,
 }: OverflowMenuProps) {
   const [placement, setPlacement] = useState<Placement | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -169,11 +173,13 @@ export default function OverflowMenu({
           open ? 'bg-paper-inset' : ''
         } ${className}`}
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="1.6" />
-          <circle cx="12" cy="12" r="1.6" />
-          <circle cx="19" cy="12" r="1.6" />
-        </svg>
+        {icon ?? (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.6" />
+            <circle cx="12" cy="12" r="1.6" />
+            <circle cx="19" cy="12" r="1.6" />
+          </svg>
+        )}
       </button>
 
       {placement &&

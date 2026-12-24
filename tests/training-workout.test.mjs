@@ -17,7 +17,7 @@ import {
   blockProgress,
   canAddWorkoutOn,
   canMoveOrRemove,
-  canRemoveBlock,
+  canChangeBlock,
   dayMonthOf,
   dayTitle,
   finishedLine,
@@ -275,16 +275,13 @@ test('how to do it reads and writes as technique, tempo and attention', () => {
 // WHAT THE CLIENT MAY CHANGE
 // ============================================
 
-test('canRemoveBlock: nothing ticked, and theirs to remove', () => {
-  const coach = { origin: 'schedule', status: 'planned', sets: [] };
-  const mine = { origin: 'client', status: 'planned', sets: [] };
-  assert.equal(canRemoveBlock(coach, { key: 'a' }), false);
-  assert.equal(canRemoveBlock(coach, { key: 'a', added_by_client: true }), true);
-  assert.equal(canRemoveBlock({ ...coach, origin: 'coach' }, { key: 'a', added_by_client: true }), true);
-  assert.equal(canRemoveBlock(mine, { key: 'a' }), true);
-  assert.equal(canRemoveBlock({ ...mine, sets: [set('a', 0)] }, { key: 'a' }), false);
-  assert.equal(canRemoveBlock({ ...mine, sets: [set('b', 0)] }, { key: 'a' }), true);
-  assert.equal(canRemoveBlock({ ...mine, status: 'removed' }, { key: 'a' }), false);
+test('canChangeBlock: any exercise with nothing ticked, unless the workout is removed', () => {
+  const day = { status: 'planned', sets: [] };
+  assert.equal(canChangeBlock(day, { key: 'a' }), true);
+  assert.equal(canChangeBlock({ ...day, status: 'done' }, { key: 'a' }), true);
+  assert.equal(canChangeBlock({ ...day, sets: [set('a', 0)] }, { key: 'a' }), false);
+  assert.equal(canChangeBlock({ ...day, sets: [set('b', 0)] }, { key: 'a' }), true);
+  assert.equal(canChangeBlock({ ...day, status: 'removed' }, { key: 'a' }), false);
 });
 
 test('addedByClient and canMoveOrRemove', () => {

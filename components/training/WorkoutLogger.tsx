@@ -80,7 +80,7 @@ import {
   bestLine,
   blockProgress,
   canMoveOrRemove,
-  canRemoveBlock,
+  canChangeBlock,
   clockText,
   dropSetHow,
   dropSetNumbers,
@@ -223,6 +223,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     [lastTimeExercises, unit]
   );
   const [removingBlock, setRemovingBlock] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState<WorkoutBlock | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<WorkoutBlock | null>(null);
   const [pastChoice, setPastChoice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'finish' | 'close' | 'remove' | null>(null);
@@ -795,7 +797,33 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     };
   };
 
+  const openSwap = (block: WorkoutBlock) => {
+    setSwapping(block);
+    if (!library) loadLib();
+    loadLastTimes(session.user_id);
+  };
+
+  // The new one takes the old one's place, so what was open stays open
+  const swapPicked = async (picked: Exercise[]): Promise<PickOutcome | void> => {
+    const old = swapping;
+    if (!old) return;
+    try {
+      const fresh = await db.training.swapExercise(session.id, old.key, picked[0].id, today);
+      const before = new Set(session.blocks.map((b) => b.key));
+      const next = fresh.blocks.find((b) => !before.has(b.key));
+      changed.current = true;
+      setSession(fresh);
+      if (next) setOpenKey((current) => (current === old.key ? next.key : current));
+      setSwapping(null);
+    } catch (err) {
+      const message = trainingErrorMessage(err, '');
+      const reason = !message || message.startsWith("Couldn't reach") ? 'Check your connection and try again.' : message;
+      return { failedIds: [picked[0].id], error: `Couldn't swap ${old.name}. ${reason}` };
+    }
+  };
+
   const removeBlock = async (block: WorkoutBlock) => {
+    setConfirmDelete(null);
     setRemovingBlock(block.key);
     try {
       const fresh = await db.training.removeExercise(session.id, block.key);
@@ -803,7 +831,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       setSession(fresh);
       setOpenKey((current) => (current === block.key ? firstUnfinished(fresh.blocks, fresh.sets, extra) : current));
     } catch (err) {
-      toast.error(trainingErrorMessage(err, `Couldn't remove ${block.name}. Check your connection and try again.`));
+      toast.error(trainingErrorMessage(err, `Couldn't delete ${block.name}. Check your connection and try again.`));
     } finally {
       setRemovingBlock(null);
     }
@@ -1049,12 +1077,16 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             <span className="block text-[15px] font-semibold text-ink break-words">{block.name}</span>
             <span className="block text-xs text-ink-muted tabular-nums mt-0.5">{planLine(forPlan(block), unit)}</span>
           </button>
-          {!locked && canRemoveBlock(session, block) && (
+          {!locked && canChangeBlock(session, block) && (
             <OverflowMenu
-              accessibilityLabel={`More for ${block.name}`}
+              accessibilityLabel={`Swap or delete ${block.name}`}
+              icon={<SwapIcon />}
               className="-mr-2.5 -mt-2.5"
               disabled={removingBlock !== null}
-              items={[{ label: 'Remove exercise', destructive: true, onPress: () => removeBlock(block) }]}
+              items={[
+                { label: 'Swap exercise', onPress: () => openSwap(block) },
+                { label: 'Delete exercise', destructive: true, onPress: () => setConfirmDelete(block) },
+              ]}
             />
           )}
         </div>
@@ -1250,13 +1282,27 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       {summaryBody || workoutBody}
 
       <ExercisePickerSheet
-        open={pickerOpen}
+        open={pickerOpen || swapping !== null}
+        single={swapping !== null}
         exercises={library}
-        onClose={() => setPickerOpen(false)}
-        onPick={addPicked}
+        onClose={() => {
+          setPickerOpen(false);
+          setSwapping(null);
+        }}
+        onPick={swapping ? swapPicked : addPicked}
         notes={lastTimes}
         loadError={library ? null : libraryError}
         onRetry={loadLib}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title={`Delete ${confirmDelete?.name ?? 'this exercise'}?`}
+        message="It comes off this workout only."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => confirmDelete && removeBlock(confirmDelete)}
+        onCancel={() => setConfirmDelete(null)}
       />
 
       <ConfirmDialog
@@ -1352,6 +1398,15 @@ function RestTimer({ endsAt, onClose }: { endsAt: number; onClose: () => void })
     <span className="text-sm font-semibold text-clay-text tabular-nums whitespace-nowrap animate-fade-in" role="timer" aria-label={over ? 'Rest over' : `Rest, ${left} left`}>
       {over ? 'Rest over' : `Rest ${left}`}
     </span>
+  );
+}
+
+function SwapIcon() {
+  return (
+    <svg className="text-ink-muted" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 8h13M15 5l3 3-3 3" />
+      <path d="M19 16H6M9 13l-3 3 3 3" />
+    </svg>
   );
 }
 

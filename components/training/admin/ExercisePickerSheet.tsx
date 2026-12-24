@@ -9,6 +9,8 @@
  * { failedIds, error } the ones that failed stay ticked with the error shown,
  * so trying again is one tap. Otherwise the caller closes the sheet.
  * onCreate (coach builders only) adds "Create …" for a new exercise.
+ * `single` is for swapping one exercise for another: one can be ticked, and
+ * the button says Swap.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -38,11 +40,13 @@ interface ExercisePickerSheetProps {
   /** The library couldn't load: said in place of the list, with Try again */
   loadError?: string | null;
   onRetry?: () => void;
+  /** Swapping: exactly one is picked */
+  single?: boolean;
 }
 
 const countLabel = (n: number) => (n === 0 ? 'Add exercises' : `Add ${n} exercise${n === 1 ? '' : 's'}`);
 
-export default function ExercisePickerSheet({ open, exercises, onClose, onPick, onCreate, notes, loadError, onRetry }: ExercisePickerSheetProps) {
+export default function ExercisePickerSheet({ open, exercises, onClose, onPick, onCreate, notes, loadError, onRetry, single = false }: ExercisePickerSheetProps) {
   const [query, setQuery] = useState('');
   const [part, setPart] = useState<BodyPart | 'All'>('All');
   const [picked, setPicked] = useState<string[]>([]);
@@ -68,7 +72,7 @@ export default function ExercisePickerSheet({ open, exercises, onClose, onPick, 
 
   const toggle = (id: string) => {
     if (busy) return;
-    setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : single ? [id] : [...prev, id]));
   };
 
   const confirm = async () => {
@@ -80,7 +84,7 @@ export default function ExercisePickerSheet({ open, exercises, onClose, onPick, 
     setBusy(true);
     setError(null);
     const outcome = await (result as Promise<PickOutcome | void>).catch(
-      (): PickOutcome => ({ failedIds: picked, error: "Couldn't add them. Check your connection and try again." })
+      (): PickOutcome => ({ failedIds: picked, error: `Couldn't ${single ? 'swap it' : 'add them'}. Check your connection and try again.` })
     );
     setBusy(false);
     if (outcome && outcome.failedIds.length > 0) {
@@ -98,7 +102,7 @@ export default function ExercisePickerSheet({ open, exercises, onClose, onPick, 
       size="lg"
       flush
       tall
-      title="Add exercises"
+      title={single ? 'Swap exercise' : 'Add exercises'}
       onClose={onClose}
       busy={busy}
       footer={
@@ -109,7 +113,7 @@ export default function ExercisePickerSheet({ open, exercises, onClose, onPick, 
             </p>
           )}
           <Button fullWidth className="min-h-[48px]" onClick={confirm} disabled={picked.length === 0 || busy}>
-            {busy ? 'Adding…' : countLabel(picked.length)}
+            {single ? (busy ? 'Swapping…' : 'Swap') : busy ? 'Adding…' : countLabel(picked.length)}
           </Button>
         </div>
       }

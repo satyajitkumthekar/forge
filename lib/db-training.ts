@@ -360,8 +360,14 @@ export const trainingDb = {
   addExercise: (sessionId: string, exerciseId: string, today: string): Promise<TrainingSession> =>
     rpc<TrainingSession>('training_add_exercise', { p_session_id: sessionId, p_exercise_id: exerciseId, p_today: today }),
 
-  /** The client removes an exercise with no ticked sets: any in a workout they
-   *  added, only their own additions in the coach's. Returns the workout. */
+  /** The client swaps one exercise of a day's workout for another, in the same
+   *  place (superset, rest, rep targets; not the weight). No ticked sets.
+   *  Returns the workout. */
+  swapExercise: (sessionId: string, blockKey: string, exerciseId: string, today: string): Promise<TrainingSession> =>
+    rpc<TrainingSession>('training_swap_exercise', { p_session_id: sessionId, p_block_key: blockKey, p_exercise_id: exerciseId, p_today: today }),
+
+  /** The client deletes an exercise with no ticked sets from a day's workout.
+   *  Returns the workout. */
   removeExercise: (sessionId: string, blockKey: string): Promise<TrainingSession> =>
     rpc<TrainingSession>('training_remove_exercise', { p_session_id: sessionId, p_block_key: blockKey }),
 

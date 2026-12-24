@@ -793,17 +793,13 @@ export function ownHowToText(edited: Record<HowToPart, string | null>, usual: Re
 export const addedByClient = (session: Pick<TrainingSession, 'origin'>): boolean => session.origin === 'client';
 
 /**
- * Whether the client may remove this exercise: none of its sets ticked, and
- * either the whole workout is theirs or they added this exercise to their
- * coach's (training_remove_exercise).
+ * Whether the client may swap or delete this exercise: any exercise of the
+ * day's workout with none of its sets ticked (training_swap_exercise,
+ * training_remove_exercise).
  */
-export function canRemoveBlock(
-  session: Pick<TrainingSession, 'origin' | 'status' | 'sets'>,
-  block: Pick<WorkoutBlock, 'key' | 'added_by_client'>
-): boolean {
+export function canChangeBlock(session: Pick<TrainingSession, 'status' | 'sets'>, block: Pick<WorkoutBlock, 'key'>): boolean {
   if (session.status === 'removed') return false;
-  if (session.sets.some((s) => s.block_key === block.key)) return false;
-  return session.origin === 'client' || block.added_by_client === true;
+  return !session.sets.some((s) => s.block_key === block.key);
 }
 
 /** Planned and nothing ticked: it can still move to another day or come off the calendar */
