@@ -399,12 +399,12 @@ export const trainingDb = {
     if (error) throw error;
   },
 
-  /** Name and how-to text for the exercises in a workout (anyone signed in can read these) */
-  exerciseNotes: async (ids: string[]): Promise<Pick<Exercise, 'id' | 'name' | 'instructions' | 'equipment'>[]> => {
+  /** Name, how-to text and video for the exercises in a workout (anyone signed in can read these) */
+  exerciseNotes: async (ids: string[]): Promise<Pick<Exercise, 'id' | 'name' | 'instructions' | 'video_id' | 'equipment'>[]> => {
     if (ids.length === 0) return [];
-    const { data, error } = await supabase.from('exercises').select('id, name, instructions, equipment').in('id', ids);
+    const { data, error } = await supabase.from('exercises').select('id, name, instructions, video_id, equipment').in('id', ids);
     if (error) throw error;
-    return (data ?? []) as Pick<Exercise, 'id' | 'name' | 'instructions' | 'equipment'>[];
+    return (data ?? []) as Pick<Exercise, 'id' | 'name' | 'instructions' | 'video_id' | 'equipment'>[];
   },
 
   // ============================================

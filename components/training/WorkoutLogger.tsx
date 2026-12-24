@@ -198,6 +198,7 @@ interface ExerciseInfo {
   instructions: string | null;
   bodyPart: string | null;
   equipment: string | null;
+  videoId: string | null;
 }
 
 export default function WorkoutLogger({ sessionId, initial, today, programs = [], onClose, onMove, asToday = false }: WorkoutLoggerProps) {
@@ -373,7 +374,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       .then((rows) =>
         setFallback((prev) => {
           const next = { ...prev };
-          for (const row of rows) next[row.id] = { instructions: row.instructions, bodyPart: null, equipment: row.equipment };
+          for (const row of rows) next[row.id] = { instructions: row.instructions, bodyPart: null, equipment: row.equipment, videoId: row.video_id ?? null };
           return next;
         })
       )
@@ -537,7 +538,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const exerciseInfo = (id: string): ExerciseInfo | null => {
     const e = libraryById.get(id);
-    if (e) return { instructions: e.instructions, bodyPart: e.body_part, equipment: e.equipment };
+    if (e) return { instructions: e.instructions, bodyPart: e.body_part, equipment: e.equipment, videoId: e.video_id ?? null };
     return fallback[id] ?? null;
   };
 
@@ -1024,7 +1025,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const where = [info?.bodyPart, info?.equipment].filter(Boolean).join(' · ');
     return (
       <div className="pb-2">
-        <ExerciseVideo exerciseId={block.exercise_id} />
+        {info?.videoId && <ExerciseVideo key={info.videoId} videoId={info.videoId} name={block.name} />}
         {steps.length > 0 ? (
           <div className="mt-3.5">
             {named && <div className={partLabel}>Technique</div>}
@@ -1464,12 +1465,30 @@ function PlusIcon() {
   );
 }
 
+/** The Bunny Stream library the form videos are in */
+const VIDEO_LIBRARY = 693813;
+
 /**
- * Exercise videos come later. When they exist, each one plays here, at the
- * top of How to do it. Until then nothing is shown and no space is taken.
+ * The exercise's form video, at the top of How to do it. It is filmed upright,
+ * so it is kept narrow enough for the words to start on the same screen.
+ * Nothing is fetched until How to do it is opened, and nothing plays until
+ * the client presses play.
  */
-function ExerciseVideo(_props: { exerciseId: string }) {
-  return null;
+function ExerciseVideo({ videoId, name }: { videoId: string; name: string }) {
+  const [ready, setReady] = useState(false);
+  return (
+    <div className="relative mt-3.5 mx-auto w-[68%] max-w-[240px] aspect-[9/16] overflow-hidden rounded-card bg-paper-inset">
+      {!ready && <Skeleton className="absolute inset-0" />}
+      <iframe
+        src={`https://iframe.mediadelivery.net/embed/${VIDEO_LIBRARY}/${videoId}?autoplay=false&preload=false&playsinline=true&compactControls=true`}
+        title={`${name}: form video`}
+        className="absolute inset-0 h-full w-full border-0"
+        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+        onLoad={() => setReady(true)}
+      />
+    </div>
+  );
 }
 
 function Notice({ children }: { children: React.ReactNode }) {

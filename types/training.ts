@@ -18,6 +18,8 @@ export interface Exercise {
   body_part: BodyPart;
   equipment: Equipment | null;
   instructions: string | null;
+  /** The form video on Bunny Stream, when there is one */
+  video_id?: string | null;
   is_builtin: boolean;
   created_by: string | null;
   archived_at: string | null;
