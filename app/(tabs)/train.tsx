@@ -92,7 +92,10 @@ function ProgramScreen() {
       const request = ++latest.current;
       setError(null);
       try {
-        const data = await db.training.getRange(userId, start, addDays(start, WINDOW_DAYS));
+        // From this week even when next week is on screen: a next-week workout
+        // done today is dated today, and still belongs on its own line
+        const now = weekStartOf(appToday());
+        const data = await db.training.getRange(userId, start > now ? now : start, addDays(start, WINDOW_DAYS));
         if (request !== latest.current) return;
         setRange(data);
         setCached(CACHE_KEYS.trainingWeek(start), data, RANGE_TTL);

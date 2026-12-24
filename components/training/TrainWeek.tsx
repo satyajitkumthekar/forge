@@ -1,12 +1,14 @@
 /**
  * TrainWeek - Monday to Sunday in one card. Today is open: calories and
  * protein, the workout's black button with its ⋯ (Move, Remove) and the day's
- * habits. The other days are one faint line each, and a tap opens that day the
- * same way, so any workout of this week can be done there and then. It counts
- * as done today and stays on its own line ("Done Wed"). One day is open at a
- * time. Only today's habits can be ticked here. This week and next week only,
- * and next week is for looking. A removed workout the coach planned stays on
- * its day, with Undo for a few seconds and then Restore.
+ * habits. The other days are one faint line each with just the workout, and a
+ * tap opens that day the same way, so any workout of this week can be done
+ * there and then. It counts as done today and stays on its own line ("Done
+ * Wed"). One day is open at a time. Habits show only on the open day, and only
+ * today's can be ticked here. What was missed says so in a small tag. This
+ * week and next week only, and a workout from either can be started. A removed
+ * workout the coach planned stays on its day, with Undo for a few seconds and
+ * then Restore.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -114,10 +116,6 @@ export default function TrainWeek({
         };
       });
 
-  // One habit all week gets its own column of boxes; more are counted per day
-  const names = new Set(days.flatMap((d) => [...d.habits.map((h) => h.name), ...(d.cardio ? ['Cardio'] : [])]));
-  const column = names.size === 1 ? [...names][0] : null;
-
   // Another day's workout just got finished: back to today
   const openSessions = days.find((d) => d.date === open)?.sessions ?? [];
   const toDo = openSessions.filter((s) => s.status === 'planned').length;
@@ -189,8 +187,11 @@ export default function TrainWeek({
     const isToday = day.date === today;
     const live = day.sessions.filter((s) => s.status !== 'removed');
     const removed = day.sessions.filter((s) => s.status === 'removed');
-    // The black button: the first of the day's workouts still to do, this week only
-    const main = thisWeek ? live.find((s) => s.status !== 'done') ?? null : null;
+    // The black button: the first of the day's workouts still to do
+    const main = live.find((s) => s.status !== 'done') ?? null;
+    // A day gone by: what wasn't done says so
+    const past = day.date < today;
+    const missed = (s: TrainingSession) => past && s.status === 'planned' && s.sets.length === 0;
     const rows = live.filter((s) => s !== main);
     const label = !main
       ? ''
@@ -225,6 +226,7 @@ export default function TrainWeek({
             {menuFor(main, 'shrink-0 border border-line-strong')}
           </div>
         )}
+        {main && missed(main) && <MissedTag />}
 
         {rows.map((session) => (
           <div key={session.id} className="flex items-center mt-1">
@@ -238,6 +240,7 @@ export default function TrainWeek({
                 <span className="block text-xs text-ink-muted tabular-nums">
                   <LineParts parts={sessionLineParts(session, today)} />
                 </span>
+                {missed(session) && <MissedTag />}
               </span>
               {!canMoveOrRemove(session) && <Chevron />}
             </button>
@@ -271,6 +274,11 @@ export default function TrainWeek({
                 <Box on={day.cardio.logged != null} live={isToday} round />
                 <span className={`text-sm tabular-nums ${isToday ? 'text-ink' : 'text-ink-muted'}`}>
                   Cardio {day.cardio.logged ?? day.cardio.target} min
+                  {past && day.cardio.logged == null && (
+                    <span className="block">
+                      <MissedTag />
+                    </span>
+                  )}
                 </span>
               </button>
             )}
@@ -285,7 +293,14 @@ export default function TrainWeek({
                   className="min-w-0 flex-1 min-h-[40px] flex items-center gap-2.5 text-left disabled:cursor-default"
                 >
                   <Box on={habit.done} live={isToday} />
-                  <span className={`text-sm break-words ${isToday ? 'text-ink' : 'text-ink-muted'}`}>{habit.name}</span>
+                  <span className={`min-w-0 text-sm break-words ${isToday ? 'text-ink' : 'text-ink-muted'}`}>
+                    {habit.name}
+                    {past && !habit.done && (
+                      <span className="block">
+                        <MissedTag />
+                      </span>
+                    )}
+                  </span>
                 </button>
                 {habit.origin === 'client' && (
                   <OverflowMenu
@@ -312,81 +327,45 @@ export default function TrainWeek({
     const faint = !isToday && tag?.kind !== 'missed' && tag?.kind !== 'progress';
     const fade = faint ? 'opacity-50' : '';
     const shownNames = (live.length > 0 ? live : day.sessions).map((s) => s.name);
-    const items = day.habits.length + (day.cardio ? 1 : 0);
-    const done = day.habits.filter((h) => h.done).length + (day.cardio?.logged != null ? 1 : 0);
-    const habit = column && column !== 'Cardio' ? day.habits[0] : undefined;
-    // Today's one habit stays tickable when another day is open
-    const tickable = isToday && !!habit;
-
-    const box = column ? (
-      items > 0 ? (
-        <Box on={done > 0} live={isToday} round={column === 'Cardio'} />
-      ) : (
-        <span className="w-5 shrink-0" />
-      )
-    ) : names.size > 1 ? (
-      <span className={`w-7 shrink-0 text-right text-xs text-ink-muted tabular-nums ${fade}`}>{items > 0 ? `${done}/${items}` : ''}</span>
-    ) : null;
+    const cardio = shownNames.length === 0 && day.cardio ? `Cardio ${day.cardio.logged ?? day.cardio.target} min` : null;
 
     return (
-      <div key={day.date} className="px-3.5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setPicked(day.date)}
-            aria-label={`Open ${dayLong(day.date)}`}
-            aria-expanded={false}
-            className="min-w-0 flex-1 min-h-[54px] py-1.5 flex items-center gap-3 text-left rounded-ctrl active:opacity-70"
-          >
-            <span className={`w-8 shrink-0 text-center ${fade}`}>
-              <span className="block text-[11px] leading-[14px] text-ink-muted">{WEEKDAY_SHORT[day.index]}</span>
-              <span className="block text-sm leading-[18px] text-ink tabular-nums">{Number(day.date.slice(8, 10))}</span>
-            </span>
-            <span className={`min-w-0 flex-1 ${fade}`}>
-              {shownNames.length === 0 ? (
-                <span className="block text-sm text-ink-muted">Rest</span>
-              ) : (
-                shownNames.map((name, i) => (
-                  <span key={i} className={`block text-sm break-words ${live.length === 0 ? 'text-ink-muted line-through' : 'text-ink'}`}>
-                    {name}
-                  </span>
-                ))
-              )}
-            </span>
-            {tag && (
-              <span
-                className={`shrink-0 text-xs whitespace-nowrap ${fade} ${
-                  tag.kind === 'missed' ? 'text-warn-text' : tag.kind === 'today' ? 'text-ink' : 'text-ink-muted'
-                }`}
-              >
-                {tag.kind === 'done'
-                  ? tag.on
-                    ? `Done ${dates.includes(tag.on) ? WEEKDAY_SHORT[dates.indexOf(tag.on)] : dayMonth(tag.on)}`
-                    : 'Done'
-                  : tag.kind === 'progress'
-                    ? 'In progress'
-                    : tag.kind === 'missed'
-                      ? 'Missed'
-                      : 'Today'}
+      <button
+        key={day.date}
+        type="button"
+        onClick={() => setPicked(day.date)}
+        aria-label={`Open ${dayLong(day.date)}`}
+        aria-expanded={false}
+        className="w-full min-h-[54px] px-3.5 py-1.5 flex items-center gap-3 text-left active:bg-paper-inset"
+      >
+        <span className={`w-8 shrink-0 text-center ${fade}`}>
+          <span className="block text-[11px] leading-[14px] text-ink-muted">{WEEKDAY_SHORT[day.index]}</span>
+          <span className="block text-sm leading-[18px] text-ink tabular-nums">{Number(day.date.slice(8, 10))}</span>
+        </span>
+        <span className={`min-w-0 flex-1 ${fade}`}>
+          {shownNames.length === 0 ? (
+            <span className={`block text-sm ${cardio ? 'text-ink' : 'text-ink-muted'}`}>{cardio ?? 'Rest'}</span>
+          ) : (
+            shownNames.map((name, i) => (
+              <span key={i} className={`block text-sm break-words ${live.length === 0 ? 'text-ink-muted line-through' : 'text-ink'}`}>
+                {name}
               </span>
-            )}
-            {!tickable && box}
-          </button>
-          {tickable && (
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={habit.done}
-              aria-label={habit.name}
-              onClick={() => tick(habit, day.date)}
-              className="-mr-2 h-11 w-9 shrink-0 flex items-center justify-center rounded-ctrl active:opacity-70"
-            >
-              <Box on={habit.done} live />
-            </button>
+            ))
           )}
-        </div>
-        {errorFor(day.date)}
-      </div>
+          {tag?.kind === 'missed' && <MissedTag />}
+        </span>
+        {tag && tag.kind !== 'missed' && (
+          <span className={`shrink-0 text-xs whitespace-nowrap ${fade} ${tag.kind === 'today' ? 'text-ink' : 'text-ink-muted'}`}>
+            {tag.kind === 'done'
+              ? tag.on
+                ? `Done ${dates.includes(tag.on) ? WEEKDAY_SHORT[dates.indexOf(tag.on)] : dayMonth(tag.on)}`
+                : 'Done'
+              : tag.kind === 'progress'
+                ? 'In progress'
+                : 'Today'}
+          </span>
+        )}
+      </button>
     );
   };
 
@@ -402,16 +381,10 @@ export default function TrainWeek({
         note={program ? weekOfLabel(program, noteDate) : undefined}
       />
 
-      {column && (
-        <div className="flex justify-end pr-[15px] pb-1 text-[11px] text-ink-muted">
-          <span className="max-w-[160px] truncate">{column}</span>
-        </div>
-      )}
-
       {!range ? (
         <WeekSkeleton />
       ) : (
-        <div className="mt-1 bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden">
+        <div className="mt-2 bg-paper-raised rounded-card border border-line divide-y divide-line-divider overflow-hidden">
           {days.map((day) => (day.date === open ? openDay(day) : closedDay(day)))}
         </div>
       )}
@@ -431,6 +404,10 @@ export default function TrainWeek({
       />
     </div>
   );
+}
+
+function MissedTag() {
+  return <span className="inline-block mt-1 rounded-full bg-warn-soft px-1.5 py-px text-[10px] font-semibold leading-[14px] text-warn-text">Missed</span>;
 }
 
 /** A habit's box: solid and live for today, faint and dashed for other days */
