@@ -209,6 +209,15 @@ textarea:focus-visible {
   background: linear-gradient(to right, rgb(var(--c-scrim) / 0.35), transparent);
 }
 
+/* The still picture of a page sliding out (lib/swipe-engine.ts) stays still:
+   its copies must not replay the fades of the page they were taken from */
+[data-swipe-ghost] *,
+[data-swipe-ghost] *::before,
+[data-swipe-ghost] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
 /* Respect reduced-motion everywhere */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
