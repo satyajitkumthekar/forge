@@ -96,6 +96,7 @@ import {
   namesList,
   nextUnfinished,
   supersetPlaces,
+  supersetHow,
   supersetSentence,
   targetNote,
   planLine,
@@ -429,6 +430,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   // What each superset is called (Primary, Secondary, Tertiary, by their order), and the list as cards
   const names = useMemo(() => supersetNames(session?.blocks ?? []), [session]);
   const runs = useMemo(() => workoutRuns(session?.blocks ?? []), [session]);
+
+  // The sets that are a new personal best: each exercise's best set today, when
+  // it beats the best before (the first time there is nothing to beat)
+  const bestRows = useMemo(() => new Set(session ? newBests(session).map((b) => rowKey(b.set.block_key, b.set.set_index)) : []), [session]);
 
   // The workout clock runs from the first tick until Finish, on the workout's own day
   const startedMs = session?.started_at ? new Date(session.started_at).getTime() : null;
@@ -897,6 +902,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               error={rowErrors[key] ?? null}
               disabled={readOnly}
               drop={dropSetNumbers(block).includes(i + 1)}
+              best={bestRows.has(key)}
               onChange={(patch) => {
                 setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
                 if (rowErrors[key]) setRowError(key, null);
@@ -1156,9 +1162,9 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               <Card key={run.keys[0]} className="overflow-hidden">
                 {/* A named superset: its name where "Superset" used to be, and its rest, once */}
                 {run.name && (
-                  <div className="flex items-baseline justify-between gap-3 px-4 pt-[11px] pb-[9px] border-b border-line-divider">
+                  <div className="px-4 pt-[11px] pb-2.5 border-b border-line-divider">
                     <h2 className="t-label">{supersetLabel(run.name)}</h2>
-                    <span className="text-xs text-ink-muted tabular-nums">rest {namedRestText(run.name)}</span>
+                    <p className="mt-1 text-[13px] leading-[1.45] text-ink tabular-nums">{supersetHow(namedRestText(run.name))}</p>
                   </div>
                 )}
                 {run.keys.map((key, i) => {
@@ -1175,7 +1181,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                     >
                       {places.get(block.key) && <span aria-hidden className="bg-ink" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 }} />}
                       {!run.name && places.get(block.key)?.position === 0 && (
-                        <div className="px-4 pt-2.5 -mb-1.5 text-xs font-medium text-ink-soft">Superset</div>
+                        <div className="px-4 pt-2.5 -mb-1.5">
+                          <div className="text-xs font-medium text-ink-soft">Superset</div>
+                          <p className="mt-1 text-[13px] leading-[1.45] text-ink tabular-nums">{supersetHow(restWords(block))}</p>
+                        </div>
                       )}
                       {sameGroup(openKey, block.key) ? renderOpen(block) : renderFolded(block)}
                     </div>
@@ -1524,11 +1533,13 @@ interface SetRowProps {
   disabled: boolean;
   /** The coach marked this one as a drop set */
   drop?: boolean;
+  /** Ticked, and the heaviest (or most, or longest) they have ever done */
+  best?: boolean;
   onChange: (patch: Partial<Typed>) => void;
   onTick: () => void;
 }
 
-function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, onChange, onTick }: SetRowProps) {
+function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, best = false, onChange, onTick }: SetRowProps) {
   // A blank box means "the number it shows": last time's for this set, else the coach's plan
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
   const repsHint = lastSet?.reps != null ? String(lastSet.reps) : range != null ? String(range) : 'reps';
@@ -1612,6 +1623,11 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
         <p className="-mt-1 pb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-adherence-alert-text">
           <DropDot />
           Drop set
+        </p>
+      )}
+      {best && logged && !dirty && (
+        <p className="-mt-0.5 pb-2 flex justify-end animate-entry-in" role="status">
+          <span className="rounded-full bg-clay/15 px-2 py-0.5 text-[11px] font-semibold leading-4 text-clay-text">New PB</span>
         </p>
       )}
       {dirty && !error && <p className="pb-1.5 text-[11px] text-ink-soft">Changed. Tap the tick to save.</p>}

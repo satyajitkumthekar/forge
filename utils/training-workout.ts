@@ -299,6 +299,11 @@ export function supersetSentence(names: string[], rest?: string | null, name?: s
   return `${name ? `${name} superset` : 'Superset'} with ${others}: one set of each in turn. ${rest ? `Rest ${rest}` : 'Rest'} after every set, between the exercises too.`;
 }
 
+/** The line at the head of a superset's card: alternate, and how long to rest */
+export function supersetHow(rest?: string | null): string {
+  return `Alternate the exercises, one set of each in turn. ${rest ? `Rest ${rest}` : 'Rest'} after every set.`;
+}
+
 // ============================================
 // THE SUPERSETS' NAMES: PRIMARY, SECONDARY, TERTIARY
 // ============================================

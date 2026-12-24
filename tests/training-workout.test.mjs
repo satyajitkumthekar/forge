@@ -54,6 +54,7 @@ import {
   dropSetWhere,
   restText,
   supersetPlaces,
+  supersetHow,
   supersetSentence,
   targetNote,
   programTargets,
@@ -800,3 +801,7 @@ test('switching a target changes every weighted line of that exercise and nothin
   assert.deepEqual(withTargets(before, new Map()), before);
 });
 
+test('a superset says to alternate, with its rest', () => {
+  assert.equal(supersetHow(namedRestText('primary')), 'Alternate the exercises, one set of each in turn. Rest 2 min 30 sec after every set.');
+  assert.equal(supersetHow(null), 'Alternate the exercises, one set of each in turn. Rest after every set.');
+});
