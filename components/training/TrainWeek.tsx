@@ -36,7 +36,7 @@ import {
   WEEKDAY_SHORT,
 } from '@/utils/training';
 import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { lineTag, startsToday, weekLine } from '@/utils/training-week';
+import { lineTag, splitTags, startsToday, trainedOn, weekLine, type LineTag } from '@/utils/training-week';
 import { addedByClient, canMoveOrRemove, sessionLineParts } from '@/utils/training-workout';
 
 interface TrainWeekProps {
@@ -66,6 +66,8 @@ interface Day {
   sessions: TrainingSession[];
   habits: DueHabit[];
   cardio: { target: number | null; logged: number | null } | null;
+  /** Something was done on this date, maybe listed on another day's line */
+  trained: boolean;
 }
 
 const habitKey = (h: DueHabit) => `${h.client_program_id}:${h.key}`;
@@ -115,6 +117,7 @@ export default function TrainWeek({
           sessions: range.sessions.filter((s) => weekLine(s, dates) === date),
           habits: habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], date),
           cardio: target != null || logged != null ? { target, logged } : null,
+          trained: trainedOn(range.sessions, date),
         };
       });
 
@@ -264,7 +267,7 @@ export default function TrainWeek({
           </div>
         ))}
 
-        {day.sessions.length === 0 && !day.cardio && <p className="text-[13px] text-ink-muted mt-2">Rest day</p>}
+        {day.sessions.length === 0 && !day.cardio && !day.trained && <p className="text-[13px] text-ink-muted mt-2">Rest day</p>}
 
         {(day.cardio || day.habits.length > 0) && (
           <div className="mt-1.5">
@@ -320,6 +323,7 @@ export default function TrainWeek({
       lineTag(day.sessions, day.date, today) ??
       (cardio && day.cardio?.logged != null ? ({ kind: 'done', on: null } as const) : null) ??
       (isToday ? ({ kind: 'today' } as const) : null);
+    const split = splitTags(day.sessions, day.date, today);
     // What needs doing, and today, read clearly; the rest sits back
     const faint = !isToday && tag?.kind !== 'missed' && tag?.kind !== 'progress';
     const fade = faint ? 'opacity-50' : '';
@@ -337,27 +341,25 @@ export default function TrainWeek({
           <span className="block text-[11px] leading-[14px] text-ink-muted">{WEEKDAY_SHORT[day.index]}</span>
           <span className="block text-sm leading-[18px] text-ink tabular-nums">{Number(day.date.slice(8, 10))}</span>
         </span>
-        <span className={`min-w-0 flex-1 ${fade}`}>
-          {shownNames.length === 0 ? (
-            <span className={`block text-sm ${cardio ? 'text-ink' : 'text-ink-muted'}`}>{cardio ?? 'Rest'}</span>
+        <span className="min-w-0 flex-1">
+          {split ? (
+            shownNames.map((name, i) => (
+              <span key={i} className="flex items-baseline gap-3">
+                <span className={`min-w-0 flex-1 text-sm break-words text-ink ${fade}`}>{name}</span>
+                {split[i] && <TagWords tag={split[i]} dates={dates} />}
+              </span>
+            ))
+          ) : shownNames.length === 0 ? (
+            <span className={`block text-sm ${fade} ${cardio ? 'text-ink' : 'text-ink-muted'}`}>{cardio ?? (day.trained ? '' : 'Rest')}</span>
           ) : (
             shownNames.map((name, i) => (
-              <span key={i} className={`block text-sm break-words ${live.length === 0 ? 'text-ink-muted line-through' : 'text-ink'}`}>
+              <span key={i} className={`block text-sm break-words ${fade} ${live.length === 0 ? 'text-ink-muted line-through' : 'text-ink'}`}>
                 {name}
               </span>
             ))
           )}
         </span>
-        {tag?.kind === 'done' && (
-          <span className="shrink-0 text-xs font-medium whitespace-nowrap text-clay-text">
-            {tag.on ? `Completed ${dates.includes(tag.on) ? WEEKDAY_SHORT[dates.indexOf(tag.on)] : dayMonth(tag.on)}` : 'Completed'}
-          </span>
-        )}
-        {(tag?.kind === 'progress' || tag?.kind === 'today') && (
-          <span className={`shrink-0 text-xs whitespace-nowrap ${tag.kind === 'today' ? 'text-ink' : 'text-ink-muted'}`}>
-            {tag.kind === 'progress' ? 'In progress' : 'Today'}
-          </span>
-        )}
+        {!split && tag && <TagWords tag={tag} dates={dates} />}
       </button>
     );
   };
@@ -396,6 +398,23 @@ export default function TrainWeek({
         onCancel={() => setConfirmRemove(null)}
       />
     </div>
+  );
+}
+
+/** What a line, or one workout on it, has to say. A missed one says nothing. */
+function TagWords({ tag, dates }: { tag: LineTag; dates: readonly string[] }) {
+  if (tag?.kind === 'done') {
+    return (
+      <span className="shrink-0 text-xs font-medium whitespace-nowrap text-clay-text">
+        {tag.on ? `Completed ${dates.includes(tag.on) ? WEEKDAY_SHORT[dates.indexOf(tag.on)] : dayMonth(tag.on)}` : 'Completed'}
+      </span>
+    );
+  }
+  if (tag?.kind !== 'progress' && tag?.kind !== 'today') return null;
+  return (
+    <span className={`shrink-0 text-xs whitespace-nowrap ${tag.kind === 'today' ? 'text-ink' : 'text-ink-muted'}`}>
+      {tag.kind === 'progress' ? 'In progress' : 'Today'}
+    </span>
   );
 }
 

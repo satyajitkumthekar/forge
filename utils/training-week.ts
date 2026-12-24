@@ -31,6 +31,26 @@ export function lineTag(sessions: readonly Session[], day: string, today: string
 }
 
 /**
+ * A line can hold two workouts, one done and one still to do. Then each says
+ * for itself (in the order given, removed ones left out); null when one word,
+ * or none, does for the whole line.
+ */
+export function splitTags(sessions: readonly Session[], day: string, today: string): LineTag[] | null {
+  const live = sessions.filter((s) => s.status !== 'removed');
+  if (live.length < 2) return null;
+  const each = live.map((s) => {
+    const tag = lineTag([s], day, today);
+    return tag?.kind === 'done' || tag?.kind === 'progress' ? tag : null;
+  });
+  return new Set(each.map((tag) => JSON.stringify(tag))).size > 1 ? each : null;
+}
+
+/** Done or begun on this date, whichever day's line it sits on */
+export function trainedOn(sessions: readonly Session[], date: string): boolean {
+  return sessions.some((s) => s.session_date === date && s.status !== 'removed' && (s.status === 'done' || s.sets.length > 0));
+}
+
+/**
  * Whether starting this workout from the open day does it today: one of this
  * week's, nothing logged yet, sitting on another day. It moves to today only
  * when its first set is ticked, so opening it to look changes nothing.

@@ -12,7 +12,7 @@
  * to retry later.
  */
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Redirect, useFocusEffect } from 'expo-router';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import TopBar from '@/components/nav/TopBar';
@@ -117,15 +117,24 @@ function ProgramScreen() {
   );
 
   // Every visit: re-read the day (the 3 AM rule) and refresh
-  useFocusEffect(
-    useCallback(() => {
-      const now = appToday();
-      setToday(now);
-      const shown = weekStartOf(pickedRef.current ?? now);
-      if (viewRef.current === 'day' && weekRef.current !== shown) changeWeek(shown);
-      else load(weekRef.current);
-    }, [load, changeWeek])
-  );
+  const visit = useCallback(() => {
+    const now = appToday();
+    setToday(now);
+    const shown = weekStartOf(pickedRef.current ?? now);
+    if (viewRef.current === 'day' && weekRef.current !== shown) changeWeek(shown);
+    else load(weekRef.current);
+  }, [load, changeWeek]);
+  useFocusEffect(visit);
+
+  // Coming back to a screen left open (another app, a locked phone, another
+  // browser tab) is a visit too: a workout may have been done elsewhere
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') visit();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [visit]);
 
   const switchView = (next: View) => {
     setView(next);

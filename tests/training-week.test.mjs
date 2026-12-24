@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lineTag, startsToday, weekLine } from '../utils/training-week.ts';
+import { lineTag, splitTags, startsToday, trainedOn, weekLine } from '../utils/training-week.ts';
 
 const DAYS = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'];
 const [MON, TUE, WED, THU, FRI] = DAYS;
@@ -58,4 +58,21 @@ test('only an untouched workout from another day becomes today’s when started'
   assert.equal(startsToday(workout(WED, WED), WED), false);
   assert.equal(startsToday(workout(TUE, TUE, 'planned', 1), WED), false);
   assert.equal(startsToday(workout(TUE, TUE, 'done', 3), WED), false);
+});
+
+test('two workouts on a line say for themselves when only one is done', () => {
+  const done = workout(FRI, THU, 'done', 3);
+  const run = workout(THU, FRI);
+  assert.deepEqual(splitTags([done, run], FRI, THU), [{ kind: 'done', on: THU }, null]);
+  assert.deepEqual(splitTags([workout(TUE, TUE, 'planned', 1), workout(TUE, TUE)], TUE, WED), [{ kind: 'progress' }, null]);
+  assert.equal(splitTags([workout(TUE, TUE, 'done', 3), workout(TUE, TUE, 'done', 1)], TUE, WED), null);
+  assert.equal(splitTags([workout(WED, WED), workout(WED, WED)], WED, WED), null);
+  assert.equal(splitTags([done, workout(FRI, FRI, 'removed')], FRI, THU), null);
+});
+
+test('a day counts as trained even when the workout sits on another line', () => {
+  assert.equal(trainedOn([workout(FRI, THU, 'done', 3)], THU), true);
+  assert.equal(trainedOn([workout(FRI, THU, 'planned', 1)], THU), true);
+  assert.equal(trainedOn([workout(FRI, THU)], THU), false);
+  assert.equal(trainedOn([workout(FRI, THU, 'done', 3)], FRI), false);
 });
