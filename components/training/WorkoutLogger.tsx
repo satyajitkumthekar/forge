@@ -44,6 +44,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import UnitToggle from '@/components/ui/UnitToggle';
 import OverflowMenu, { type OverflowMenuItem } from '@/components/ui/OverflowMenu';
 import { Skeleton } from '@/components/ui/Skeleton';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
@@ -405,8 +406,15 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   }, [session]);
 
   // Switching kg | lbs: every weight box keeps its weight and shows it in the
-  // new unit. A box that still shows its saved set goes back to that exact weight.
+  // new unit. A box that still shows its saved set goes back to that exact weight,
+  // and so does one typed but not ticked, however often the unit is switched.
   const shownIn = useRef(unit);
+  const switched = useRef(new Map<string, { kg: number; text: Partial<Record<WeightUnit, string>> }>());
+  /** The exact weight behind a box whose words came from switching the unit */
+  const behind = (key: string, text: string, inUnit: WeightUnit) => {
+    const was = switched.current.get(key);
+    return was && was.text[inUnit] === text ? was.kg : undefined;
+  };
   useEffect(() => {
     const from = shownIn.current;
     shownIn.current = unit;
@@ -415,7 +423,13 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       const next: Record<string, Typed> = {};
       for (const [key, t] of Object.entries(prev)) {
         const weight = t.kg.trim() === '' ? null : parseDecimal(t.kg);
-        next[key] = weight == null ? t : { ...t, kg: liftText(liftKg(weight, from, [logged.get(key)?.weight_kg]), unit) };
+        if (weight == null) {
+          next[key] = t;
+          continue;
+        }
+        const kg = behind(key, t.kg, from) ?? liftKg(weight, from, [logged.get(key)?.weight_kg]);
+        next[key] = { ...t, kg: liftText(kg, unit) };
+        switched.current.set(key, { kg, text: { [from]: t.kg, [unit]: next[key].kg } });
       }
       return next;
     });
@@ -631,7 +645,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           targetFor(block, index),
           current,
           unit,
-          [existing?.weight_kg, lastTimeFor(session.history[block.exercise_id]?.last, index)?.weight_kg],
+          [behind(key, current.kg, unit), existing?.weight_kg, lastTimeFor(session.history[block.exercise_id]?.last, index)?.weight_kg],
           lastTimeFor(session.history[block.exercise_id]?.last, index)
         );
     if (!resolved.ok) {
@@ -1156,7 +1170,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             <span>
               {progress.done} of {plural(progress.total, 'set')} done
             </span>
-            {clockOn && startedMs != null && <WorkoutClock startedMs={startedMs} />}
+            <span className="flex items-baseline gap-3">
+              {clockOn && startedMs != null && <WorkoutClock startedMs={startedMs} />}
+              {session.blocks.some((b) => b.kind === 'weight_reps') && <UnitToggle quiet className="-mr-1.5" />}
+            </span>
           </div>
         </div>
       )}
