@@ -1,7 +1,7 @@
 /**
  * Program (the tab once called Train) - the client's training: Day, Week
- * and Progress. Day opens on today and steps back and forward; tapping a day
- * in Week opens it there.
+ * and Progress. Day opens on today and steps back and forward. Week shows this
+ * week and the next, and a day tapped there opens in place.
  * Shown as a tab only to clients who have (or had) a program and whom the
  * owner has switched it on for; anyone else who types this page's address is
  * sent back to Track. Track stays the first screen.
@@ -72,6 +72,8 @@ function ProgramScreen() {
   );
   const [error, setError] = useState<string | null>(null);
   const [logger, setLogger] = useState<TrainingSession | null>(null);
+  // The open workout is another day's, started from Week to be done today
+  const [asToday, setAsToday] = useState(false);
   const [moving, setMoving] = useState<TrainingSession | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [cardio, setCardio] = useState<{ date: string; target: number | null; logged: number | null } | null>(null);
@@ -127,6 +129,14 @@ function ProgramScreen() {
     // Week may have been left on another week; the day needs its own loaded
     const shown = weekStartOf(day);
     if (next === 'day' && weekStart !== shown) changeWeek(shown);
+    // Week shows only this week and the next
+    const now = weekStartOf(today);
+    if (next === 'week' && weekStart !== now && weekStart !== addDays(now, 7)) changeWeek(now);
+  };
+
+  const openLogger = (session: TrainingSession, startToday = false) => {
+    setAsToday(startToday);
+    setLogger(session);
   };
 
   const swipeRef = useSwipePages('/train', view, (next) => switchView(next as View));
@@ -230,7 +240,7 @@ function ProgramScreen() {
     setAdding(null);
     updateRange((r) => ({ ...r, sessions: [...r.sessions.filter((s) => s.id !== session.id), session] }));
     // Today's opens straight away; another day's waits on that day
-    if (session.session_date === today) setLogger(session);
+    if (session.session_date === today) openLogger(session);
     else toast.success(`${session.name} added to ${dayWord(session.session_date, today)}`);
     refresh();
   };
@@ -315,6 +325,8 @@ function ProgramScreen() {
                 unit="day"
                 onPrevious={() => showDay(addDays(day, -1))}
                 onNext={() => showDay(addDays(day, 1))}
+                // As far forward as Week goes: the end of next week
+                nextDisabled={day >= addDays(weekStartOf(today), 13)}
                 back={day !== today ? { label: 'Today', onPress: () => showDay(today) } : undefined}
                 note={shownProgram ? weekOfLabel(shownProgram, day) : undefined}
               />
@@ -323,7 +335,7 @@ function ProgramScreen() {
                   range={range}
                   day={day}
                   today={today}
-                  onOpen={setLogger}
+                  onOpen={(session) => openLogger(session)}
                   onMove={setMoving}
                   onRemove={remove}
                   onAddWorkout={setAdding}
@@ -351,7 +363,8 @@ function ProgramScreen() {
               weekStart={weekStart}
               today={today}
               onWeekChange={changeWeek}
-              onOpenDay={showDay}
+              onOpen={(session) => openLogger(session)}
+              onStart={(session) => openLogger(session, true)}
               onMove={setMoving}
               onRemove={remove}
               onRestore={restore}
@@ -371,6 +384,7 @@ function ProgramScreen() {
           sessionId={logger.id}
           initial={logger}
           today={today}
+          asToday={asToday}
           programs={programs}
           onMove={setMoving}
           onClose={(changed) => {

@@ -3,7 +3,8 @@
  * protein, each with a bar under it. It is a glance, not the Log screen: the
  * targets, the other numbers and the detail stay there. (Someone with calories
  * and protein both switched off sees their other numbers instead.) Tapping the
- * line opens Log on that day, the place food is typed.
+ * line opens Log on that day, the place food is typed. `bare` is the same
+ * numbers as plain words, for today's block on Week.
  *
  * It reads what Log last saved for an instant first look and never writes
  * that copy: Log may be saving a food while this is loading.
@@ -19,7 +20,7 @@ import { askLogFor } from '@/utils/open-log';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 import type { FoodEntry, UserSettings } from '@/types';
 
-export default function TodayFood({ date, today }: { date: string; today: string }) {
+export default function TodayFood({ date, today, bare = false }: { date: string; today: string; bare?: boolean }) {
   const router = useRouter();
   const visibility = useMacroVisibility();
   const [entries, setEntries] = useState<FoodEntry[] | null>(() => getCached<FoodEntry[]>(CACHE_KEYS.entries(date)));
@@ -63,15 +64,19 @@ export default function TodayFood({ date, today }: { date: string; today: string
     <button
       type="button"
       onClick={openLog}
-      className="block w-full text-left bg-paper-raised rounded-card border border-line px-4 py-2.5 hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
+      className={
+        bare
+          ? 'block w-full text-left rounded-ctrl active:opacity-70'
+          : 'block w-full text-left bg-paper-raised rounded-card border border-line px-4 py-2.5 hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150'
+      }
     >
       {ready ? (
         <span className="flex flex-wrap items-start gap-x-5 gap-y-2 text-[13px] text-ink-muted tabular-nums">
           {visibility.calories && (
-            <Underlined label="Calories" shown={calories.toLocaleString('en-US')} value={calories} target={settings.target_calories} />
+            <Underlined label="Calories" shown={calories.toLocaleString('en-US')} value={calories} target={bare ? 0 : settings.target_calories} />
           )}
           {visibility.protein && (
-            <Underlined label="Protein" shown={`${protein}g`} value={protein} target={settings.target_protein} />
+            <Underlined label="Protein" shown={`${protein}g`} value={protein} target={bare ? 0 : settings.target_protein} />
           )}
           {others?.keys.map((key) => (
             <span key={key} className="whitespace-nowrap">
@@ -109,11 +114,11 @@ function Underlined({ label, shown, value, target }: { label: string; shown: str
     <span className="block whitespace-nowrap">
       {label} <span className="font-medium text-ink">{shown}</span>
       {target > 0 && <span className="sr-only"> of {target}</span>}
-      <span className="block mt-1 h-0.5 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
-        {target > 0 && (
+      {target > 0 && (
+        <span className="block mt-1 h-0.5 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
           <span className="block h-full rounded-full bg-clay transition-[width] duration-500" style={{ width: `${targetPercent(value, target)}%` }} />
-        )}
-      </span>
+        </span>
+      )}
     </span>
   );
 }

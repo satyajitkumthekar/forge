@@ -6,7 +6,8 @@
 
 import React from 'react';
 
-const STEP = 'w-9 h-10 flex items-center justify-center rounded-ctrl hover:text-ink active:text-ink transition-colors duration-150';
+const STEP =
+  'w-9 h-10 flex items-center justify-center rounded-ctrl hover:text-ink active:text-ink transition-colors duration-150 disabled:opacity-30 disabled:cursor-default disabled:hover:text-ink-muted';
 
 interface StepperProps {
   label: string;
@@ -16,19 +17,22 @@ interface StepperProps {
   onNext: () => void;
   /** Given when away from now: "Today" or "This week" */
   back?: { label: string; onPress: () => void };
+  /** At the first or last day or week there is to see */
+  previousDisabled?: boolean;
+  nextDisabled?: boolean;
   /** Said at the far end of the row, like "Week 2 of 8" */
   note?: string;
 }
 
-export default function Stepper({ label, unit, onPrevious, onNext, back, note }: StepperProps) {
+export default function Stepper({ label, unit, onPrevious, onNext, back, note, previousDisabled, nextDisabled }: StepperProps) {
   return (
     <div className="flex items-center gap-3 h-10">
       <div className="-ml-3 flex items-center text-[13px] text-ink-muted">
-        <button type="button" onClick={onPrevious} className={STEP} aria-label={`Previous ${unit}`}>
+        <button type="button" onClick={onPrevious} disabled={previousDisabled} className={STEP} aria-label={`Previous ${unit}`}>
           <Arrow path="M15 18l-6-6 6-6" />
         </button>
         <span className="tabular-nums whitespace-nowrap">{label}</span>
-        <button type="button" onClick={onNext} className={STEP} aria-label={`Next ${unit}`}>
+        <button type="button" onClick={onNext} disabled={nextDisabled} className={STEP} aria-label={`Next ${unit}`}>
           <Arrow path="M9 18l6-6-6-6" />
         </button>
         {back && (

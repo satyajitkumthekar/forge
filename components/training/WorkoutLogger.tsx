@@ -114,6 +114,7 @@ import {
   tempoCode,
   tempoSentence,
 } from '@/utils/training-workout';
+import { startsToday } from '@/utils/training-week';
 import { liftKg, liftText, sameLift, type WeightUnit } from '@/utils/units';
 
 interface WorkoutLoggerProps {
@@ -127,6 +128,9 @@ interface WorkoutLoggerProps {
   onClose: (changed: boolean) => void;
   /** Opens the Train screen's day picker to move this workout */
   onMove?: (session: TrainingSession) => void;
+  /** Another day's workout, opened from Week to be done today. It moves to
+   *  today with its first tick, so just looking changes nothing. */
+  asToday?: boolean;
 }
 
 /** What the boxes hold. `kg` is the weight box as typed, in the unit on screen (kg or lbs). */
@@ -193,7 +197,7 @@ interface ExerciseInfo {
   equipment: string | null;
 }
 
-export default function WorkoutLogger({ sessionId, initial, today, programs = [], onClose, onMove }: WorkoutLoggerProps) {
+export default function WorkoutLogger({ sessionId, initial, today, programs = [], onClose, onMove, asToday = false }: WorkoutLoggerProps) {
   const [session, setSession] = useState<TrainingSession | null>(initial ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, Typed>>({});
@@ -228,6 +232,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [rest, setRest] = useState<{ row: string; endsAt: number } | null>(null);
   const endRest = useCallback(() => setRest(null), []);
   const changed = useRef(false);
+  // The move to today that a first tick starts, so two quick ticks share it
+  const movingHere = useRef<Promise<unknown> | null>(null);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ session, extra });
   latest.current = { session, extra };
@@ -469,14 +475,15 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   // WHAT THIS WORKOUT ALLOWS
   // ============================================
 
-  const isFuture = session.session_date > today;
+  const toBeToday = asToday && startsToday(session, today);
+  const isFuture = session.session_date > today && !toBeToday;
   const isRemoved = session.status === 'removed';
   const locked = session.status === 'done' && !editing;
   const readOnly = isFuture || isRemoved || locked;
   const neverStarted = session.status === 'planned' && session.sets.length === 0;
-  const showPastChoice = !readOnly && neverStarted && session.session_date < today && !pastChoice;
+  const showPastChoice = !readOnly && !toBeToday && neverStarted && session.session_date < today && !pastChoice;
   const mine = addedByClient(session);
-  const subtitle = [dayShort(session.session_date), mine ? 'your own workout' : sessionWeekLabel(session, programs)].filter(Boolean).join(' · ');
+  const subtitle = [dayShort(toBeToday ? today : session.session_date), mine ? 'your own workout' : sessionWeekLabel(session, programs)].filter(Boolean).join(' · ');
   const progress = setProgress(session.blocks, session.sets, extra);
   const loggedCount = session.sets.length;
   const notTicked = unloggedSetCount(session);
@@ -628,6 +635,17 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     markSaving(key, true);
     setRowError(key, null);
     try {
+      // The first tick of a workout brought to today moves it here first
+      if (toBeToday) {
+        movingHere.current ??= db.training.moveSession(session.id, today, today).catch((err) => {
+          movingHere.current = null;
+          throw err;
+        });
+        await movingHere.current;
+        changed.current = true;
+        setSession((s) => (s ? { ...s, session_date: today } : s));
+      }
+      const day = toBeToday ? today : session.session_date;
       const saved = await db.training.logSet(session.id, block.key, index, resolved.set, today);
       changed.current = true;
       setTyped((prev) => ({ ...prev, [key]: toTyped(saved, unitNow.current) }));
@@ -641,7 +659,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       if (!wasFinished) scheduleAdvance(block.key);
       // A new set starts the rest: its superset's time by name, or the line's own. Not for a
       // walk, a corrected set, another day's workout, or when no set is left to rest for.
-      if (!existing && !textOnly && session.status === 'planned' && session.session_date === today) {
+      if (!existing && !textOnly && session.status === 'planned' && day === today) {
         const seconds = restSecondsFor(block, names.get(block.key));
         const setsNow = [...(latest.current.session?.sets ?? session.sets).filter((x) => !(x.block_key === block.key && x.set_index === index)), saved];
         const moreToDo = session.blocks.some((b) => !isTextOnly(b) && !blockProgress(b, setsNow, latest.current.extra[b.key] ?? 0).finished);
@@ -1322,14 +1340,8 @@ function RestTimer({ endsAt, onClose }: { endsAt: number; onClose: () => void })
     if (gone) onClose();
   }, [gone, onClose]);
   return (
-    <span className="text-xs text-ink-muted tabular-nums whitespace-nowrap animate-fade-in" role="timer" aria-label={over ? 'Rest over' : `Rest, ${left} left`}>
-      {over ? (
-        <span className="font-medium text-ink">Rest over</span>
-      ) : (
-        <>
-          Rest <span className="font-medium text-ink">{left}</span>
-        </>
-      )}
+    <span className="text-sm font-semibold text-clay-text tabular-nums whitespace-nowrap animate-fade-in" role="timer" aria-label={over ? 'Rest over' : `Rest, ${left} left`}>
+      {over ? 'Rest over' : `Rest ${left}`}
     </span>
   );
 }
