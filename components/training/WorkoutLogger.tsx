@@ -1626,8 +1626,8 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
         </p>
       )}
       {best && logged && !dirty && (
-        <p className="-mt-0.5 pb-2 flex justify-end animate-entry-in" role="status">
-          <span className="rounded-full bg-clay/15 px-2 py-0.5 text-[11px] font-semibold leading-4 text-clay-text">New PB</span>
+        <p className="-mt-1 pb-1.5 text-[11px] font-semibold text-clay-text animate-entry-in" role="status">
+          New PB
         </p>
       )}
       {dirty && !error && <p className="pb-1.5 text-[11px] text-ink-soft">Changed. Tap the tick to save.</p>}
