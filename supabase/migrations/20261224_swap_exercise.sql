@@ -17,9 +17,9 @@
 ALTER TABLE public.training_sessions ADD COLUMN client_changes jsonb;
 
 -- Adds one swap or delete to a day's list. p_block is the exercise that was
--- changed, p_to the key of what took its place (null: deleted).
-CREATE FUNCTION public.training__note_change(
-  p_changes jsonb, p_workout uuid, p_block jsonb, p_to text, p_to_exercise uuid)
+-- changed, p_to the key of what took its place (null: deleted). An entry always
+-- starts from the workout's own exercise and follows what happens to it.
+CREATE FUNCTION public.training__note_change(p_changes jsonb, p_workout uuid, p_block jsonb, p_to text)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path = public AS $$
 DECLARE
   v_list jsonb := coalesce(p_changes, '[]'::jsonb);
@@ -28,17 +28,12 @@ BEGIN
     RETURN NULL;
   END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_list) c WHERE c.value->>'to' = p_block->>'key') THEN
-    -- Changed before: the entry for the program's exercise follows. Swapped
-    -- back to that very exercise, there is nothing left to ask about.
-    SELECT coalesce(jsonb_agg(
+    SELECT jsonb_agg(
              CASE WHEN c.value->>'to' = p_block->>'key' THEN c.value || jsonb_build_object('to', p_to) ELSE c.value END
-             ORDER BY c.ord), '[]'::jsonb)
+             ORDER BY c.ord)
     INTO v_list
-    FROM jsonb_array_elements(v_list) WITH ORDINALITY AS c(value, ord)
-    WHERE NOT (c.value->>'to' IS NOT DISTINCT FROM p_block->>'key'
-               AND c.value->>'exercise_id' IS NOT DISTINCT FROM p_to_exercise::text);
-  ELSIF p_block->'added_by_client' IS DISTINCT FROM 'true'::jsonb
-        AND p_block->>'exercise_id' IS DISTINCT FROM p_to_exercise::text THEN
+    FROM jsonb_array_elements(v_list) WITH ORDINALITY AS c(value, ord);
+  ELSIF p_block->'added_by_client' IS DISTINCT FROM 'true'::jsonb THEN
     v_list := v_list || jsonb_build_array(jsonb_build_object(
       'workout', p_workout, 'from', p_block->>'key', 'name', p_block->>'name',
       'exercise_id', p_block->>'exercise_id', 'to', p_to));
@@ -46,17 +41,23 @@ BEGIN
   RETURN nullif(v_list, '[]'::jsonb);
 END $$;
 
--- The changes still true of a day: made to the workout it is now, with what
--- took an exercise's place still there, or what was deleted still gone. (A
--- coach may have rewritten the day since.) Null when there are none.
+-- The changes there is something to ask about: made to the workout the day is
+-- now, to an exercise that workout still has, and the day still differs from it
+-- (deleted and still gone, or another exercise in its place; a coach may have
+-- rewritten either since). Null when there are none.
 CREATE FUNCTION public.training__live_changes(s public.training_sessions)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public AS $$
   SELECT jsonb_agg(c.value ORDER BY c.ord)
   FROM jsonb_array_elements(coalesce(s.client_changes, '[]'::jsonb)) WITH ORDINALITY AS c(value, ord)
   WHERE c.value->>'workout' = s.client_workout_id::text
-    AND EXISTS (SELECT 1 FROM jsonb_array_elements(s.blocks) b
-                WHERE b.value->>'key' = coalesce(c.value->>'to', c.value->>'from'))
-        = (c.value->>'to' IS NOT NULL)
+    AND EXISTS (SELECT 1 FROM client_workouts cw, jsonb_array_elements(cw.blocks) p
+                WHERE cw.id = s.client_workout_id AND p.value->>'key' = c.value->>'from')
+    AND CASE WHEN c.value->>'to' IS NULL
+          THEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(s.blocks) b WHERE b.value->>'key' = c.value->>'from')
+          ELSE EXISTS (SELECT 1 FROM jsonb_array_elements(s.blocks) b
+                       WHERE b.value->>'key' = c.value->>'to'
+                         AND b.value->>'exercise_id' IS DISTINCT FROM c.value->>'exercise_id')
+        END
 $$;
 
 -- As before, plus 'changes'.
@@ -207,8 +208,7 @@ BEGIN
   UPDATE training_sessions
   SET blocks = (SELECT jsonb_agg(CASE WHEN b.value->>'key' = p_block_key THEN v_new ELSE b.value END ORDER BY b.ord)
                 FROM jsonb_array_elements(v_s.blocks) WITH ORDINALITY AS b(value, ord)),
-      client_changes = training__note_change(v_s.client_changes, v_s.client_workout_id, v_old,
-                                             v_new->>'key', v_e.id),
+      client_changes = training__note_change(v_s.client_changes, v_s.client_workout_id, v_old, v_new->>'key'),
       updated_at = now()
   WHERE id = v_s.id
   RETURNING * INTO v_s;
@@ -249,7 +249,7 @@ BEGIN
   SET blocks = (SELECT coalesce(jsonb_agg(b.value ORDER BY b.ord), '[]'::jsonb)
                 FROM jsonb_array_elements(v_s.blocks) WITH ORDINALITY AS b(value, ord)
                 WHERE b.value->>'key' IS DISTINCT FROM p_block_key),
-      client_changes = training__note_change(v_s.client_changes, v_s.client_workout_id, v_block, NULL, NULL),
+      client_changes = training__note_change(v_s.client_changes, v_s.client_workout_id, v_block, NULL),
       updated_at = now()
   WHERE id = v_s.id
   RETURNING * INTO v_s;
@@ -318,7 +318,7 @@ BEGIN
   RETURN training__session_json(v_s);
 END $$;
 
-REVOKE ALL ON FUNCTION public.training__note_change(jsonb, uuid, jsonb, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.training__note_change(jsonb, uuid, jsonb, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.training__live_changes(public.training_sessions) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.training_swap_exercise(uuid, text, uuid, date) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.training_keep_changes(uuid, date) FROM PUBLIC, anon;
