@@ -15,6 +15,7 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import Portal from '@/components/training/Portal';
 import { CloseButton, ExerciseDialogFrame } from '@/components/training/admin/ExerciseProgressDialog';
 import { db } from '@/lib/database';
@@ -43,13 +44,15 @@ const THREE_ACROSS = { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0
 /** The row on Progress, and the window it opens */
 export default function ProgressPhotosRow({ userId, today, who }: ProgressPhotosProps) {
   const [open, setOpen] = useState(false);
-  const [summary, setSummary] = useState<{ days: number; latest: string | null } | null>(null);
+  const [summary, setSummary] = useState<{ days: number; latest: string | null } | null>(() => getCached(CACHE_KEYS.progressPhotos(userId)));
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      setSummary(await db.progressPhotos.summary(userId));
+      const fresh = await db.progressPhotos.summary(userId);
+      setSummary(fresh);
+      setCached(CACHE_KEYS.progressPhotos(userId), fresh);
     } catch (err) {
       console.error('[ProgressPhotos] Summary failed:', err);
       setFailed(true);

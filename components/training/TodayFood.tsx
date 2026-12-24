@@ -7,14 +7,15 @@
  * numbers as plain words, for today's block on Week.
  *
  * It reads what Log last saved for an instant first look and never writes
- * that copy: Log may be saving a food while this is loading.
+ * that copy: Log may be saving a food while this is loading. A day Log hasn't
+ * been to uses this line's own last answer, so it doesn't blank each visit.
  */
 
 import React, { useCallback, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
-import { getCached, CACHE_KEYS } from '@/lib/enhanced-cache';
+import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { dayAmount, summarizeOptional, targetPercent } from '@/utils/macros';
 import { askLogFor } from '@/utils/open-log';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
@@ -23,20 +24,23 @@ import type { FoodEntry, UserSettings } from '@/types';
 export default function TodayFood({ date, today, bare = false }: { date: string; today: string; bare?: boolean }) {
   const router = useRouter();
   const visibility = useMacroVisibility();
-  const [entries, setEntries] = useState<FoodEntry[] | null>(() => getCached<FoodEntry[]>(CACHE_KEYS.entries(date)));
-  const [settings, setSettings] = useState<UserSettings | null>(() => getCached<UserSettings>(CACHE_KEYS.settings));
+  const own = () => getCached<{ entries: FoodEntry[]; settings: UserSettings }>(CACHE_KEYS.todayFood(date));
+  const kept = () => getCached<FoodEntry[]>(CACHE_KEYS.entries(date)) ?? own()?.entries ?? null;
+  const [entries, setEntries] = useState<FoodEntry[] | null>(kept);
+  const [settings, setSettings] = useState<UserSettings | null>(() => getCached<UserSettings>(CACHE_KEYS.settings) ?? own()?.settings ?? null);
   const [failed, setFailed] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let live = true;
       setFailed(false);
-      setEntries(getCached<FoodEntry[]>(CACHE_KEYS.entries(date)));
+      setEntries(kept());
       Promise.all([db.food.getByDate(date), db.settings.get()])
         .then(([freshEntries, freshSettings]) => {
           if (!live) return;
           setEntries(freshEntries);
           setSettings(freshSettings);
+          setCached(CACHE_KEYS.todayFood(date), { entries: freshEntries, settings: freshSettings });
         })
         .catch(() => {
           if (live) setFailed(true);
@@ -87,6 +91,7 @@ export default function TodayFood({ date, today, bare = false }: { date: string;
           {!numbers && (
             <span>{items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged`}</span>
           )}
+          {failed && <span className="w-full text-xs text-danger">Couldn't refresh. Check your connection.</span>}
         </span>
       ) : !failed ? (
         <span className="block py-0.5" aria-label="Loading today's food">

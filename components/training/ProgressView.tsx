@@ -31,6 +31,7 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { db } from '@/lib/database';
+import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { clientProgramInput } from '@/lib/db-training';
 import { toast } from '@/lib/toast';
 import type { WeightTrend } from '@/lib/db-weight';
@@ -66,10 +67,9 @@ const WEIGHT_DAYS = 400;
 
 /** The client's weigh-ins: their latest ever, and the last 400 days */
 function useBodyWeight(userId: string, today: string, refreshKey: number) {
-  const [state, setState] = useState<{ trend: WeightTrend | null; loaded: boolean; failed: boolean }>({
-    trend: null,
-    loaded: false,
-    failed: false,
+  const [state, setState] = useState<{ trend: WeightTrend | null; loaded: boolean; failed: boolean }>(() => {
+    const kept = getCached<{ trend: WeightTrend | null }>(CACHE_KEYS.progressWeight(userId));
+    return { trend: kept?.trend ?? null, loaded: !!kept, failed: false };
   });
   const request = useRef(0);
 
@@ -78,7 +78,10 @@ function useBodyWeight(userId: string, today: string, refreshKey: number) {
     setState((s) => ({ ...s, failed: false, loaded: s.loaded && !s.failed }));
     try {
       const trends = await db.weight.trends([userId], addDays(today, -WEIGHT_DAYS));
-      if (id === request.current) setState({ trend: trends.get(userId) ?? null, loaded: true, failed: false });
+      if (id === request.current) {
+        setState({ trend: trends.get(userId) ?? null, loaded: true, failed: false });
+        setCached(CACHE_KEYS.progressWeight(userId), { trend: trends.get(userId) ?? null });
+      }
     } catch (err) {
       console.error('[Progress] Weigh-ins failed:', err);
       if (id === request.current) setState({ trend: null, loaded: true, failed: true });
@@ -93,7 +96,8 @@ function useBodyWeight(userId: string, today: string, refreshKey: number) {
 }
 
 export default function ProgressView({ userId, today, refreshKey = 0, who = 'client', foodTargets, onChanged }: ProgressViewProps) {
-  const [data, setData] = useState<TrainingProgress | null>(null);
+  // Last time's numbers show at once; the fresh ones replace them
+  const [data, setData] = useState<TrainingProgress | null>(() => getCached<TrainingProgress>(CACHE_KEYS.trainingProgress(userId)));
   const [error, setError] = useState<string | null>(null);
   // null until the switch is touched: then "This program" when it has anything
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -122,7 +126,10 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     setError(null);
     try {
       const progress = await db.training.progress(userId, today);
-      if (id === request.current) setData(progress);
+      if (id === request.current) {
+        setData(progress);
+        setCached(CACHE_KEYS.trainingProgress(userId), progress);
+      }
     } catch (err) {
       console.error('[Progress] Load failed:', err);
       if (id === request.current) setError(trainingErrorMessage(err, "Couldn't load progress."));
@@ -275,7 +282,13 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
 
   return (
     // A phone-sized column: on the coach's wide page it keeps rows readable
-    <div className={`space-y-5 animate-fade-in ${who === 'coach' ? 'max-w-2xl' : ''}`}>
+    <div className={`space-y-5 ${who === 'coach' ? 'max-w-2xl' : ''}`}>
+      {error && (
+        <p className="text-[13px] text-danger" role="alert">
+          {error}
+        </p>
+      )}
+
       <WeightCard weight={weight} today={today} />
 
       <ProgressPhotosRow userId={userId} today={today} who={who} />

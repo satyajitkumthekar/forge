@@ -961,7 +961,7 @@ export default function AnalyticsScreen() {
         />
       </div>
 
-      <div className="max-w-[1600px] mx-auto px-3 pb-3 md:px-7 md:pb-7 animate-fade-in">
+      <div className="max-w-[1600px] mx-auto px-3 pb-3 md:px-7 md:pb-7">
         {/* Phone: a sticky frosted header with the title and the tabs */}
         <div data-swipe-header className="md:hidden sticky top-0 z-30 -mx-3 px-4 pt-3 pb-3 bg-paper/85 backdrop-blur-md border-b border-line/70">
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
@@ -987,7 +987,7 @@ export default function AnalyticsScreen() {
 
         {/* CLIENTS: the weekly grid (the main screen) */}
         {tab === 'clients' && (
-          <div key="clients" data-swipe-content className="animate-fade-in">
+          <div key="clients" data-swipe-content>
             {role === 'admin' && pendingUsers.length > 0 && (
               <button
                 onClick={() => setTab('manage')}
@@ -1074,7 +1074,7 @@ export default function AnalyticsScreen() {
 
         {/* LIBRARY: programs, workouts and exercises for every client */}
         {tab === 'library' && viewer && (
-          <div key="library" data-swipe-content className="mt-4 animate-fade-in">
+          <div key="library" data-swipe-content className="mt-4">
             <TrainingLibraryPanel
               inline
               role={role}
@@ -1087,7 +1087,7 @@ export default function AnalyticsScreen() {
 
         {/* MANAGE: everything else, most used first */}
         {tab === 'manage' && (
-          <div key="manage" data-swipe-content className="mt-4 space-y-4 animate-fade-in pb-8">
+          <div key="manage" data-swipe-content className="mt-4 space-y-4 pb-8">
             {role === 'admin' && (
               <PendingAccess
                 users={pendingUsers}

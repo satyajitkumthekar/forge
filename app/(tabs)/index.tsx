@@ -1016,7 +1016,7 @@ export default function TrackScreen() {
               {wantsOptional && <Skeleton className="h-3 w-36 mt-3.5" />}
             </div>
           ) : (
-            <div className="animate-fade-in">
+            <div>
               {showsRings ? (
                 <Totals
                   entries={entries}

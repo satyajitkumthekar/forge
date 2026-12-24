@@ -232,6 +232,14 @@ export const CACHE_KEYS = {
   programEnabled: 'program_enabled',
   trainingWeek: (weekStart: string) => `training_week_${weekStart}`,
   weighIns: 'weigh_ins',
+  /** Shown at once on the next visit, then refreshed: a screen never blanks
+   *  what it already had */
+  trainingProgress: (userId: string) => `training_progress_${userId}`,
+  progressWeight: (userId: string) => `progress_weight_${userId}`,
+  todayFood: (date: string) => `today_food_${date}`,
+  progressPhotos: (userId: string) => `progress_photos_${userId}`,
+  trainingLibrary: 'training_library',
+  libraryHabits: 'library_habits',
   /** kg or lbs: the person's account setting, as last read (lib/weight-unit.ts) */
   weightUnit: 'weight_unit',
   cookbookPdf: 'cookbook_pdf',

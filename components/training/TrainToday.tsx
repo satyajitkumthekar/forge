@@ -75,7 +75,7 @@ export default function TrainToday({ range, day, today, onOpen, onMove, onRemove
   const habits = habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], day);
 
   return (
-    <div className="animate-fade-in">
+    <div>
       {day <= today && (
         <>
           <SectionTitle>Food</SectionTitle>
@@ -107,7 +107,7 @@ export default function TrainToday({ range, day, today, onOpen, onMove, onRemove
         <div className="space-y-2.5">
           {main && <MainWorkout session={main} onOpen={onOpen} menu={menuFor(main)} />}
           {others.map((session) => (
-            <Card key={session.id} className="overflow-hidden animate-entry-in">
+            <Card key={session.id} className="overflow-hidden">
               <SessionRow session={session} state={stateWord(session, today)} onOpen={onOpen} menu={menuFor(session)} />
             </Card>
           ))}
@@ -206,7 +206,7 @@ function MainWorkout({ session, onOpen, menu }: { session: TrainingSession; onOp
   const started = session.sets.length > 0;
   const empty = session.blocks.length === 0;
   return (
-    <div className="flex items-center gap-1 animate-entry-in">
+    <div className="flex items-center gap-1">
       <Button className="min-w-0 flex-1 py-2.5 leading-snug break-words" onClick={() => onOpen(session)}>
         {empty ? `Add exercises to ${session.name}` : started ? `Continue ${session.name}` : `Start ${session.name}`}
       </Button>

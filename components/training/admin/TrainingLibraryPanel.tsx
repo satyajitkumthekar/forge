@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import WorkoutBuilder, { workoutLine } from '@/components/training/admin/WorkoutBuilder';
 import ProgramBuilder from '@/components/training/admin/ProgramBuilder';
 import ExerciseFormSheet from '@/components/training/admin/ExerciseFormSheet';
@@ -39,19 +40,23 @@ interface TrainingLibraryPanelProps {
   inline?: boolean;
 }
 
+type KeptLibrary = { exercises: Exercise[]; workouts: Workout[]; programs: Program[] };
+
 export default function TrainingLibraryPanel({ role, viewerId, clients, onClose, onAssigned, inline = false }: TrainingLibraryPanelProps) {
   const today = appToday();
   const [tab, setTab] = useState<Tab>('programs');
-  const [exercises, setExercises] = useState<Exercise[] | null>(null);
-  const [workouts, setWorkouts] = useState<Workout[] | null>(null);
-  const [programs, setPrograms] = useState<Program[] | null>(null);
+  // Last time's library shows at once; the fresh one replaces it
+  const [kept] = useState(() => getCached<KeptLibrary>(CACHE_KEYS.trainingLibrary));
+  const [exercises, setExercises] = useState<Exercise[] | null>(kept?.exercises ?? null);
+  const [workouts, setWorkouts] = useState<Workout[] | null>(kept?.workouts ?? null);
+  const [programs, setPrograms] = useState<Program[] | null>(kept?.programs ?? null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [part, setPart] = useState<BodyPart | 'All'>('All');
   const [workoutEdit, setWorkoutEdit] = useState<{ workout: Workout | null } | null>(null);
   const [programEdit, setProgramEdit] = useState<{ program: Program | null } | null>(null);
   const [exerciseEdit, setExerciseEdit] = useState<{ exercise: Exercise | null } | null>(null);
-  const [habits, setHabits] = useState<LibraryHabit[] | null>(null);
+  const [habits, setHabits] = useState<LibraryHabit[] | null>(() => getCached<LibraryHabit[]>(CACHE_KEYS.libraryHabits));
   const [habitsError, setHabitsError] = useState<string | null>(null);
   const [habitsAttempt, setHabitsAttempt] = useState(0);
   const [habitEdit, setHabitEdit] = useState<{ habit: LibraryHabit | null } | null>(null);
@@ -85,6 +90,14 @@ export default function TrainingLibraryPanel({ role, viewerId, clients, onClose,
       live = false;
     };
   }, [habitsAttempt]);
+
+  // Keep the copy in step, edits made here included
+  useEffect(() => {
+    if (exercises && workouts && programs) setCached(CACHE_KEYS.trainingLibrary, { exercises, workouts, programs });
+  }, [exercises, workouts, programs]);
+  useEffect(() => {
+    if (habits) setCached(CACHE_KEYS.libraryHabits, habits);
+  }, [habits]);
 
   const mine = (createdBy: string | null) => role === 'admin' || createdBy === viewerId;
 
