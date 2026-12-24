@@ -238,7 +238,7 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
                 className={`grid items-center ${size.header} text-[11px] text-ink-muted border-b border-line bg-paper-raised`}
                 style={{ gridTemplateColumns: columns }}
               >
-                <span role="columnheader" className="sticky left-0 z-[1] h-full flex items-center bg-inherit pl-5">
+                <span role="columnheader" className="sticky left-0 z-[1] h-full flex items-center bg-inherit pl-3">
                   Workout
                 </span>
                 {Array.from({ length: table.columns }, (_, i) => (
@@ -263,7 +263,7 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
                 >
                   <span
                     role="rowheader"
-                    className="sticky left-0 z-[1] h-full flex items-center bg-inherit pl-5 text-[13px] text-ink whitespace-nowrap"
+                    className="sticky left-0 z-[1] h-full flex items-center bg-inherit pl-3 text-[13px] text-ink whitespace-nowrap"
                     title={row.workout}
                   >
                     {dayLabel(row.date, today)}
