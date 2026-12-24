@@ -23,6 +23,7 @@ import Input from '@/components/ui/Input';
 import { Skeleton, SkeletonRow } from '@/components/ui/Skeleton';
 import PageTabs from '@/components/admin/PageTabs';
 import TopBar from '@/components/nav/TopBar';
+import { useSwipePages } from '@/lib/swipe-pages';
 import PendingAccess from '@/components/admin/PendingAccess';
 import AccessPasses from '@/components/admin/AccessPasses';
 import WebSearchSwitch from '@/components/admin/WebSearchSwitch';
@@ -51,6 +52,7 @@ export default function AnalyticsScreen() {
   const { user: viewer } = useAuth();
 
   const [tab, setTab] = useState<AdminTab>('clients');
+  const swipeRef = useSwipePages('/analytics', tab, (next) => setTab(next as AdminTab));
   const [userMetrics, setUserMetrics] = useState<UserMetric[]>([]);
   const [coachAnalytics, setCoachAnalytics] = useState<CoachAnalyticsRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -715,7 +717,7 @@ export default function AnalyticsScreen() {
 
   if (error) {
     return (
-      <div className="flex flex-col h-[calc(100dvh-var(--safe-top))] bg-paper">
+      <div ref={swipeRef} className="flex flex-col h-[calc(100dvh-var(--safe-top))] bg-paper">
         {/* A wide screen has no bottom bar: without this, a failed load is a dead end */}
         <TopBar right={settingsLink} />
         <div className="flex-1 flex items-center justify-center p-12">
@@ -740,7 +742,7 @@ export default function AnalyticsScreen() {
 
   if (loading || !role) {
     return (
-      <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper">
+      <div ref={swipeRef} className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper">
         <TopBar right={settingsLink} />
         <div className="max-w-7xl mx-auto p-3 md:p-4">
           {/* Title and tabs */}
@@ -946,7 +948,7 @@ export default function AnalyticsScreen() {
   );
 
   return (
-    <div className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper">
+    <div ref={swipeRef} className="h-[calc(100dvh-var(--safe-top))] overflow-y-auto bg-paper">
       {/* Wide screen: the top bar, with Refresh and Settings on its right */}
       <div className="hidden md:block sticky top-0 z-30">
         <TopBar
@@ -985,7 +987,7 @@ export default function AnalyticsScreen() {
 
         {/* CLIENTS: the weekly grid (the main screen) */}
         {tab === 'clients' && (
-          <div key="clients" className="animate-fade-in">
+          <div key="clients" data-swipe-content className="animate-fade-in">
             {role === 'admin' && pendingUsers.length > 0 && (
               <button
                 onClick={() => setTab('manage')}
@@ -1072,7 +1074,7 @@ export default function AnalyticsScreen() {
 
         {/* LIBRARY: programs, workouts and exercises for every client */}
         {tab === 'library' && viewer && (
-          <div key="library" className="mt-4 animate-fade-in">
+          <div key="library" data-swipe-content className="mt-4 animate-fade-in">
             <TrainingLibraryPanel
               inline
               role={role}
@@ -1085,7 +1087,7 @@ export default function AnalyticsScreen() {
 
         {/* MANAGE: everything else, most used first */}
         {tab === 'manage' && (
-          <div key="manage" className="mt-4 space-y-4 animate-fade-in pb-8">
+          <div key="manage" data-swipe-content className="mt-4 space-y-4 animate-fade-in pb-8">
             {role === 'admin' && (
               <PendingAccess
                 users={pendingUsers}

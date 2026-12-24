@@ -264,6 +264,7 @@ function GridChart({
     <div role="group" aria-label={choose ? label : undefined}>
       <div
         ref={areaRef}
+        data-no-swipe
         className={`relative touch-pan-y ${choose ? '' : 'rounded-[4px] outline-none focus-visible:ring-1 focus-visible:ring-ink-muted'}`}
         style={{ height }}
         onPointerMove={(e) => pointAt(e.clientX)}

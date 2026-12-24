@@ -32,6 +32,7 @@ import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { toast } from '@/lib/toast';
 import { appToday } from '@/utils/date';
 import { useProgramAccess } from '@/utils/tab-bar';
+import { useSwipePages } from '@/lib/swipe-pages';
 import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
 import { addDays, dayShort, programOn, relativeDay, trainingErrorMessage, weekOfLabel, weekStartOf } from '@/utils/training';
 import type { DueHabit } from '@/utils/training-habits';
@@ -127,6 +128,8 @@ function ProgramScreen() {
     const shown = weekStartOf(day);
     if (next === 'day' && weekStart !== shown) changeWeek(shown);
   };
+
+  const swipeRef = useSwipePages('/train', view, (next) => switchView(next as View));
 
   const showDay = (date: string) => {
     setPicked(date === today ? null : date);
@@ -255,7 +258,7 @@ function ProgramScreen() {
   const shownProgram = programOn(programs, day);
 
   return (
-    <div className="h-full flex flex-col bg-paper">
+    <div ref={swipeRef} className="h-full flex flex-col bg-paper">
       <TopBar />
 
       {/* Header on the page: Day | Week | Progress, then Settings. No title:
@@ -295,7 +298,7 @@ function ProgramScreen() {
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8">
-        <div className="max-w-2xl mx-auto pt-[18px] pb-8">
+        <div data-swipe-content className="max-w-2xl mx-auto pt-[18px] pb-8">
           {error && view !== 'progress' && (
             <div className="mb-3 flex items-center justify-between gap-3" role="alert">
               <span className="text-[13px] text-danger">{error}</span>

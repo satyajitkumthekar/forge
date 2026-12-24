@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useSwipePages } from '@/lib/swipe-pages';
 import { db, type FoodItemInput } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { cache as rawCache } from '@/lib/cache';
@@ -84,6 +85,8 @@ function daySubtitle(date: string): string {
 
 export default function TrackScreen() {
   const router = useRouter();
+  // Track has no sections of its own: a swipe moves to the next tab
+  const swipeRef = useSwipePages('/', '', () => {});
   const [currentDate, setCurrentDate] = useState(appToday());
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [announceOpen, setAnnounceOpen] = useState(false);
@@ -954,7 +957,7 @@ export default function TrackScreen() {
   const isOnToday = currentDate === appToday();
 
   return (
-    <div className="h-full flex flex-col relative bg-paper">
+    <div ref={swipeRef} className="h-full flex flex-col relative bg-paper">
       {/* Error Message */}
       {error && (
         <div className="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 max-w-lg w-11/12">
