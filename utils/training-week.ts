@@ -1,31 +1,20 @@
 /**
- * Which line of the Week view a workout sits on, and what that line says.
+ * What a line of the Week view says. A workout sits on the day it has: once
+ * it is begun, that is the day it was done, not the one it was planned for.
  * Pure rules for components/training/TrainWeek.tsx.
  */
 
 import type { TrainingSession } from '../types/training';
 
-type Session = Pick<TrainingSession, 'status' | 'sets' | 'planned_date' | 'session_date'>;
+type Session = Pick<TrainingSession, 'status' | 'sets' | 'session_date'>;
 
-/**
- * A workout done (or begun) on another day of the week stays on the line of
- * the day it was planned for. One only moved goes where it was moved.
- */
-export function weekLine(session: Session, days: readonly string[]): string {
-  const worked = session.status === 'done' || session.sets.length > 0;
-  return worked && days.includes(session.planned_date) ? session.planned_date : session.session_date;
-}
-
-/** `on` is the day it was done, when that isn't the line's own day */
-export type LineTag = { kind: 'done'; on: string | null } | { kind: 'progress' | 'missed' | 'today' } | null;
+export type LineTag = { kind: 'done' | 'progress' | 'missed' | 'today' } | null;
 
 export function lineTag(sessions: readonly Session[], day: string, today: string): LineTag {
   const live = sessions.filter((s) => s.status !== 'removed');
   if (live.length === 0) return null;
   if (live.some((s) => s.status !== 'done' && s.sets.length > 0)) return { kind: 'progress' };
-  if (live.every((s) => s.status === 'done')) {
-    return { kind: 'done', on: live.find((s) => s.session_date !== day)?.session_date ?? null };
-  }
+  if (live.every((s) => s.status === 'done')) return { kind: 'done' };
   if (day < today) return { kind: 'missed' };
   return day === today ? { kind: 'today' } : null;
 }
@@ -42,12 +31,7 @@ export function splitTags(sessions: readonly Session[], day: string, today: stri
     const tag = lineTag([s], day, today);
     return tag?.kind === 'done' || tag?.kind === 'progress' ? tag : null;
   });
-  return new Set(each.map((tag) => JSON.stringify(tag))).size > 1 ? each : null;
-}
-
-/** Done or begun on this date, whichever day's line it sits on */
-export function trainedOn(sessions: readonly Session[], date: string): boolean {
-  return sessions.some((s) => s.session_date === date && s.status !== 'removed' && (s.status === 'done' || s.sets.length > 0));
+  return new Set(each.map((tag) => tag?.kind)).size > 1 ? each : null;
 }
 
 /**

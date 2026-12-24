@@ -92,8 +92,8 @@ function ProgramScreen() {
       const request = ++latest.current;
       setError(null);
       try {
-        // From this week even when next week is on screen: a next-week workout
-        // done today is dated today, and still belongs on its own line
+        // From this week even when next week is on screen, so Move still marks
+        // this week's days
         const now = weekStartOf(appToday());
         const data = await db.training.getRange(userId, start > now ? now : start, addDays(start, WINDOW_DAYS));
         if (request !== latest.current) return;

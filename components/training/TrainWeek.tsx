@@ -3,8 +3,8 @@
  * protein, the workout's black button with its ⋯ (Move, Remove) and the day's
  * habits. The other days are one faint line each with just the workout, and a
  * tap opens that day the same way, so any workout of this week can be done
- * there and then. It counts as done today and stays on its own line ("Done
- * Wed"). One day is open at a time. Habits show only on the open day, and only
+ * there and then. It counts as done today, and from its first tick sits under
+ * today. One day is open at a time. Habits show only on the open day, and only
  * today's can be ticked here. A done workout says "Completed" in orange; a
  * missed one just stays as it was, with nothing said. This week and next
  * week only, and a workout from either can be started. A removed
@@ -36,7 +36,7 @@ import {
   WEEKDAY_SHORT,
 } from '@/utils/training';
 import { habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { lineTag, splitTags, startsToday, trainedOn, weekLine, type LineTag } from '@/utils/training-week';
+import { lineTag, splitTags, startsToday, type LineTag } from '@/utils/training-week';
 import { addedByClient, canMoveOrRemove, sessionLineParts } from '@/utils/training-workout';
 
 interface TrainWeekProps {
@@ -66,8 +66,6 @@ interface Day {
   sessions: TrainingSession[];
   habits: DueHabit[];
   cardio: { target: number | null; logged: number | null } | null;
-  /** Something was done on this date, maybe listed on another day's line */
-  trained: boolean;
 }
 
 const habitKey = (h: DueHabit) => `${h.client_program_id}:${h.key}`;
@@ -114,23 +112,23 @@ export default function TrainWeek({
         return {
           date,
           index,
-          sessions: range.sessions.filter((s) => weekLine(s, dates) === date),
+          sessions: range.sessions.filter((s) => s.session_date === date),
           habits: habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], date),
           cardio: target != null || logged != null ? { target, logged } : null,
-          trained: trainedOn(range.sessions, date),
         };
       });
 
-  // Another day's workout just got finished: back to today
-  const openSessions = days.find((d) => d.date === open)?.sessions ?? [];
-  const toDo = openSessions.filter((s) => s.status === 'planned').length;
-  const finished = openSessions.some((s) => s.status === 'done');
-  const before = useRef({ open, toDo });
+  // A workout begun from another day's line is today's now: today opens, where it is
+  const openIds = (days.find((d) => d.date === open)?.sessions ?? []).map((x) => x.id).join();
+  const before = useRef({ open, ids: openIds });
   useEffect(() => {
     const was = before.current;
-    before.current = { open, toDo };
-    if (was.open === open && open !== today && was.toDo > 0 && toDo === 0 && finished) setPicked(null);
-  }, [open, toDo, finished, today]);
+    before.current = { open, ids: openIds };
+    if (was.open !== open || open === today) return;
+    const were = was.ids.split(',');
+    const begun = range?.sessions.some((x) => were.includes(x.id) && x.session_date === today && (x.status === 'done' || x.sets.length > 0));
+    if (begun) setPicked(null);
+  }, [open, openIds, range, today]);
 
   const noteDate = thisWeek ? today : weekStart;
   const program = range ? programOn(range.programs, noteDate) : null;
@@ -267,7 +265,7 @@ export default function TrainWeek({
           </div>
         ))}
 
-        {day.sessions.length === 0 && !day.cardio && !day.trained && <p className="text-[13px] text-ink-muted mt-2">Rest day</p>}
+        {day.sessions.length === 0 && !day.cardio && <p className="text-[13px] text-ink-muted mt-2">Rest day</p>}
 
         {(day.cardio || day.habits.length > 0) && (
           <div className="mt-1.5">
@@ -346,11 +344,11 @@ export default function TrainWeek({
             shownNames.map((name, i) => (
               <span key={i} className="flex items-baseline gap-3">
                 <span className={`min-w-0 flex-1 text-sm break-words text-ink ${fade}`}>{name}</span>
-                {split[i] && <TagWords tag={split[i]} dates={dates} />}
+                {split[i] && <TagWords tag={split[i]} />}
               </span>
             ))
           ) : shownNames.length === 0 ? (
-            <span className={`block text-sm ${fade} ${cardio ? 'text-ink' : 'text-ink-muted'}`}>{cardio ?? (day.trained ? '' : 'Rest')}</span>
+            <span className={`block text-sm ${fade} ${cardio ? 'text-ink' : 'text-ink-muted'}`}>{cardio ?? 'Rest'}</span>
           ) : (
             shownNames.map((name, i) => (
               <span key={i} className={`block text-sm break-words ${fade} ${live.length === 0 ? 'text-ink-muted line-through' : 'text-ink'}`}>
@@ -359,7 +357,7 @@ export default function TrainWeek({
             ))
           )}
         </span>
-        {!split && tag && <TagWords tag={tag} dates={dates} />}
+        {!split && tag && <TagWords tag={tag} />}
       </button>
     );
   };
@@ -402,14 +400,8 @@ export default function TrainWeek({
 }
 
 /** What a line, or one workout on it, has to say. A missed one says nothing. */
-function TagWords({ tag, dates }: { tag: LineTag; dates: readonly string[] }) {
-  if (tag?.kind === 'done') {
-    return (
-      <span className="shrink-0 text-xs font-medium whitespace-nowrap text-clay-text">
-        {tag.on ? `Completed ${dates.includes(tag.on) ? WEEKDAY_SHORT[dates.indexOf(tag.on)] : dayMonth(tag.on)}` : 'Completed'}
-      </span>
-    );
-  }
+function TagWords({ tag }: { tag: LineTag }) {
+  if (tag?.kind === 'done') return <span className="shrink-0 text-xs font-medium whitespace-nowrap text-clay-text">Completed</span>;
   if (tag?.kind !== 'progress' && tag?.kind !== 'today') return null;
   return (
     <span className={`shrink-0 text-xs whitespace-nowrap ${tag.kind === 'today' ? 'text-ink' : 'text-ink-muted'}`}>
