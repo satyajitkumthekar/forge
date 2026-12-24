@@ -9,14 +9,15 @@
  *            workouts, this one on top, each line led by its date.
  *   (full)   a workout on the coach's training page: every exercise with
  *            its sets, or "Not logged", and the coach's target under it.
+ * A set that was a new personal best when it was lifted is in orange.
  */
 
 import React from 'react';
 import type { LoggedSet, TrainingProgress, TrainingSession, WorkoutBlock } from '@/types/training';
 import { useWeightUnit } from '@/lib/weight-unit';
-import { blockSummary, dayMonth, formatSet, isTextOnly } from '@/utils/training';
+import { blockSummary, dayMonth, formatSet, isTextOnly, newBests } from '@/utils/training';
 import { dropSetNumbers, supersetLabel, supersetNames, supersetPlaces } from '@/utils/training-workout';
-import { setCompact, topBeatLastTime, workoutsBefore } from '@/utils/training-progress';
+import { setCompact, topBeatLastTime, workoutsBefore, workoutTops } from '@/utils/training-progress';
 
 interface SessionSetsListProps {
   session: TrainingSession;
@@ -54,6 +55,27 @@ function ExerciseName({
   );
 }
 
+/** One exercise's sets in a line, "100×5 · 100×5", a new best in orange */
+function Sets<T>({ sets, show, best }: { sets: T[]; show: (set: T) => string; best: (set: T) => boolean }) {
+  return (
+    <>
+      {sets.map((set, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && ' · '}
+          {best(set) ? (
+            <span className="font-semibold text-clay-text">
+              {show(set)}
+              <span className="sr-only"> new PB</span>
+            </span>
+          ) : (
+            show(set)
+          )}
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
 export default function SessionSetsList({ session, compact = false, onOpenExercise, clientName, progress }: SessionSetsListProps) {
   const unit = useWeightUnit();
   const blocks = session.blocks.map((block) => {
@@ -73,6 +95,10 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
     </span>
   );
 
+  // This workout's new bests, by the set's place in it
+  const bests = new Set(newBests(session).map((b) => `${b.set.block_key}:${b.set.set_index}`));
+  const isBest = (set: LoggedSet) => bests.has(`${set.block_key}:${set.set_index}`);
+
   const places = supersetPlaces(session.blocks);
   // A workout's first three supersets go by their names: Primary, Secondary, Tertiary
   const names = supersetNames(session.blocks);
@@ -89,7 +115,10 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
       <div className={progress ? 'space-y-2' : 'space-y-[5px]'}>
         {logged.map(({ block, sets, up, textOnly }) => {
           const earlier = textOnly ? [] : earlierOf(block);
-          const line = textOnly ? 'Done' : sets.map((set) => setCompact(block.kind, set, unit)).join(' · ');
+          const line = textOnly ? 'Done' : <Sets sets={sets} show={(set) => setCompact(block.kind, set, unit)} best={isBest} />;
+          // Which of the earlier workouts set a new best, and with which set
+          const exercise = earlier.length > 0 ? progress?.exercises.find((e) => e.exercise_id === block.exercise_id) : undefined;
+          const tops = new Map((exercise ? workoutTops(exercise) : []).filter((w) => w.newBest).map((w) => [w.session.session_id, w.top]));
           return (
             <div key={block.key}>
               <div className="leading-[1.35]">
@@ -115,10 +144,11 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
                     <React.Fragment key={before.session_id}>
                       <dt className="text-ink-muted whitespace-nowrap">{dayMonth(before.date)}</dt>
                       <dd className="min-w-0 text-ink-muted break-words">
-                        {[...before.sets]
-                          .sort((a, b) => a.set_index - b.set_index)
-                          .map((set) => setCompact(block.kind, set, unit))
-                          .join(' · ')}
+                        <Sets
+                          sets={[...before.sets].sort((a, b) => a.set_index - b.set_index)}
+                          show={(set) => setCompact(block.kind, set, unit)}
+                          best={(set) => tops.get(before.session_id) === set}
+                        />
                       </dd>
                     </React.Fragment>
                   ))}
@@ -145,7 +175,7 @@ export default function SessionSetsList({ session, compact = false, onOpenExerci
           </div>
           {sets.length > 0 ? (
             <div className="text-sm text-ink-soft tabular-nums break-words">
-              {textOnly ? 'Done' : sets.map((set) => formatSet(block.kind, set, unit)).join(' · ')}
+              {textOnly ? 'Done' : <Sets sets={sets} show={(set) => formatSet(block.kind, set, unit)} best={isBest} />}
               {up && arrow}
             </div>
           ) : (

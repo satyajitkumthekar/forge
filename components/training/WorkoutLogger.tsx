@@ -1228,7 +1228,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             {summary.bests.map((best) => (
               <div key={best.name} className="flex items-baseline justify-between gap-3">
                 <span className="text-sm text-ink">{best.name}</span>
-                <span className="text-sm font-medium text-ink tabular-nums">{setText(best.kind, best.set, unit)}</span>
+                <span className="text-sm font-semibold text-clay-text tabular-nums">{setText(best.kind, best.set, unit)}</span>
               </div>
             ))}
           </div>
@@ -1546,9 +1546,11 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
   const kgHint = lastSet?.weight_kg != null ? liftText(Number(lastSet.weight_kg), unit) : target?.weight_kg != null ? liftText(Number(target.weight_kg), unit) : unit;
   const secondsHint = lastSet?.seconds != null ? String(lastSet.seconds) : target?.seconds != null ? String(target.seconds) : 'sec';
   // A soft fill, no outline: the outline shows only while typing, and on an error
-  const box = `h-10 w-full px-1 rounded-ctrl border bg-paper-inset text-center text-[15px] font-medium text-ink tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted focus:bg-paper-raised transition-colors duration-150 disabled:text-ink-muted ${
-    error ? 'border-danger' : 'border-transparent'
-  }`;
+  // A new best reads in orange, its numbers as well as the words under it
+  const pb = best && logged && !dirty;
+  const box = `h-10 w-full px-1 rounded-ctrl border bg-paper-inset text-center text-[15px] font-medium tabular-nums placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:border-ink-muted focus:bg-paper-raised transition-colors duration-150 ${
+    pb ? 'text-clay-text' : 'text-ink disabled:text-ink-muted'
+  } ${error ? 'border-danger' : 'border-transparent'}`;
   const onEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -1625,7 +1627,7 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
           Drop set
         </p>
       )}
-      {best && logged && !dirty && (
+      {pb && (
         <p className="-mt-1 pb-1.5 text-[11px] font-semibold text-clay-text animate-entry-in" role="status">
           New PB
         </p>

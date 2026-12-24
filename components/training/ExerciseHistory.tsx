@@ -5,8 +5,8 @@
  *   - a line of the top weight, one dot per workout; tapping a dot scrolls
  *     to that workout's row and shades it
  *   - "Every workout": one row per workout, newest first, Set 1 to Set N
- *     side by side. The top set is darker, a small dot before the date marks
- *     a new best. Reps-only exercises show reps, timed ones the time. More
+ *     side by side. The top set is darker, and orange when it was a new best
+ *     at the time. Reps-only exercises show reps, timed ones the time. More
  *     sets than fit scroll sideways, the dates staying put.
  *
  * Two homes, one look: the client's exercise page (ExerciseHistoryPage,
@@ -204,7 +204,9 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
       {header}
       <div className={`${body} animate-fade-in`}>
         <div className="text-xs text-ink-muted">Top set, {dayLabel(latest.session.date, today)}</div>
-        <div className="text-2xl font-semibold tracking-[-0.02em] tabular-nums text-ink mt-0.5">{setLong(kind, latest.top, unit)}</div>
+        <div className={`text-2xl font-semibold tracking-[-0.02em] tabular-nums mt-0.5 ${latest.newBest ? 'text-clay-text' : 'text-ink'}`}>
+          {setLong(kind, latest.top, unit)}
+        </div>
         <div className="text-xs text-ink-soft mt-0.5">{exerciseNote(summary, kind, period !== null, today, unit)}</div>
 
         {points.length > 1 && (
@@ -261,12 +263,9 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
                 >
                   <span
                     role="rowheader"
-                    className="sticky left-0 z-[1] h-full flex items-center bg-inherit pl-2 text-[13px] text-ink whitespace-nowrap"
+                    className="sticky left-0 z-[1] h-full flex items-center bg-inherit pl-5 text-[13px] text-ink whitespace-nowrap"
                     title={row.workout}
                   >
-                    <span className="w-3 shrink-0 flex items-center">
-                      {row.newBest && <span className="h-1.5 w-1.5 rounded-full bg-ink" role="img" aria-label="New best" />}
-                    </span>
                     {dayLabel(row.date, today)}
                   </span>
                   {row.cells.map((cell, c) => {
@@ -278,10 +277,12 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
                       );
                     }
                     const { main, rest } = setCell(kind, cell, unit);
+                    const pb = row.newBest && c === row.top;
                     return (
                       <span key={c} role="cell" className="text-[13px] whitespace-nowrap">
-                        <span className={c === row.top ? 'font-semibold text-ink' : 'text-ink-soft'}>{main}</span>
-                        {rest && <span className="text-xs text-ink-muted">{rest}</span>}
+                        <span className={pb ? 'font-semibold text-clay-text' : c === row.top ? 'font-semibold text-ink' : 'text-ink-soft'}>{main}</span>
+                        {rest && <span className={`text-xs ${pb ? 'font-semibold text-clay-text' : 'text-ink-muted'}`}>{rest}</span>}
+                        {pb && <span className="sr-only"> new PB</span>}
                       </span>
                     );
                   })}
@@ -291,9 +292,8 @@ export default function ExerciseHistory({ exercise, period, today, surface, lead
           </div>
         </div>
         {table.rows.some((r) => r.newBest) && (
-          <div className={`flex items-center gap-1.5 mt-2.5 text-xs text-ink-muted ${surface === 'page' ? 'mx-0.5' : ''}`}>
-            <span className="h-1.5 w-1.5 rounded-full bg-ink shrink-0" aria-hidden />
-            new best
+          <div className={`mt-2.5 text-xs text-ink-muted ${surface === 'page' ? 'mx-0.5' : ''}`}>
+            <span className="font-semibold text-clay-text">Orange</span> is a new PB
           </div>
         )}
       </div>
