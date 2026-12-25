@@ -20,8 +20,9 @@
  * then has to be typed. Where the coach turned the target on for an
  * exercise, one orange line of plain words takes the place of the best set:
  * what to aim for today, worked out from what the client has lifted
- * (targetNote). The boxes still show last time, never the target, so a
- * straight tick can't save a rep that wasn't done.
+ * (targetNote, or the coach's saved words). The boxes still show last
+ * time, never the target, so a straight tick can't save a rep that wasn't
+ * done.
  *
  * A workout's first superset is called Primary, its second Secondary and its
  * third Tertiary. Each of those is a card with its name and its rest in the
@@ -65,6 +66,7 @@ import type {
 } from '@/types/training';
 import Portal from './Portal';
 import {
+  dayMonth,
   dayShort,
   lastTimeFor,
   newBests,
@@ -100,6 +102,7 @@ import {
   supersetPlaces,
   supersetHow,
   supersetSentence,
+  liveTargetNote,
   targetNote,
   planLine,
   restSecondsFor,
@@ -921,11 +924,19 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const targetOn = session.status === 'planned' && block.auto_target === true && block.kind === 'weight_reps';
     const past = earlier?.get(block.exercise_id);
     const lastOnly = history?.last ? [history.last] : [];
-    const waiting = targetOn && !earlier && !lastTimesFailed;
-    const target = targetOn && !waiting ? targetNote(block, past && past.length > 0 ? past : lastOnly, unit) : null;
+    // A target the coach saved in words takes its place, dated, until the
+    // client has done the exercise once more
+    const written = targetOn ? liveTargetNote(block.target_note, session.user_id, history?.last?.date) : null;
+    const waiting = !written && targetOn && !earlier && !lastTimesFailed;
+    const target = targetOn && !written && !waiting ? targetNote(block, past && past.length > 0 ? past : lastOnly, unit) : null;
     return (
       <>
-        {waiting ? (
+        {written ? (
+          <div className="mt-3">
+            <p className="text-[13px] leading-[1.45] tabular-nums text-clay-text break-words">{written.text}</p>
+            <p className="text-[11px] leading-[15px] text-ink-muted mt-0.5">Set {dayMonth(written.on)}</p>
+          </div>
+        ) : waiting ? (
           <div className="mt-3 h-[19px]" aria-hidden="true" />
         ) : target ? (
           <p className="mt-3 text-[13px] leading-[1.45] tabular-nums text-clay-text">{target}</p>

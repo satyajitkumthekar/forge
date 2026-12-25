@@ -164,6 +164,8 @@ interface BlockDraft {
   rest: string | null;
   /** The client sees a target above the sets (weighted exercises) */
   autoTarget: boolean;
+  /** The target saved in words from Progress: kept as it is through a save */
+  targetNote: WorkoutBlock['target_note'];
   /** A text-only line (a walk): what to do, as typed in its one box */
   text: string;
 }
@@ -193,6 +195,7 @@ const toDraft = (b: WorkoutBlock, unit: WeightUnit): BlockDraft => ({
   dropSets: dropSetNumbers(b),
   rest: b.rest_seconds ? String(b.rest_seconds) : null,
   autoTarget: b.auto_target === true && b.kind === 'weight_reps',
+  targetNote: b.target_note ?? null,
   text: isTextOnly(b) ? lineText(b) : '',
 });
 
@@ -213,6 +216,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   dropSets: [],
   rest: null,
   autoTarget: false,
+  targetNote: null,
   text: '',
 });
 
@@ -334,6 +338,7 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
       ...(drops.length ? { drop_sets: drops } : {}),
       ...(rest ? { rest_seconds: rest } : {}),
       ...(d.autoTarget && d.kind === 'weight_reps' ? { auto_target: true } : {}),
+      ...(d.autoTarget && d.kind === 'weight_reps' && d.targetNote ? { target_note: d.targetNote } : {}),
     },
   };
 }

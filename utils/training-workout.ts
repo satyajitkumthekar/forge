@@ -20,8 +20,10 @@ import type {
   LoggedSet,
   ProgramContent,
   ProgressExercise,
+  ProgressSession,
   SetTarget,
   SupersetName,
+  TargetNote,
   Tempo,
   TrainingSession,
   WorkoutBlock,
@@ -554,10 +556,134 @@ export function withTargets<T extends { blocks: WorkoutBlock[] }>(workouts: T[],
       if (want === undefined || !takesTarget(block) || (block.auto_target === true) === want) return block;
       touched = true;
       const { auto_target: _was, ...rest } = block;
-      return want ? { ...rest, auto_target: true } : rest;
+      if (want) return { ...rest, auto_target: true };
+      // Off takes the written words with it
+      const { target_note: _note, ...plain } = rest;
+      return plain;
     });
     return touched ? { ...workout, blocks } : workout;
   });
+}
+
+// ============================================
+// A TARGET IN THE COACH'S WORDS
+// ============================================
+
+/** Longest target the coach can type */
+export const TARGET_NOTE_MAX = 220;
+
+/** A written target while it still stands: written for this client, and no
+ *  workout with the exercise since the one it was written after. `lastDone` is
+ *  the day of the client's latest earlier workout with the exercise. */
+export function liveTargetNote(
+  note: TargetNote | null | undefined,
+  userId: string,
+  lastDone: string | null | undefined
+): TargetNote | null {
+  if (!note || !note.text || note.for !== userId) return null;
+  return lastDone && lastDone > (note.after ?? '') ? null : note;
+}
+
+/** The written target each exercise of a program carries for this client, by
+ *  exercise id (the latest one saved, when lines differ). One that came along
+ *  with a copied workout is someone else's and is left out. */
+export function programNotes(workouts: { blocks: WorkoutBlock[] }[], userId: string): Map<string, TargetNote> {
+  const out = new Map<string, TargetNote>();
+  for (const workout of workouts) {
+    for (const block of workout.blocks) {
+      const note = block.target_note;
+      if (!note || note.for !== userId || !takesTarget(block) || block.auto_target !== true) continue;
+      const seen = out.get(block.exercise_id);
+      if (!seen || note.on > seen.on) out.set(block.exercise_id, note);
+    }
+  }
+  return out;
+}
+
+/**
+ * The same workouts with written targets saved or cleared (exercise id to the
+ * note, or null), on every weighted line of the exercise. A saved note turns
+ * the target on; clearing one leaves the switch as it was, so the worked-out
+ * line comes back.
+ */
+export function withTargetNotes<T extends { blocks: WorkoutBlock[] }>(
+  workouts: T[],
+  notes: ReadonlyMap<string, TargetNote | null>
+): T[] {
+  return workouts.map((workout) => {
+    let touched = false;
+    const blocks = workout.blocks.map((block) => {
+      const note = notes.get(block.exercise_id);
+      if (note === undefined || !takesTarget(block) || (note === null && !block.target_note)) return block;
+      touched = true;
+      const { target_note: _was, ...rest } = block;
+      return note ? { ...rest, auto_target: true, target_note: note } : rest;
+    });
+    return touched ? { ...workout, blocks } : workout;
+  });
+}
+
+/** What a coach's target for one exercise goes by */
+export interface TargetContext {
+  /** The line of the workout the client is due to do next */
+  block: WorkoutBlock;
+  /** The earlier workouts the automatic line reads, oldest first */
+  past: ProgressSession[];
+  /** The day they last did the exercise, in any workout; null if never */
+  lastDone: string | null;
+}
+
+/**
+ * The same reading of an exercise the client's workout screen makes, for the
+ * coach's Progress: of the workouts that hold it, the one done longest ago is
+ * next; its automatic line goes by that workout's days since the program
+ * began, or by last time when there are none. `sessions` are the client's
+ * workouts with the exercise, oldest first. Null if no weighted line holds it.
+ */
+export function targetContext(
+  exerciseId: string,
+  workouts: { name: string; blocks: WorkoutBlock[] }[],
+  sessions: ProgressSession[],
+  programStart: string
+): TargetContext | null {
+  const lastOf = (name: string) => sessions.filter((s) => s.workout === name).at(-1)?.date ?? '';
+  const holding = workouts
+    .map((w) => ({ name: w.name, block: w.blocks.find((b) => b.exercise_id === exerciseId && takesTarget(b)) }))
+    .filter((w): w is { name: string; block: WorkoutBlock } => !!w.block);
+  if (holding.length === 0) return null;
+  const next = holding.reduce((a, b) => (lastOf(b.name) < lastOf(a.name) ? b : a));
+  const here = sessions.filter((s) => s.workout === next.name && s.date >= programStart);
+  return {
+    block: next.block,
+    past: here.length > 0 ? here : sessions.slice(-1),
+    lastDone: sessions.at(-1)?.date ?? null,
+  };
+}
+
+/** How many of the latest workouts go to the AI for one exercise */
+const ASK_WORKOUTS = 6;
+
+/** One exercise as the AI is asked about it: names, plan and numbers only */
+export function targetAsk(
+  exerciseId: string,
+  name: string,
+  context: TargetContext,
+  sessions: ProgressSession[],
+  lastNote: TargetNote | null | undefined,
+  unit: WeightUnit
+) {
+  return {
+    exercise_id: exerciseId,
+    name,
+    plan: planLine(context.block, unit),
+    usual_line: targetNote({ ...context.block, auto_target: true }, context.past, unit),
+    ...(lastNote ? { last_written_target: { text: lastNote.text, on: lastNote.on } } : {}),
+    workouts: sessions.slice(-ASK_WORKOUTS).map((s) => ({
+      date: s.date,
+      workout: s.workout,
+      sets: [...s.sets].sort((a, b) => a.set_index - b.set_index).map((set) => setText('weight_reps', set, unit)),
+    })),
+  };
 }
 
 // ============================================

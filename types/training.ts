@@ -48,6 +48,19 @@ export interface SetTarget {
 /** What a workout's first, second and third superset are called */
 export type SupersetName = 'primary' | 'secondary' | 'tertiary';
 
+/** A target the coach saved in words (typed, or drafted by the AI and kept)
+ *  for the client's next time doing the exercise */
+export interface TargetNote {
+  text: string;
+  /** The day it was saved, shown to the client with it */
+  on: string;
+  /** The client's last workout with the exercise at that moment, null if none.
+   *  A later one means the note has had its turn. */
+  after: string | null;
+  /** The client it was written for: a copied workout can't show it to another */
+  for: string;
+}
+
 /** One exercise inside a workout. `key` is stable: logged sets point at it. */
 export interface WorkoutBlock {
   key: string;
@@ -92,6 +105,9 @@ export interface WorkoutBlock {
    *  from what the client has lifted (targetNote); this on/off is all that
    *  is saved. */
   auto_target?: boolean;
+  /** Words for the next time, in place of the worked-out target line. Only
+   *  counts while auto_target is on (see liveTargetNote). */
+  target_note?: TargetNote | null;
 }
 
 export interface Workout {

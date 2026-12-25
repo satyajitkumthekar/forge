@@ -118,6 +118,22 @@ input, select, textarea {
   font-size: 16px !important;
 }
 
+/* A workout target is edited where it reads, at its reading size. Touch
+   screens must keep 16px, or iOS zooms the page on focus, so there it is
+   drawn scaled down to the same 13px. */
+@media (pointer: fine) {
+  textarea.target-line {
+    font-size: 13px !important;
+  }
+}
+@media (pointer: coarse) {
+  textarea.target-line {
+    width: 123.08%;
+    transform: scale(0.8125);
+    transform-origin: 0 0;
+  }
+}
+
 /* Numeric UI aligns in columns (tables, macro inputs) */
 table, input[type='number'] {
   font-variant-numeric: tabular-nums;

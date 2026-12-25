@@ -13,13 +13,16 @@
  * programs, the current one to start with, or All time.
  *
  * For a program still running the coach's list is also where the targets
- * are switched: every weighted exercise of the program has a Target switch
- * (ones not done yet are listed too). Switches are only changed on screen
- * until Save, which saves them all at once as one change to the program
- * (the same save as the workout builder's, so upcoming days pick it up).
+ * are set: every weighted exercise of the program has a Target switch (ones
+ * not done yet are listed too), and under an exercise with the target on,
+ * the line the client will read. A click edits it in place. "Reset targets"
+ * has Claude draft them all again from the client's numbers. Nothing is
+ * saved until Save, which saves everything at once as one change to the
+ * program (the same save as the workout builder's, so upcoming days pick
+ * it up). A line the app works out by itself is only saved if it is changed.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import SegmentedControl from '@/components/admin/SegmentedControl';
 import ExerciseHistory, { ExerciseHistoryPage } from '@/components/training/ExerciseHistory';
 import FoodHeat, { type FoodTargets } from '@/components/training/FoodHeat';
@@ -30,16 +33,28 @@ import { CloseButton, ExerciseDialogFrame } from '@/components/training/admin/Ex
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { api } from '@/lib/api';
 import { db } from '@/lib/database';
 import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { clientProgramInput } from '@/lib/db-training';
 import { toast } from '@/lib/toast';
 import type { WeightTrend } from '@/lib/db-weight';
-import type { ClientProgram, ClientWorkout, ProgressExercise, TrainingProgress } from '@/types/training';
+import type { ClientProgram, ClientWorkout, ProgressExercise, TargetNote, TrainingProgress } from '@/types/training';
 import { shortSpan } from '@/utils/client-program';
-import { addDays, dayShort, isLiveProgram, isTextOnly, trainingErrorMessage } from '@/utils/training';
+import { addDays, dayMonth, dayShort, isLiveProgram, isTextOnly, trainingErrorMessage } from '@/utils/training';
 import { exerciseSummary, programPeriod, sparkValues, type DateWindow, type ExerciseSummary } from '@/utils/training-progress';
-import { programTargets, withTargets, type ProgramTarget } from '@/utils/training-workout';
+import {
+  TARGET_NOTE_MAX,
+  liveTargetNote,
+  programNotes,
+  programTargets,
+  targetAsk,
+  targetContext,
+  targetNote,
+  withTargetNotes,
+  withTargets,
+  type ProgramTarget,
+} from '@/utils/training-workout';
 import { useWeightUnit } from '@/lib/weight-unit';
 import { changeInDays, changeOver, chartPoints, weightWords, windowed } from '@/utils/weight';
 
@@ -175,14 +190,26 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const [programWorkouts, setProgramWorkouts] = useState<{ programId: string; list: ClientWorkout[] } | null>(null);
   /** Switches changed and not saved yet: exercise id to on or off */
   const [targetEdits, setTargetEdits] = useState<Map<string, boolean>>(new Map());
+  /** Target lines typed or drafted and not saved yet: exercise id to words */
+  const [textEdits, setTextEdits] = useState<Map<string, string>>(new Map());
   const [savingTargets, setSavingTargets] = useState(false);
   const [targetError, setTargetError] = useState<string | null>(null);
+  /** Claude is drafting */
+  const [writing, setWriting] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const unit = useWeightUnit();
+  /** The program on screen, so a late draft for another one is dropped */
+  const shownProgram = useRef<string | null>(null);
+  shownProgram.current = targetProgramId;
 
   // Another program: what was switched for the last one is dropped (the
   // picker is held while anything waits to be saved, so nothing is lost)
   useEffect(() => {
     setTargetEdits(new Map());
+    setTextEdits(new Map());
     setTargetError(null);
+    setWriteError(null);
+    setWriting(false);
   }, [targetProgramId]);
 
   useEffect(() => {
@@ -200,6 +227,81 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const targetWorkouts = programWorkouts && programWorkouts.programId === targetProgramId ? programWorkouts.list : null;
   const targets = useMemo(() => (targetWorkouts ? programTargets(targetWorkouts) : null), [targetWorkouts]);
   const targetById = useMemo(() => new Map((targets ?? []).map((t) => [t.exercise_id, t])), [targets]);
+  const savedNotes = useMemo(() => programNotes(targetWorkouts ?? [], userId), [targetWorkouts, userId]);
+  const sessionsById = useMemo(() => new Map((data?.exercises ?? []).map((e) => [e.exercise_id, e.sessions])), [data]);
+  /** Each exercise's line as saved: the coach's words while they stand, else
+   *  what the app works out from the numbers */
+  const lines = useMemo(() => {
+    const out = new Map<string, TargetLineState>();
+    if (!targetProgram || !targetWorkouts) return out;
+    for (const t of targets ?? []) {
+      const sessions = sessionsById.get(t.exercise_id) ?? [];
+      const context = targetContext(t.exercise_id, targetWorkouts, sessions, targetProgram.start_date);
+      if (!context) continue;
+      out.set(t.exercise_id, {
+        context,
+        sessions,
+        note: liveTargetNote(savedNotes.get(t.exercise_id), userId, context.lastDone),
+        auto: targetNote({ ...context.block, auto_target: true }, context.past, unit) ?? '',
+      });
+    }
+    return out;
+  }, [targets, targetProgram, targetWorkouts, sessionsById, savedNotes, userId, unit]);
+
+  /** What Save would write for the lines: a note, or null to go back to the app's own */
+  const noteChanges = () => {
+    const out = new Map<string, TargetNote | null>();
+    for (const [id, typed] of textEdits) {
+      const line = lines.get(id);
+      const saved = targetById.get(id);
+      if (!line || !saved || !(targetEdits.get(id) ?? saved.state !== 'off')) continue;
+      const text = typed.trim();
+      const own = !text || text === line.auto;
+      if (line.note ? text === line.note.text : own) continue;
+      out.set(id, own ? null : { text, on: today, after: line.context.lastDone, for: userId });
+    }
+    return out;
+  };
+
+  const undoTargets = () => {
+    setTargetEdits(new Map());
+    setTextEdits(new Map());
+    setTargetError(null);
+  };
+
+  /** Claude drafts the line of every exercise that has a target on and has
+   *  been done. What the coach has typed and not saved is left as typed. */
+  const resetTargets = async () => {
+    if (!targetProgram || writing || savingTargets) return;
+    const asks = (targets ?? []).flatMap((t) => {
+      const line = lines.get(t.exercise_id);
+      const on = targetEdits.get(t.exercise_id) ?? t.state !== 'off';
+      if (!on || !line || line.sessions.length === 0 || textEdits.has(t.exercise_id)) return [];
+      return [targetAsk(t.exercise_id, t.name, line.context, line.sessions, savedNotes.get(t.exercise_id), unit)];
+    });
+    if (asks.length === 0) {
+      toast.info('Nothing to write yet. Switch a target on for an exercise they have done.');
+      return;
+    }
+    const programId = targetProgram.id;
+    setWriting(true);
+    setWriteError(null);
+    try {
+      const { targets: drafts } = await api.writeTargets({ unit, today, exercises: asks });
+      if (shownProgram.current !== programId) return;
+      setTextEdits((prev) => {
+        const next = new Map(prev);
+        // Anything typed while waiting stays
+        for (const d of drafts) if (!next.has(d.exercise_id)) next.set(d.exercise_id, d.target);
+        return next;
+      });
+    } catch (err) {
+      console.error('[Progress] Writing targets failed:', err);
+      if (shownProgram.current === programId) setWriteError("Couldn't write the targets. Try again.");
+    } finally {
+      if (shownProgram.current === programId) setWriting(false);
+    }
+  };
 
   const flipTarget = (id: string) => {
     const saved = targetById.get(id);
@@ -216,11 +318,13 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   };
 
   const saveTargets = async () => {
-    if (!targetProgram || !targetWorkouts || targetEdits.size === 0 || savingTargets) return;
+    const notes = noteChanges();
+    const changed = new Set([...targetEdits.keys(), ...notes.keys()]).size;
+    if (!targetProgram || !targetWorkouts || changed === 0 || savingTargets) return;
     setSavingTargets(true);
     setTargetError(null);
     try {
-      const workouts = withTargets(clientProgramInput(targetProgram, targetWorkouts).workouts, targetEdits);
+      const workouts = withTargetNotes(withTargets(clientProgramInput(targetProgram, targetWorkouts).workouts, targetEdits), notes);
       const result = await db.training.updateClientProgram(
         targetProgram.id,
         clientProgramInput(targetProgram, targetWorkouts, { workouts }),
@@ -229,9 +333,9 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
       );
       // What was saved shows straight away; the reload that follows confirms it
       setPrograms((list) => list.map((p) => (p.id === targetProgram.id ? { ...p, updated_at: result.updated_at } : p)));
-      setProgramWorkouts({ programId: targetProgram.id, list: withTargets(targetWorkouts, targetEdits) });
-      toast.success(targetEdits.size === 1 ? 'Target saved' : 'Targets saved');
-      setTargetEdits(new Map());
+      setProgramWorkouts({ programId: targetProgram.id, list: withTargetNotes(withTargets(targetWorkouts, targetEdits), notes) });
+      toast.success(changed === 1 ? 'Target saved' : 'Targets saved');
+      undoTargets();
       onChanged?.();
     } catch (err) {
       console.error('[Progress] Targets failed:', err);
@@ -278,7 +382,40 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const switching = view === 'program' && targets !== null && targets.length > 0;
   const notDoneYet = switching ? (targets ?? []).filter((t) => !rows.some((r) => r.exercise.exercise_id === t.exercise_id)) : [];
   const targetOn = (t: ProgramTarget) => targetEdits.get(t.exercise_id) ?? t.state !== 'off';
-  const unsaved = targetEdits.size;
+  const unsaved = new Set([...targetEdits.keys(), ...noteChanges().keys()]).size;
+  /** The editable line under an exercise whose target is on */
+  const targetLine = (t: ProgramTarget | undefined) => {
+    const line = t && targetOn(t) ? lines.get(t.exercise_id) : undefined;
+    if (!t || !line) return null;
+    const typed = textEdits.get(t.exercise_id);
+    return (
+      <TargetLine
+        value={typed ?? line.note?.text ?? line.auto}
+        placeholder={line.auto || 'Write a target…'}
+        setOn={typed === undefined ? line.note?.on ?? null : null}
+        name={t.name}
+        busy={savingTargets}
+        onChange={(text) => {
+          setTargetError(null);
+          setTextEdits((prev) => new Map(prev).set(t.exercise_id, text));
+        }}
+        // Emptied or typed back to what it was: the line returns. Clearing
+        // saved words puts the app's own line in their place.
+        onDone={() => {
+          const text = textEdits.get(t.exercise_id)?.trim();
+          if (text === undefined) return;
+          const unchanged = text === (line.note?.text ?? line.auto) || (!text && !line.note);
+          if (!unchanged && text) return;
+          setTextEdits((prev) => {
+            const next = new Map(prev);
+            if (unchanged) next.delete(t.exercise_id);
+            else next.set(t.exercise_id, line.auto);
+            return next;
+          });
+        }}
+      />
+    );
+  };
 
   return (
     // A phone-sized column: on the coach's wide page it keeps rows readable
@@ -304,7 +441,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
                 value={choice ?? ALL_TIME}
                 onChange={(e) => setPicked(e.target.value)}
                 aria-label="Which program the exercises cover"
-                disabled={unsaved > 0}
+                disabled={unsaved > 0 || writing}
                 title={unsaved > 0 ? 'Save or undo the target changes first' : undefined}
               >
                 {options.map((p) => (
@@ -344,11 +481,24 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
         ) : (
           <Card className="overflow-hidden divide-y divide-line-divider">
             {switching && (
-              <div className="flex justify-end px-4 pt-2 pb-1.5 text-[11px] text-ink-muted" aria-hidden="true">
-                <span className="text-center" style={{ width: TARGET_COLUMN }}>
+              <div className="flex items-center justify-between gap-3 px-4 pt-2 pb-1.5">
+                <button
+                  type="button"
+                  onClick={resetTargets}
+                  disabled={writing || savingTargets}
+                  className="text-xs font-medium text-ink-soft hover:text-ink transition-colors duration-150 disabled:text-ink-muted disabled:cursor-wait"
+                >
+                  {writing ? 'Writing targets…' : 'Reset targets'}
+                </button>
+                <span className="text-center text-[11px] text-ink-muted" style={{ width: TARGET_COLUMN }} aria-hidden="true">
                   Target
                 </span>
               </div>
+            )}
+            {switching && writeError && (
+              <p className="px-4 py-2 text-xs text-danger" role="alert">
+                {writeError}
+              </p>
             )}
             {rows.map(({ exercise, summary }) => {
               const target = switching ? targetById.get(exercise.exercise_id) : undefined;
@@ -357,7 +507,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
                   key={exercise.exercise_id}
                   type="button"
                   onClick={() => setOpen({ exercise, period: view === 'program' ? period : null })}
-                  className={`${switching ? 'flex-1 min-w-0' : 'w-full'} flex items-center gap-4 min-h-[52px] px-4 py-2 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150`}
+                  className="w-full flex items-center gap-4 min-h-[52px] px-4 py-2 text-left hover:bg-paper-inset active:bg-paper-deep transition-colors duration-150"
                 >
                   <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{exercise.name}</span>
                   <Sparkline values={sparkValues(exercise, summary)} />
@@ -365,21 +515,27 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
               );
               if (!switching) return row;
               return (
-                <div key={exercise.exercise_id} className="flex items-center">
-                  {row}
-                  <TargetSwitch target={target} on={target ? targetOn(target) : false} name={exercise.name} busy={savingTargets} onFlip={flipTarget} />
+                <div key={exercise.exercise_id}>
+                  <div className="flex items-start">
+                    <div className="flex-1 min-w-0">{row}</div>
+                    <TargetSwitch target={target} on={target ? targetOn(target) : false} name={exercise.name} busy={savingTargets} onFlip={flipTarget} />
+                  </div>
+                  {targetLine(target)}
                 </div>
               );
             })}
             {notDoneYet.map((t) => (
-              <div key={t.exercise_id} className="flex items-center">
-                <div className="flex-1 min-w-0 flex items-center gap-4 min-h-[52px] px-4 py-2">
-                  <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{t.name}</span>
-                  <span className="shrink-0 text-xs text-ink-muted text-right" style={{ width: SPARK.width }}>
-                    Not done yet
-                  </span>
+              <div key={t.exercise_id}>
+                <div className="flex items-start">
+                  <div className="flex-1 min-w-0 flex items-center gap-4 min-h-[52px] px-4 py-2">
+                    <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{t.name}</span>
+                    <span className="shrink-0 text-xs text-ink-muted text-right" style={{ width: SPARK.width }}>
+                      Not done yet
+                    </span>
+                  </div>
+                  <TargetSwitch target={t} on={targetOn(t)} name={t.name} busy={savingTargets} onFlip={flipTarget} />
                 </div>
-                <TargetSwitch target={t} on={targetOn(t)} name={t.name} busy={savingTargets} onFlip={flipTarget} />
+                {targetLine(t)}
               </div>
             ))}
           </Card>
@@ -392,15 +548,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
               <p className="flex-1 min-w-0 text-sm text-ink" role={targetError ? 'alert' : 'status'}>
                 {targetError ?? `${unsaved === 1 ? '1 target changed' : `${unsaved} targets changed`}. Not saved yet.`}
               </p>
-              <Button
-                variant="text"
-                size="sm"
-                onClick={() => {
-                  setTargetEdits(new Map());
-                  setTargetError(null);
-                }}
-                disabled={savingTargets}
-              >
+              <Button variant="text" size="sm" onClick={undoTargets} disabled={savingTargets}>
                 Undo
               </Button>
               <Button size="sm" onClick={saveTargets} disabled={savingTargets}>
@@ -432,6 +580,79 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
 interface Row {
   exercise: ProgressExercise;
   summary: ExerciseSummary;
+}
+
+interface TargetLineState {
+  context: NonNullable<ReturnType<typeof targetContext>>;
+  sessions: ProgressExercise['sessions'];
+  /** The coach's saved words, while they still stand */
+  note: TargetNote | null;
+  /** What the app would say by itself; empty when it has nothing to go by */
+  auto: string;
+}
+
+/**
+ * One exercise's target as the client will read it, edited where it stands:
+ * no box, just the words in the target's orange and a hairline while typing.
+ */
+function TargetLine({
+  value,
+  placeholder,
+  setOn,
+  name,
+  busy,
+  onChange,
+  onDone,
+}: {
+  value: string;
+  placeholder: string;
+  setOn: string | null;
+  name: string;
+  busy: boolean;
+  onChange: (text: string) => void;
+  onDone: () => void;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  // As tall as its words
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = '0px';
+      el.style.height = `${el.scrollHeight}px`;
+      // On touch screens it is drawn scaled down: hold only the space it shows in
+      const scale = new DOMMatrixReadOnly(getComputedStyle(el).transform).a || 1;
+      el.parentElement!.style.height = `${Math.ceil(el.offsetHeight * scale)}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [value]);
+  return (
+    <div className="px-4 pb-2.5 -mt-2">
+      <div className="overflow-hidden">
+        <textarea
+          ref={box}
+          rows={1}
+          value={value}
+          placeholder={placeholder}
+          maxLength={TARGET_NOTE_MAX}
+          disabled={busy}
+          aria-label={`Target line for ${name}`}
+          onChange={(e) => onChange(e.target.value.replace(/\n+/g, ' '))}
+          onBlur={onDone}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          className="target-line block w-full resize-none overflow-hidden bg-transparent p-0 pb-px text-[13px] leading-[1.45] tabular-nums text-clay-text placeholder:text-ink-muted border-0 border-b border-transparent rounded-none outline-none focus:border-line"
+        />
+      </div>
+      {setOn && <div className="text-[11px] leading-[15px] text-ink-muted mt-0.5">Set {dayMonth(setOn)}</div>}
+    </div>
+  );
 }
 
 const SPARK = { width: 96, height: 28, pad: 3 };
@@ -468,7 +689,8 @@ function TargetSwitch({
       disabled={busy}
       // On wears the target's own orange, as the line in the client's workout and the builder's "Auto target on."
       style={{ width: TARGET_COLUMN }}
-      className={`shrink-0 mr-4 h-7 rounded-full text-[11px] font-semibold border transition-colors duration-150 ${
+      // mt-3 centres it on the 52px name row, above the target line
+      className={`shrink-0 mr-4 mt-3 h-7 rounded-full text-[11px] font-semibold border transition-colors duration-150 ${
         on ? 'bg-adherence-alert text-adherence-alert-text border-adherence-alert' : 'bg-paper-inset text-ink-muted border-line hover:bg-paper-deep'
       } ${busy ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
     >
