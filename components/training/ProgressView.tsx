@@ -39,7 +39,7 @@ import { getCached, setCached, CACHE_KEYS } from '@/lib/enhanced-cache';
 import { clientProgramInput } from '@/lib/db-training';
 import { toast } from '@/lib/toast';
 import type { WeightTrend } from '@/lib/db-weight';
-import type { ClientProgram, ClientWorkout, ProgressExercise, TargetNote, TrainingProgress } from '@/types/training';
+import type { ClientProgram, ClientWorkout, Equipment, ProgressExercise, TargetNote, TrainingProgress } from '@/types/training';
 import { shortSpan } from '@/utils/client-program';
 import { addDays, dayMonth, dayShort, isLiveProgram, isTextOnly, trainingErrorMessage } from '@/utils/training';
 import { exerciseSummary, programPeriod, sparkValues, type DateWindow, type ExerciseSummary } from '@/utils/training-progress';
@@ -187,7 +187,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
   const targetProgram =
     who === 'coach' && choice && choice !== ALL_TIME ? programs.find((p) => p.id === choice && p.end_date >= today) ?? null : null;
   const targetProgramId = targetProgram?.id ?? null;
-  const [programWorkouts, setProgramWorkouts] = useState<{ programId: string; list: ClientWorkout[] } | null>(null);
+  const [programWorkouts, setProgramWorkouts] = useState<{ programId: string; list: ClientWorkout[]; equipment: Map<string, Equipment | null> } | null>(null);
   /** Switches changed and not saved yet: exercise id to on or off */
   const [targetEdits, setTargetEdits] = useState<Map<string, boolean>>(new Map());
   /** Target lines typed or drafted and not saved yet: exercise id to words */
@@ -217,7 +217,12 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
     let live = true;
     db.training
       .listProgramWorkouts(targetProgramId)
-      .then((list) => live && setProgramWorkouts({ programId: targetProgramId, list }))
+      .then(async (list) => {
+        // Dumbbell or not decides the size of the next step in the app's own line
+        const ids = Array.from(new Set(list.flatMap((w) => w.blocks.map((b) => b.exercise_id))));
+        const rows = ids.length > 0 ? await db.training.exerciseNotes(ids) : [];
+        if (live) setProgramWorkouts({ programId: targetProgramId, list, equipment: new Map(rows.map((r) => [r.id, r.equipment])) });
+      })
       .catch((err) => console.error('[Progress] Program workouts failed:', err));
     return () => {
       live = false;
@@ -238,15 +243,17 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
       const sessions = sessionsById.get(t.exercise_id) ?? [];
       const context = targetContext(t.exercise_id, targetWorkouts, sessions, targetProgram.start_date);
       if (!context) continue;
+      const equipment = programWorkouts?.equipment.get(t.exercise_id);
       out.set(t.exercise_id, {
         context,
+        equipment,
         sessions,
         note: liveTargetNote(savedNotes.get(t.exercise_id), userId, context.lastDone),
-        auto: targetNote({ ...context.block, auto_target: true }, context.past, unit) ?? '',
+        auto: targetNote({ ...context.block, auto_target: true }, context.past, unit, equipment) ?? '',
       });
     }
     return out;
-  }, [targets, targetProgram, targetWorkouts, sessionsById, savedNotes, userId, unit]);
+  }, [targets, targetProgram, targetWorkouts, programWorkouts, sessionsById, savedNotes, userId, unit]);
 
   /** What Save would write for the lines: a note, or null to go back to the app's own */
   const noteChanges = () => {
@@ -277,7 +284,7 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
       const line = lines.get(t.exercise_id);
       const on = targetEdits.get(t.exercise_id) ?? t.state !== 'off';
       if (!on || !line || line.sessions.length === 0 || textEdits.has(t.exercise_id)) return [];
-      return [targetAsk(t.exercise_id, t.name, line.context, line.sessions, savedNotes.get(t.exercise_id), unit)];
+      return [targetAsk(t.exercise_id, t.name, line.context, line.sessions, savedNotes.get(t.exercise_id), unit, line.equipment)];
     });
     if (asks.length === 0) {
       toast.info('Nothing to write yet. Switch a target on for an exercise they have done.');
@@ -333,7 +340,8 @@ export default function ProgressView({ userId, today, refreshKey = 0, who = 'cli
       );
       // What was saved shows straight away; the reload that follows confirms it
       setPrograms((list) => list.map((p) => (p.id === targetProgram.id ? { ...p, updated_at: result.updated_at } : p)));
-      setProgramWorkouts({ programId: targetProgram.id, list: withTargetNotes(withTargets(targetWorkouts, targetEdits), notes) });
+      const list = withTargetNotes(withTargets(targetWorkouts, targetEdits), notes);
+      setProgramWorkouts((was) => ({ programId: targetProgram.id, list, equipment: was?.equipment ?? new Map() }));
       toast.success(changed === 1 ? 'Target saved' : 'Targets saved');
       undoTargets();
       onChanged?.();
@@ -584,6 +592,7 @@ interface Row {
 
 interface TargetLineState {
   context: NonNullable<ReturnType<typeof targetContext>>;
+  equipment: Equipment | null | undefined;
   sessions: ProgressExercise['sessions'];
   /** The coach's saved words, while they still stand */
   note: TargetNote | null;

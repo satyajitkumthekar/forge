@@ -638,9 +638,11 @@ const targeted = (n, lo, hi, kg = null) => ({
 const did = (kg, reps) => ({ sets: reps.map((r, i) => ({ set_index: i, reps: r, weight_kg: kg, seconds: null })) });
 const didEach = (sets) => ({ sets: sets.map(([kg, r], i) => ({ set_index: i, reps: r, weight_kg: kg, seconds: null })) });
 
-const STAY = 'Stay at 22.5 kg until you breach 10 reps.';
-const GO = 'Go heavier than 22.5 kg today. If a set drops under 8 reps, do the rest at 22.5 kg.';
-const START = 'Start at 25 kg. If a set drops under 8 reps, do the rest at 22.5 kg.';
+const FAIL = 'Go to failure on every set.';
+const STAY = `Stay at 22.5 kg until you breach 10 reps. ${FAIL}`;
+const GO = `Go up to 25 kg. If a set drops under 8 reps, do the rest at 22.5 kg. ${FAIL}`;
+const START = GO;
+const up = (to, held) => `Go up to ${to}. If a set drops under 8 reps, do the rest at ${held}. ${FAIL}`;
 
 test('no target line when it is off, for a hold or bodyweight line, or the first time', () => {
   const past = [did(22.5, [10, 9, 8])];
@@ -666,9 +668,9 @@ test('not every set at the top yet: stay at the weight', () => {
   // One set past the top, but another under the range: not yet
   assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [11, 9, 7])]), STAY);
   // In pounds
-  assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [10, 9, 8])], 'lbs'), 'Stay at 49.6 lbs until you breach 10 reps.');
+  assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [10, 9, 8])], 'lbs'), `Stay at 49.6 lbs until you breach 10 reps. ${FAIL}`);
   // One number for the reps is its own top and bottom
-  assert.equal(targetNote(targeted(3, 12, null), [did(22.5, [12, 11, 10])]), 'Stay at 22.5 kg until you breach 12 reps.');
+  assert.equal(targetNote(targeted(3, 12, null), [did(22.5, [12, 11, 10])]), `Stay at 22.5 kg until you breach 12 reps. ${FAIL}`);
 });
 
 test('every set at the top, or one past it with the rest in range: go heavier', () => {
@@ -679,6 +681,41 @@ test('every set at the top, or one past it with the rest in range: go heavier', 
   assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [10, 10])]), STAY);
   // A set the client added on top of the plan does not count either way
   assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [10, 10, 10, 6])]), GO);
+});
+
+test('the next weight is one step up: small under 30 kg or in one hand, big from 30 kg', () => {
+  const note = (kg, reps = [10, 10, 10], equipment = 'Barbell', name = 'Back squat', unit = 'kg') =>
+    targetNote({ ...targeted(3, 8, 10), name }, [did(kg, reps)], unit, equipment);
+  assert.equal(note(20), up('22.5 kg', '20 kg'));
+  assert.equal(note(27.5), up('30 kg', '27.5 kg'));
+  assert.equal(note(30), up('35 kg', '30 kg'));
+  assert.equal(note(60), up('65 kg', '60 kg'));
+  // Held in one hand, by the library or by the name, however heavy
+  assert.equal(note(32.5, [10, 10, 10], 'Dumbbell', 'Arnold press'), up('35 kg', '32.5 kg'));
+  assert.equal(note(32, [10, 10, 10], 'Kettlebell', 'Swing'), up('34.5 kg', '32 kg'));
+  assert.equal(note(40, [10, 10, 10], 'Machine', 'Machine seated single arm neutral grip row'), up('42.5 kg', '40 kg'));
+  assert.equal(note(35, [10, 10, 10], null, 'One-arm dumbbell row'), up('37.5 kg', '35 kg'));
+  // One leg is not one hand
+  assert.equal(note(60, [10, 10, 10], 'Machine', 'Single leg press'), up('65 kg', '60 kg'));
+});
+
+test('every set two or more past the top is two steps', () => {
+  const note = (kg, reps, equipment = 'Barbell') => targetNote(targeted(3, 8, 10), [did(kg, reps)], 'kg', equipment);
+  assert.equal(note(20, [12, 12, 12]), up('25 kg', '20 kg'));
+  assert.equal(note(60, [13, 12, 12]), up('70 kg', '60 kg'));
+  assert.equal(note(32.5, [13, 12, 12], 'Dumbbell'), up('37.5 kg', '32.5 kg'));
+  // One set short of that: one step
+  assert.equal(note(60, [13, 12, 11]), up('65 kg', '60 kg'));
+  // It goes by last time: a smash before an ordinary day is one step
+  assert.equal(targetNote(targeted(3, 8, 10), [did(60, [12, 12, 12]), did(60, [10, 9, 9])]), up('65 kg', '60 kg'));
+});
+
+test('in pounds the steps are 5 and 10, from 65', () => {
+  const kg = (lbs) => Math.round((lbs / 2.2046226218) * 100) / 100;
+  const note = (lbs, reps = [10, 10, 10]) => targetNote(targeted(3, 8, 10), [did(kg(lbs), reps)], 'lbs', 'Barbell');
+  assert.equal(note(45), up('50 lbs', '45 lbs'));
+  assert.equal(note(65), up('75 lbs', '65 lbs'));
+  assert.equal(note(135, [12, 12, 12]), up('155 lbs', '135 lbs'));
 });
 
 test('once earned, going heavier stays earned on a worse day', () => {
@@ -700,20 +737,20 @@ test('a heavier weight tried is named, with the weight to drop back to', () => {
 
 test('every set at the new weight: that is now the weight to stay at', () => {
   const past = [did(22.5, [10, 10, 10]), didEach([[25, 8], [25, 7], [22.5, 10]]), did(25, [9, 8, 8])];
-  assert.equal(targetNote(targeted(3, 8, 10), past), 'Stay at 25 kg until you breach 10 reps.');
+  assert.equal(targetNote(targeted(3, 8, 10), past), `Stay at 25 kg until you breach 10 reps. ${FAIL}`);
   // And earned again there
   assert.equal(
     targetNote(targeted(3, 8, 10), [...past, did(25, [10, 10, 10])]),
-    'Go heavier than 25 kg today. If a set drops under 8 reps, do the rest at 25 kg.'
+    up('27.5 kg', '25 kg')
   );
 });
 
 test('a lighter day does not pull the weight down', () => {
-  assert.equal(targetNote(targeted(3, 8, 10), [did(25, [9, 8, 8]), did(20, [10, 9, 8])]), 'Stay at 25 kg until you breach 10 reps.');
+  assert.equal(targetNote(targeted(3, 8, 10), [did(25, [9, 8, 8]), did(20, [10, 9, 8])]), `Stay at 25 kg until you breach 10 reps. ${FAIL}`);
   // Every set at the top on the lighter day earns nothing at the weight held
-  assert.equal(targetNote(targeted(3, 8, 10), [did(25, [9, 8, 8]), did(20, [10, 10, 10])]), 'Stay at 25 kg until you breach 10 reps.');
+  assert.equal(targetNote(targeted(3, 8, 10), [did(25, [9, 8, 8]), did(20, [10, 10, 10])]), `Stay at 25 kg until you breach 10 reps. ${FAIL}`);
   // What was earned at the old weight does not carry to the new one
-  assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [10, 10, 10]), did(25, [9, 8, 8])]), 'Stay at 25 kg until you breach 10 reps.');
+  assert.equal(targetNote(targeted(3, 8, 10), [did(22.5, [10, 10, 10]), did(25, [9, 8, 8])]), `Stay at 25 kg until you breach 10 reps. ${FAIL}`);
 });
 
 test('a heavier weight in the plan is where to start; a lighter one changes nothing', () => {
@@ -723,7 +760,7 @@ test('a heavier weight in the plan is where to start; a lighter one changes noth
   // The heavier of the plan and what was tried
   assert.equal(
     targetNote(targeted(3, 8, 10, 25), [did(22.5, [10, 9, 8]), didEach([[27.5, 8], [22.5, 9], [22.5, 8]])]),
-    'Start at 27.5 kg. If a set drops under 8 reps, do the rest at 22.5 kg.'
+    up('27.5 kg', '22.5 kg')
   );
 });
 
@@ -741,8 +778,8 @@ test('sets with their own rep ranges are judged each by its own, in plain words'
       { reps_min: 8, reps_max: 10, weight_kg: null },
     ],
   };
-  assert.equal(targetNote(block, [did(40, [8, 9])]), 'Stay at 40 kg until you breach the top of the rep range.');
-  assert.equal(targetNote(block, [did(40, [8, 10])]), 'Go heavier than 40 kg today. If a set drops under its rep range, do the rest at 40 kg.');
+  assert.equal(targetNote(block, [did(40, [8, 9])]), `Stay at 40 kg until you breach the top of the rep range. ${FAIL}`);
+  assert.equal(targetNote(block, [did(40, [8, 10])]), `Go up to 45 kg. If a set drops under its rep range, do the rest at 40 kg. ${FAIL}`);
   // A different weight planned for each set has no one weight to stay at
   const pyramid = { ...block, sets: [{ reps_min: 6, reps_max: 8, weight_kg: 40 }, { reps_min: 8, reps_max: 10, weight_kg: 35 }] };
   assert.equal(targetNote(pyramid, [didEach([[40, 8], [35, 10]])]), null);
@@ -878,7 +915,7 @@ test('the AI is sent the plan, the app line and the last six workouts, and nothi
   const sessions = Array.from({ length: 8 }, (_, i) => day(`2026-12-0${i + 1}`, 'Upper A', 60, [10, 9, 8]));
   const context = targetContext('press', twice.slice(0, 1), sessions, '2026-12-01');
   const ask = targetAsk('press', 'Press', context, sessions, note(), 'kg');
-  assert.equal(ask.usual_line, 'Stay at 60 kg until you breach 10 reps.');
+  assert.equal(ask.usual_line, `Stay at 60 kg until you breach 10 reps. ${FAIL}`);
   assert.equal(ask.workouts.length, 6);
   assert.equal(ask.workouts[0].date, '2026-12-03');
   assert.deepEqual(ask.workouts[0].sets, ['60 kg × 10', '60 kg × 9', '60 kg × 8']);

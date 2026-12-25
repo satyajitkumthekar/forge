@@ -55,6 +55,7 @@ import { toast } from '@/lib/toast';
 import { useWeightUnit } from '@/lib/weight-unit';
 import type {
   ClientProgram,
+  Equipment,
   Exercise,
   ExerciseHistory,
   HistorySet,
@@ -200,7 +201,7 @@ interface Summary {
 interface ExerciseInfo {
   instructions: string | null;
   bodyPart: string | null;
-  equipment: string | null;
+  equipment: Equipment | null;
   videoId: string | null;
 }
 
@@ -927,8 +928,12 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     // A target the coach saved in words takes its place, dated, until the
     // client has done the exercise once more
     const written = targetOn ? liveTargetNote(block.target_note, session.user_id, history?.last?.date) : null;
-    const waiting = !written && targetOn && !earlier && !lastTimesFailed;
-    const target = targetOn && !written && !waiting ? targetNote(block, past && past.length > 0 ? past : lastOnly, unit) : null;
+    // The library says whether it is a dumbbell, which sets the size of the next step
+    const waiting = !written && targetOn && ((!earlier && !lastTimesFailed) || (!library && !libraryError));
+    const target =
+      targetOn && !written && !waiting
+        ? targetNote(block, past && past.length > 0 ? past : lastOnly, unit, exerciseInfo(block.exercise_id)?.equipment)
+        : null;
     return (
       <>
         {written ? (
@@ -937,7 +942,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             <p className="text-[11px] leading-[15px] text-ink-muted mt-0.5">Set {dayMonth(written.on)}</p>
           </div>
         ) : waiting ? (
-          <div className="mt-3 h-[19px]" aria-hidden="true" />
+          <div className="mt-3 h-[38px]" aria-hidden="true" />
         ) : target ? (
           <p className="mt-3 text-[13px] leading-[1.45] tabular-nums text-clay-text">{target}</p>
         ) : (

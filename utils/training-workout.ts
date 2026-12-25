@@ -15,6 +15,7 @@ import type { WeightUnit } from './units';
 import type {
   ClientProgram,
   ClientWorkout,
+  Equipment,
   ExerciseKind,
   HistorySet,
   LoggedSet,
@@ -417,21 +418,40 @@ export function bestLine(
 // THE TARGET, IN WORDS
 // ============================================
 
+const TO_FAILURE = 'Go to failure on every set.';
+
+/** The coach's jumps to the next weight: the small one under `from` or for a
+ *  weight held in one hand, the big one from `from` up */
+const LIFT_STEPS = { kg: { small: 2.5, big: 5, from: 30 }, lbs: { small: 5, big: 10, from: 65 } };
+
+/** A dumbbell, a kettlebell, or one arm at a time: the number is what one hand lifts */
+const oneHanded = (name: string | null | undefined, equipment: Equipment | null | undefined): boolean =>
+  equipment === 'Dumbbell' || equipment === 'Kettlebell' || /dumbbell|kettlebell|\b(one|single)[ -](arm|hand)/i.test(name ?? '');
+
+/** One step up from a weight (two when `double`), stepping in the client's own
+ *  unit so the number is one they can load; back in kg */
+function stepUp(heldKg: number, unit: WeightUnit, oneHand: boolean, double: boolean): number {
+  const { small, big, from } = LIFT_STEPS[unit];
+  const held = Number(weightText(heldKg, unit));
+  const to = held + (!oneHand && held >= from ? big : small) * (double ? 2 : 1);
+  return unit === 'lbs' ? to / 2.2046226218 : to;
+}
+
 /** Weights are kept to two decimals, so this is "the same weight" */
 const sameWeight = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
 
 /**
  * What to do with the weight today, as one line above the sets, for an
  * exercise the coach turned the target on for (weighted exercises only).
- * One of two things:
+ * One of two things, both ending in the coach's "Go to failure on every set.":
  *
  *   "Stay at 22.5 kg until you breach 10 reps."
- *   "Go heavier than 22.5 kg today. If a set drops under 8 reps, do the rest at 22.5 kg."
+ *   "Go up to 25 kg. If a set drops under 8 reps, do the rest at 22.5 kg."
  *
- * and, once a heavier weight has been tried (or the coach planned one), the
- * second with that weight named:
- *
- *   "Start at 25 kg. If a set drops under 8 reps, do the rest at 22.5 kg."
+ * The weight to go up to is one the client has already tried or the coach
+ * planned; otherwise it is one step up (LIFT_STEPS): the small step under
+ * 30 kg or for a weight held in one hand, the big one from 30 kg. Two steps
+ * when last time every set was 2 or more reps past the top.
  *
  * Nothing is stored: the line is read off what the client has lifted, every
  * time. `workouts` is every earlier workout that counts for this exercise,
@@ -441,16 +461,16 @@ const sameWeight = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
  * workout. It never comes down by itself: a lighter day, or fewer reps,
  * changes nothing. Going heavier is earned at that weight by every set at
  * the top of the rep range, or by one set past the top with the rest in
- * range, and once earned it stays earned. From then the line says to go
- * heavier, until a workout has every set at the new weight, which then
- * becomes the weight held. No rep goals per set, and no number for "heavier"
- * until the client has picked one. A first time has no line (null), and so
+ * range, and once earned it stays earned. From then the line says to go up,
+ * until a workout has every set at the new weight, which then becomes the
+ * weight held. No rep goals per set. A first time has no line (null), and so
  * does a plan with a different weight on each set.
  */
 export function targetNote(
-  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'auto_target'>,
+  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'auto_target'> & { name?: string | null },
   workouts: { sets: HistorySet[] }[] | null | undefined,
-  unit: WeightUnit = 'kg'
+  unit: WeightUnit = 'kg',
+  equipment?: Equipment | null
 ): string | null {
   if (block.auto_target !== true || block.kind !== 'weight_reps' || block.sets.length === 0) return null;
   const planned = block.sets.length;
@@ -499,11 +519,17 @@ export function targetNote(
   const kg = (n: number) => `${weightText(n, unit)} ${unit}`;
   const oneRange = tops.every((t) => t === tops[0]) && bottoms.every((b) => b === bottoms[0]);
   if (!earned && !above(heaviest(last)) && !above(planWeight)) {
-    return `Stay at ${kg(held)} until you breach ${oneRange ? plural(tops[0] ?? 0, 'rep') : 'the top of the rep range'}.`;
+    return `Stay at ${kg(held)} until you breach ${oneRange ? plural(tops[0] ?? 0, 'rep') : 'the top of the rep range'}. ${TO_FAILURE}`;
   }
   const under = oneRange ? `under ${plural(bottoms[0] ?? 0, 'rep')}` : 'under its rep range';
-  const start = next > 0 ? `Start at ${kg(next)}.` : `Go heavier than ${kg(held)} today.`;
-  return `${start} If a set drops ${under}, do the rest at ${kg(held)}.`;
+  // Well past it: last time every set was at the weight held, 2 or more over the top
+  const smashed =
+    everySet(last) &&
+    !above(heaviest(last)) &&
+    lightest(last) >= held - 0.005 &&
+    last.every((s) => (s.reps ?? 0) >= (tops[s.set_index] ?? 0) + 2);
+  const to = next > 0 ? next : stepUp(held, unit, oneHanded(block.name, equipment), smashed);
+  return `Go up to ${kg(to)}. If a set drops ${under}, do the rest at ${kg(held)}. ${TO_FAILURE}`;
 }
 
 /** Where an exercise's target stands across a program's workouts: on every
@@ -670,13 +696,14 @@ export function targetAsk(
   context: TargetContext,
   sessions: ProgressSession[],
   lastNote: TargetNote | null | undefined,
-  unit: WeightUnit
+  unit: WeightUnit,
+  equipment?: Equipment | null
 ) {
   return {
     exercise_id: exerciseId,
     name,
     plan: planLine(context.block, unit),
-    usual_line: targetNote({ ...context.block, auto_target: true }, context.past, unit),
+    usual_line: targetNote({ ...context.block, auto_target: true }, context.past, unit, equipment),
     ...(lastNote ? { last_written_target: { text: lastNote.text, on: lastNote.on } } : {}),
     workouts: sessions.slice(-ASK_WORKOUTS).map((s) => ({
       date: s.date,
