@@ -23,10 +23,11 @@ HOW TO SPLIT THE LOG INTO ITEMS
 
 HOW MUCH (the portion)
 Work down this list, stop at the first that applies, and write which one it was in amount_from:
-1. "client": the client gave an amount for this food. A count, weight, volume, container, size or fraction all count ("2 rotis", "150 g", "1 katori", "half plate", "small bowl", "a handful", "3/4th medu vada"). Use exactly that. Respect fractions and words like small, big and half. A weight is the cooked weight unless they say raw, dry or uncooked; then use raw values.
-2. "photo": the note gives no amount for this food, but the photo shows it. Judge the amount from the plate, bowl, spoon or hand in it.
-3. "unit": no amount and no photo, but the food comes in ones and the client named one ("a banana", "samosa", "cappuccino", "protein bar", "burrito"). Count one.
-4. "guess": none of the above. A loose or cooked food with nothing to go on ("dal", "rice", "sabzi", "curry", "salad", "pasta", "nuts"), or only a vague word such as some, a little or a bit. Still estimate one ordinary serving for an adult and say that it was assumed.
+1. "client": the client gave a measured amount for this food: a weight, a volume, or a cup, tablespoon, teaspoon or scoop ("150 g", "200 ml", "1 cup", "2 tbsp", "1 scoop"). Use exactly that, whatever the photo shows. A weight is the cooked weight unless they say raw, dry or uncooked; then use raw values.
+2. "photo": the photo shows this food. Judge the amount from the photo itself: how big the plate, bowl, glass, spoon, hand or piece is, and how full or heaped it is. Words such as katori, bowl, plate, glass, serving, handful, small, big or half are not measures, so the photo decides and those words do not: a katori that is half full in the photo is half a katori, even when the note says "1 katori". A count the client gave ("2 rotis", "3 idlis") stays, and the photo sets how big each one is. If the note says they had only a part of what the photo shows ("ate half of this", "shared it with one more", "2 of these"), take that part. If the photo shows a cooking pot, a shared serving dish or a pack rather than their own helping, it cannot show how much they had: go to the next step.
+3. "client": the client gave any other amount for this food, and there is no photo of it. A count, container, size or fraction all count ("2 rotis", "1 katori", "half plate", "small bowl", "a handful", "3/4th medu vada"). Use exactly that, at the typical amounts below. Respect fractions and words like small, big and half.
+4. "unit": no amount and no photo, but the food comes in ones and the client named one ("a banana", "samosa", "cappuccino", "protein bar", "burrito"). Count one.
+5. "guess": none of the above. A loose or cooked food with nothing to go on ("dal", "rice", "sabzi", "curry", "salad", "pasta", "nuts"), or only a vague word such as some, a little or a bit. Still estimate one ordinary serving for an adult and say that it was assumed.
 Be honest about amount_from. The app may ask the client how much they had instead of logging a guess, so never call a guess anything else.
 Typical amounts: 1 roti or phulka 30 to 40 g, 1 paratha 80 to 100 g, 1 katori of dal or sabzi 150 to 180 g, 1 cup of cooked rice 150 to 160 g, 1 idli 40 g, 1 plain dosa 80 to 100 g, 1 egg 50 g, 1 slice of bread 30 g, 1 scoop of protein powder 30 g, 1 tablespoon 15 g, 1 teaspoon 5 g.
 Write the portion in plain words, with grams or millilitres when that helps: "1 katori, about 180 g".
@@ -53,7 +54,7 @@ THE NUMBERS
 - Do not pad. Being generous is allowed only where the lists above say so.
 
 WHAT TO WRITE IN "assumed"
-One short plain sentence saying what you had to assume for this item, for the client to read: "Oil not mentioned, assumed 1 tsp." or "Size not given, assumed 1 medium bowl." or "Bought out, assumed restaurant style." If you assumed nothing, leave it empty. Do not explain your method, and do not repeat the portion.
+One short plain sentence saying what you had to assume for this item, for the client to read: "Oil not mentioned, assumed 1 tsp." or "Size not given, assumed 1 medium bowl." or "Bought out, assumed restaurant style." When the photo gave a different amount from the words in the note, say what the photo showed: "The katori looked about half full in the photo." If you assumed nothing, leave it empty. Do not explain your method, and do not repeat the portion.
 
 NAMES
 Short, the way the client would say it, with the count when there is one: "2 rotis", "Dal tadka", "Grilled chicken breast", "Masala chai, no sugar". Capitalise the first word only. Keep brand names the client wrote. Do not invent a brand.

@@ -663,6 +663,25 @@ test('OpenAI: cut off, refused, failed and empty replies are reported, never gue
   assert.deepEqual(readOpenAIReply(null), { ok: false, why: 'empty reply' });
 });
 
+// ---------- how much: the photo and the client's words ----------
+
+test('with the food in the photo, the photo sets the amount unless the client measured it', () => {
+  const rules = PLATE_PROMPT.split('HOW MUCH (the portion)')[1].split('OIL, GHEE AND BUTTER')[0];
+  const measured = rules.indexOf('1. "client": the client gave a measured amount');
+  const photo = rules.indexOf('2. "photo": the photo shows this food');
+  const words = rules.indexOf('3. "client": the client gave any other amount for this food, and there is no photo of it');
+  // A weight, a volume or a standard measure wins over the photo
+  assert.ok(measured >= 0 && photo > measured, 'a measured amount comes first');
+  assert.match(rules.slice(measured, photo), /"150 g", "200 ml", "1 cup", "2 tbsp", "1 scoop"/);
+  // A katori, a bowl or a serving is sized from the photo, not from the word
+  assert.match(rules.slice(photo), /katori, bowl, plate, glass, serving, handful, small, big or half are not measures/);
+  // With no photo of the food, the client's words stand as before
+  assert.ok(words > photo, 'words with no photo come after the photo');
+  assert.match(rules, /1 katori of dal or sabzi 150 to 180 g/);
+  // The answer still names one of the same four sources
+  assert.deepEqual(PLATE_SCHEMA.properties.items.items.properties.amount_from.enum, ['client', 'photo', 'unit', 'guess']);
+});
+
 // ---------- saturated fat ----------
 
 test('saturated fat is asked for with every food, after its fat', () => {
