@@ -98,6 +98,17 @@ const invokeFunction = async <T>(functionName: string, body: any, hasRetried = f
 
 export const api = {
   // ============================================
+  // WORKOUT TARGETS (Claude)
+  // ============================================
+
+  /**
+   * Drafts a client's workout targets, for the coach's "Reset targets"
+   * button (staff only). Nothing is saved: the coach's Save does that.
+   */
+  writeTargets: (input: { unit: string; today: string; exercises: unknown[] }) =>
+    invokeFunction<{ targets: { exercise_id: string; target: string }[] }>('write-targets', input),
+
+  // ============================================
   // FOOD ANALYSIS (OpenAI GPT-4o)
   // ============================================
 

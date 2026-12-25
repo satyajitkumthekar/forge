@@ -59,6 +59,11 @@ import {
   targetNote,
   programTargets,
   withTargets,
+  withTargetNotes,
+  liveTargetNote,
+  programNotes,
+  targetContext,
+  targetAsk,
   tidySupersets,
   clockText,
   NAMED_REST,
@@ -811,4 +816,72 @@ test('switching a target changes every weighted line of that exercise and nothin
 test('a superset says to alternate, with its rest', () => {
   assert.equal(supersetHow(namedRestText('primary')), 'Alternate the exercises, one set of each in turn. Rest 2 min 30 sec after every set.');
   assert.equal(supersetHow(null), 'Alternate the exercises, one set of each in turn. Rest after every set.');
+});
+
+// ============================================
+// A TARGET IN THE COACH'S WORDS
+// ============================================
+
+const note = (extra = {}) => ({ text: 'Own it at 60 kg.', on: '2026-12-10', after: '2026-12-07', for: 'me', ...extra });
+
+test('a written target stands until the exercise has been done again', () => {
+  assert.equal(liveTargetNote(note(), 'me', '2026-12-07').text, 'Own it at 60 kg.');
+  assert.equal(liveTargetNote(note(), 'me', '2026-12-09'), null);
+  // Never done when written: the first workout with it is the note's turn
+  assert.equal(liveTargetNote(note({ after: null }), 'me', null).on, '2026-12-10');
+  assert.equal(liveTargetNote(note({ after: null }), 'me', '2026-12-11'), null);
+});
+
+test('a written target copied to another client never shows', () => {
+  assert.equal(liveTargetNote(note(), 'someone else', '2026-12-07'), null);
+  assert.equal(liveTargetNote(null, 'me', null), null);
+});
+
+test('saving a written target turns the target on for that exercise everywhere', () => {
+  const before = programWorkouts();
+  const after = withTargetNotes(before, new Map([['press', note()], ['plank', note()]]));
+  const presses = after.flatMap((w) => w.blocks).filter((b) => b.exercise_id === 'press');
+  assert.ok(presses.length > 0);
+  assert.ok(presses.every((b) => b.auto_target === true && b.target_note.text === 'Own it at 60 kg.'));
+  // A hold never gets one
+  assert.ok(after.flatMap((w) => w.blocks).every((b) => b.exercise_id !== 'plank' || !b.target_note));
+  assert.equal(programNotes(after, 'me').get('press').on, '2026-12-10');
+  // Another client's words never come back, not even to the AI
+  assert.equal(programNotes(after, 'someone else').size, 0);
+  // Clearing takes the words and leaves the switch
+  const cleared = withTargetNotes(after, new Map([['press', null]]));
+  assert.ok(cleared.flatMap((w) => w.blocks).filter((b) => b.exercise_id === 'press').every((b) => b.auto_target === true && !('target_note' in b)));
+  assert.equal(programNotes(cleared, 'me').size, 0);
+  // Switching off takes the words too
+  const off = withTargets(after, new Map([['press', false]]));
+  assert.ok(off.flatMap((w) => w.blocks).filter((b) => b.exercise_id === 'press').every((b) => !('target_note' in b) && !('auto_target' in b)));
+});
+
+const day = (date, workout, kg, reps) => ({ session_id: date + workout, date, workout, sets: reps.map((r, i) => ({ set_index: i, reps: r, weight_kg: kg, seconds: null })) });
+const twice = [
+  { name: 'Upper A', blocks: [line('a', 'press', 'Press', { sets: [{ reps_min: 8, reps_max: 10 }, { reps_min: 8, reps_max: 10 }, { reps_min: 8, reps_max: 10 }] })] },
+  { name: 'Upper B', blocks: [line('b', 'press', 'Press', { sets: [{ reps_min: 12, reps_max: 15 }, { reps_min: 12, reps_max: 15 }] })] },
+];
+
+test('the coach reads the line of the workout due next', () => {
+  const sessions = [day('2026-12-01', 'Upper B', 40, [12, 12]), day('2026-12-04', 'Upper A', 60, [10, 9, 8])];
+  const context = targetContext('press', twice, sessions, '2026-12-01');
+  assert.equal(context.block.key, 'b');
+  assert.equal(context.lastDone, '2026-12-04');
+  assert.deepEqual(context.past.map((s) => s.date), ['2026-12-01']);
+  // A workout not done since the program began goes by last time
+  assert.deepEqual(targetContext('press', twice, sessions, '2026-12-03').past.map((s) => s.date), ['2026-12-04']);
+  assert.equal(targetContext('squat', twice, [], '2026-12-01'), null);
+});
+
+test('the AI is sent the plan, the app line and the last six workouts, and nothing about who', () => {
+  const sessions = Array.from({ length: 8 }, (_, i) => day(`2026-12-0${i + 1}`, 'Upper A', 60, [10, 9, 8]));
+  const context = targetContext('press', twice.slice(0, 1), sessions, '2026-12-01');
+  const ask = targetAsk('press', 'Press', context, sessions, note(), 'kg');
+  assert.equal(ask.usual_line, 'Stay at 60 kg until you breach 10 reps.');
+  assert.equal(ask.workouts.length, 6);
+  assert.equal(ask.workouts[0].date, '2026-12-03');
+  assert.deepEqual(ask.workouts[0].sets, ['60 kg × 10', '60 kg × 9', '60 kg × 8']);
+  assert.deepEqual(ask.last_written_target, { text: 'Own it at 60 kg.', on: '2026-12-10' });
+  assert.equal(JSON.stringify(ask).includes('"for"'), false);
 });
