@@ -37,13 +37,12 @@ import { useSwipePages } from '@/lib/swipe-pages';
 import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
 import {
   addDays,
-  DAYS_AHEAD,
-  DAYS_BACK,
   dayShort,
   inPieces,
   programOn,
   relativeDay,
   trainingErrorMessage,
+  WEEKS_BACK,
   weekOfLabel,
   weekStartOf,
 } from '@/utils/training';
@@ -90,10 +89,10 @@ function ProgramScreen() {
   const [adding, setAdding] = useState<string | null>(null);
   const [cardio, setCardio] = useState<{ date: string; target: number | null; logged: number | null } | null>(null);
   const [progressKey, setProgressKey] = useState(0);
-  // How many days back Calendar goes
-  const [daysBack, setDaysBack] = useState(DAYS_BACK);
-  const backRef = useRef(daysBack);
-  backRef.current = daysBack;
+  // How many weeks back Calendar goes
+  const [weeksBack, setWeeksBack] = useState(WEEKS_BACK);
+  const backRef = useRef(weeksBack);
+  backRef.current = weeksBack;
   const latest = useRef(0);
   const weekRef = useRef(weekStart);
   weekRef.current = weekStart;
@@ -110,10 +109,10 @@ function ProgramScreen() {
       try {
         // With this week or the next comes all that Calendar shows; a week
         // further back is for Day alone
-        const now = appToday();
-        const near = start >= weekStartOf(now);
-        const from = near ? addDays(now, -DAYS_BACK) : start;
-        const older = near && back > DAYS_BACK ? inPieces(addDays(now, -back), addDays(from, -1)) : [];
+        const thisWeek = weekStartOf(appToday());
+        const near = start >= thisWeek;
+        const from = near ? addDays(thisWeek, -7 * WEEKS_BACK) : start;
+        const older = near && back > WEEKS_BACK ? inPieces(addDays(thisWeek, -7 * back), addDays(from, -1)) : [];
         const [main, ...before] = await Promise.all([
           db.training.getRange(userId, from, addDays(start, WINDOW_DAYS)),
           ...older.map((piece) => db.training.getRange(userId, piece.from, piece.to)),
@@ -121,7 +120,7 @@ function ProgramScreen() {
         if (request !== latest.current) return;
         const data = { ...main, sessions: [...before.flatMap((b) => b.sessions), ...main.sessions] };
         setRange(data);
-        setDaysBack(back);
+        setWeeksBack(back);
         setCached(CACHE_KEYS.trainingWeek(start), data, RANGE_TTL);
       } catch (err) {
         if (request !== latest.current) return;
@@ -401,10 +400,9 @@ function ProgramScreen() {
           {view === 'calendar' && (range || !error) && (
             <TrainCalendar
               sessions={range?.sessions ?? null}
-              from={addDays(today, -daysBack)}
-              to={addDays(today, DAYS_AHEAD)}
+              weeksBack={weeksBack}
               today={today}
-              onEarlier={() => load(weekRef.current, backRef.current + 7)}
+              onEarlier={() => load(weekRef.current, backRef.current + 1)}
               onOpen={(session) => openLogger(session)}
               onStart={(session) => openLogger(session, true)}
               onDrop={dropOn}

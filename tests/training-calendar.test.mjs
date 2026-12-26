@@ -8,35 +8,19 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarWeeks, inPieces, startsToday, weekName } from '../utils/training.ts';
+import { calendarWeeks, inPieces, startsToday, weekName, WEEKS_BACK } from '../utils/training.ts';
 
 const SAT = '2026-12-26';
 
-test('7 days either side of a Saturday are three weeks, the outer two cut short', () => {
-  const weeks = calendarWeeks('2026-12-19', '2027-01-02');
-  assert.deepEqual(
-    weeks.map((w) => [w.start, w.dates.length, w.dates[0], w.dates[w.dates.length - 1]]),
-    [
-      ['2026-12-14', 2, '2026-12-19', '2026-12-20'],
-      ['2026-12-21', 7, '2026-12-21', '2026-12-27'],
-      ['2026-12-28', 6, '2026-12-28', '2027-01-02'],
-    ]
-  );
+test('it opens on last week, this week and the next, whatever day it is', () => {
+  const weeks = ['2026-12-14', '2026-12-21', '2026-12-28'];
+  assert.deepEqual(calendarWeeks('2026-12-21', WEEKS_BACK), weeks);
+  assert.deepEqual(calendarWeeks(SAT, WEEKS_BACK), weeks);
+  assert.deepEqual(calendarWeeks('2026-12-27', WEEKS_BACK), weeks);
 });
 
-test('from a Monday they start and end on one', () => {
-  const weeks = calendarWeeks('2026-12-21', '2027-01-04');
-  assert.deepEqual(weeks.map((w) => w.dates.length), [7, 7, 1]);
-});
-
-test('7 days more fill up the first week and start one before it', () => {
-  const weeks = calendarWeeks('2026-12-12', '2027-01-02');
-  assert.deepEqual(weeks.map((w) => [w.start, w.dates.length]), [
-    ['2026-12-07', 2],
-    ['2026-12-14', 7],
-    ['2026-12-21', 7],
-    ['2026-12-28', 6],
-  ]);
+test('7 days more are one week further back, and no further ahead', () => {
+  assert.deepEqual(calendarWeeks(SAT, WEEKS_BACK + 1), ['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28']);
 });
 
 test('only the weeks around today have a name', () => {

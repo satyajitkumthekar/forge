@@ -137,28 +137,13 @@ export const relativeDay = (ymd: string, today: string): string => {
 // CALENDAR
 // ============================================
 
-/** It opens on this many days back and ahead. Back goes further, one week at a time; ahead doesn't. */
-export const DAYS_BACK = 7;
-export const DAYS_AHEAD = 7;
+/** It opens on last week, this week and the next. Back goes further, one week at a time; ahead doesn't. */
+export const WEEKS_BACK = 1;
+const WEEKS_AHEAD = 1;
 
-export interface CalendarWeek {
-  /** Its Monday */
-  start: string;
-  /** The days of it that are shown: the first and last week can be cut short */
-  dates: string[];
-}
-
-/** The days from one to another, in weeks that start on Monday */
-export function calendarWeeks(from: string, to: string): CalendarWeek[] {
-  const weeks: CalendarWeek[] = [];
-  for (let date = from; date <= to; date = addDays(date, 1)) {
-    const start = weekStartOf(date);
-    const last = weeks[weeks.length - 1];
-    if (last?.start === start) last.dates.push(date);
-    else weeks.push({ start, dates: [date] });
-  }
-  return weeks;
-}
+/** The Mondays of the weeks shown, oldest first */
+export const calendarWeeks = (today: string, back: number): string[] =>
+  Array.from({ length: back + 1 + WEEKS_AHEAD }, (_, i) => addDays(weekStartOf(today), 7 * (i - back)));
 
 /** What a week near today is called; null further back, where its dates say it */
 export function weekName(start: string, today: string): string | null {

@@ -1,6 +1,6 @@
 /**
  * Hold and drag: hold a finger on something for a moment and it lifts, then
- * follows the finger up and down to another day. A mouse lifts it by pressing and moving.
+ * follows the finger to another day. A mouse lifts it by pressing and moving.
  * Near the top or bottom edge the page scrolls by itself, so a day further
  * away can be reached. A short touch stays a tap, and a finger that moves
  * before it lifts is scrolling or swiping as always.
@@ -23,6 +23,9 @@ const MOUSE_SLOP = 5;
 /** This close to an edge the page scrolls, faster the closer (once moved towards it) */
 const EDGE_ZONE = 72;
 const EDGE_SPEED = 13;
+/** Room around the words of what is up, and between it and the side of the screen */
+const GHOST_PAD = 10;
+const EDGE_GAP = 4;
 
 interface HoldDragEvents {
   /** What is up and the day it is over; nulls once it is down */
@@ -39,7 +42,19 @@ export const scrollerOf = (el: HTMLElement | null): HTMLElement | null => {
 
 export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEvents): () => void {
   let press: { el: HTMLElement; x: number; y: number; timer: number } | null = null;
-  let held: { id: string; ghost: HTMLElement; y: number; toY: number; day: string | null; frame: number } | null = null;
+  let held: {
+    id: string;
+    ghost: HTMLElement;
+    /** Where the ghost sat as it lifted */
+    left: number;
+    width: number;
+    x: number;
+    y: number;
+    toX: number;
+    toY: number;
+    day: string | null;
+    frame: number;
+  } | null = null;
   /** The click a mouse makes as it lets go is not a tap */
   let dropped = false;
 
@@ -48,13 +63,13 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
     press = null;
   };
 
-  /** The day at this height: the one it is on, else the nearest */
-  const dayAt = (y: number): string | null => {
+  /** The day at this point: the one it is on, else the nearest */
+  const dayAt = (x: number, y: number): string | null => {
     let best: string | null = null;
     let gap = Infinity;
     root.querySelectorAll<HTMLElement>('[data-day]').forEach((el) => {
       const box = el.getBoundingClientRect();
-      const away = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+      const away = Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
       if (away < gap) {
         gap = away;
         best = el.dataset.day ?? null;
@@ -66,8 +81,10 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
   const place = () => {
     const h = held;
     if (!h) return;
-    h.ghost.style.transform = `translate3d(0, ${h.toY - h.y}px, 0)`;
-    const day = dayAt(h.toY);
+    // It stays on the screen, also when the finger is at its side
+    const left = Math.max(EDGE_GAP, Math.min(h.left + h.toX - h.x, window.innerWidth - h.width - EDGE_GAP));
+    h.ghost.style.transform = `translate3d(${left - h.left}px, ${h.toY - h.y}px, 0)`;
+    const day = dayAt(h.toX, h.toY);
     if (day === h.day) return;
     h.day = day;
     onHold(h.id, day);
@@ -80,6 +97,10 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
     if (!p || !id) return;
     const box = p.el.getBoundingClientRect();
     const looks = getComputedStyle(p.el);
+    // As wide as a day at most. One that fills the page lifts under the finger.
+    const width = Math.min(box.width + 2 * GHOST_PAD, root.clientWidth / 2);
+    const spare = box.width + 2 * GHOST_PAD - width;
+    const left = box.left - GHOST_PAD + Math.max(0, Math.min(p.x - box.left - width / 2, spare));
     const ghost = p.el.cloneNode(true) as HTMLElement;
     ghost.removeAttribute('data-hold');
     ghost.setAttribute('data-held', '');
@@ -87,11 +108,11 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
     ghost.setAttribute('inert', '');
     Object.assign(ghost.style, {
       position: 'fixed',
-      left: `${box.left - 10}px`,
-      top: `${box.top}px`,
-      width: `${box.width + 20}px`,
-      height: `${box.height}px`,
-      padding: '0 10px',
+      left: `${left}px`,
+      top: `${box.top - 4}px`,
+      width: `${width}px`,
+      minHeight: '0',
+      padding: `8px ${GHOST_PAD}px`,
       margin: '0',
       zIndex: '45',
       pointerEvents: 'none',
@@ -102,7 +123,7 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
       boxShadow: 'var(--shadow-overlay)',
     });
     document.body.appendChild(ghost);
-    held = { id, ghost, y: p.y, toY: p.y, day: null, frame: 0 };
+    held = { id, ghost, left, width, x: p.x, y: p.y, toX: p.x, toY: p.y, day: null, frame: 0 };
     tick();
     place();
 
@@ -143,8 +164,9 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
     const el = target instanceof Element ? target.closest<HTMLElement>('[data-hold]') : null;
     if (el && root.contains(el)) press = { el, x, y, timer: window.setTimeout(lift, HOLD_MS) };
   };
-  const follow = (y: number) => {
+  const follow = (x: number, y: number) => {
     if (!held) return;
+    held.toX = x;
     held.toY = y;
     place();
   };
@@ -165,7 +187,7 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
       // Ours: the page neither scrolls nor swipes to the next section
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
-      follow(clientY);
+      follow(clientX, clientY);
     } else if (strayed(clientX, clientY, TOUCH_SLOP)) letGo();
   };
   const onTouchEnd = (e: TouchEvent) => {
@@ -182,7 +204,7 @@ export function attachHoldDrag(root: HTMLElement, { onHold, onDrop }: HoldDragEv
 
   const onMouseMove = (e: MouseEvent) => {
     if (strayed(e.clientX, e.clientY, MOUSE_SLOP)) lift();
-    follow(e.clientY);
+    follow(e.clientX, e.clientY);
   };
   const onMouseUp = () => {
     window.removeEventListener('mousemove', onMouseMove);
