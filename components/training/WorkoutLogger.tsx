@@ -1485,15 +1485,22 @@ function PlusIcon() {
 const VIDEO_LIBRARY = 693813;
 
 /**
- * The exercise's form video, at the top of How to do it. It is filmed upright,
- * so it is kept narrow enough for the words to start on the same screen.
- * Nothing is fetched until How to do it is opened, and nothing plays until
- * the client presses play.
+ * The exercise's form video, at the top of How to do it. On a phone it is as
+ * wide as the words under it. It is filmed upright, so on a big screen it is as
+ * wide as it can be with the whole video on screen, and never under 300px:
+ * narrower than that, the player's own row of buttons is cut off. Nothing is
+ * fetched until How to do it is opened, and nothing plays until the client
+ * presses play.
  */
 function ExerciseVideo({ videoId, name }: { videoId: string; name: string }) {
   const [ready, setReady] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  // Its buttons are along its bottom edge: bring them out from under Finish workout
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }, []);
   return (
-    <div className="relative mt-3.5 mx-auto w-[68%] max-w-[240px] aspect-[9/16] overflow-hidden rounded-card bg-paper-inset">
+    <div ref={box} className="relative mt-3.5 scroll-my-3 mx-auto w-full md:max-w-[clamp(300px,calc((100dvh-12rem)*9/16),420px)] aspect-[9/16] overflow-hidden rounded-card bg-paper-inset">
       {!ready && <Skeleton className="absolute inset-0" />}
       <iframe
         src={`https://iframe.mediadelivery.net/embed/${VIDEO_LIBRARY}/${videoId}?autoplay=false&preload=false&playsinline=true&compactControls=true`}
