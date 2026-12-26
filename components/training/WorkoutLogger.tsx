@@ -39,7 +39,8 @@
  * nothing is held back to retry later. A future workout opens as a preview
  * ("Move to today" moves it); a past one that was never started offers the
  * same, and ticking a set logs it on its own day. Finish workout is the one
- * black button.
+ * black button; a workout to do today that was only opened to look at (from
+ * Calendar) says Start workout there until it is pressed or a set is ticked.
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -141,6 +142,8 @@ interface WorkoutLoggerProps {
   /** Another day's workout, opened from Calendar to be done today. It moves to
    *  today with its first tick, so just looking changes nothing. */
   asToday?: boolean;
+  /** Opened with its Start button, so it doesn't ask to be started again */
+  begun?: boolean;
 }
 
 /** What the boxes hold. `kg` is the weight box as typed, in the unit on screen
@@ -210,7 +213,7 @@ interface ExerciseInfo {
   videoId: string | null;
 }
 
-export default function WorkoutLogger({ sessionId, initial, today, programs = [], onClose, onMove, asToday = false }: WorkoutLoggerProps) {
+export default function WorkoutLogger({ sessionId, initial, today, programs = [], onClose, onMove, asToday = false, begun: openedToDo = false }: WorkoutLoggerProps) {
   const [session, setSession] = useState<TrainingSession | null>(initial ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, Typed>>({});
@@ -238,6 +241,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [swapping, setSwapping] = useState<WorkoutBlock | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<WorkoutBlock | null>(null);
   const [pastChoice, setPastChoice] = useState(false);
+  const [begun, setBegun] = useState(openedToDo);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'finish' | 'keep' | 'close' | 'remove' | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -516,6 +520,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const readOnly = isFuture || isRemoved || locked;
   const neverStarted = session.status === 'planned' && session.sets.length === 0;
   const showPastChoice = !readOnly && !toBeToday && neverStarted && session.session_date < today && !pastChoice;
+  const toStart = !begun && neverStarted && session.blocks.length > 0 && (toBeToday || session.session_date === today);
   const mine = addedByClient(session);
   const subtitle = [dayShort(toBeToday ? today : session.session_date), mine ? 'your own workout' : sessionWeekLabel(session, programs)].filter(Boolean).join(' · ');
   const progress = setProgress(session.blocks, session.sets, extra);
@@ -691,6 +696,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         return { ...s, sets, started_at: s.started_at ?? new Date().toISOString() };
       });
       setPastChoice(true);
+      setBegun(true);
       if (!wasFinished) scheduleAdvance(block.key);
       // A new set starts the rest: its superset's time by name, or the line's own. Not for a
       // walk, a corrected set, another day's workout, or when no set is left to rest for.
@@ -911,6 +917,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   ) : session.status === 'done' ? (
     <Button fullWidth className="min-h-[48px]" onClick={requestClose}>
       Done
+    </Button>
+  ) : toStart ? (
+    <Button fullWidth className="min-h-[48px]" onClick={() => setBegun(true)}>
+      Start workout
     </Button>
   ) : (
     <Button

@@ -85,6 +85,8 @@ function ProgramScreen() {
   const [logger, setLogger] = useState<TrainingSession | null>(null);
   // The open workout is another day's, started from Calendar to be done today
   const [asToday, setAsToday] = useState(false);
+  // Its Start button was already pressed, on Day
+  const [begun, setBegun] = useState(false);
   const [moving, setMoving] = useState<TrainingSession | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [cardio, setCardio] = useState<{ date: string; target: number | null; logged: number | null } | null>(null);
@@ -169,8 +171,9 @@ function ProgramScreen() {
     if (next === 'calendar' && weekStart < now) changeWeek(now);
   };
 
-  const openLogger = (session: TrainingSession, startToday = false) => {
-    setAsToday(startToday);
+  const openLogger = (session: TrainingSession, how: { asToday?: boolean; begun?: boolean } = {}) => {
+    setAsToday(!!how.asToday);
+    setBegun(!!how.begun);
     setLogger(session);
   };
 
@@ -376,6 +379,7 @@ function ProgramScreen() {
                   day={day}
                   today={today}
                   onOpen={(session) => openLogger(session)}
+                  onStart={(session) => openLogger(session, { begun: true })}
                   onMove={setMoving}
                   onRemove={remove}
                   onAddWorkout={setAdding}
@@ -404,7 +408,7 @@ function ProgramScreen() {
               today={today}
               onEarlier={() => load(weekRef.current, backRef.current + 1)}
               onOpen={(session) => openLogger(session)}
-              onStart={(session) => openLogger(session, true)}
+              onStart={(session) => openLogger(session, { asToday: true })}
               onDrop={dropOn}
             />
           )}
@@ -420,6 +424,7 @@ function ProgramScreen() {
           initial={logger}
           today={today}
           asToday={asToday}
+          begun={begun}
           programs={programs}
           onMove={setMoving}
           onClose={(changed) => {

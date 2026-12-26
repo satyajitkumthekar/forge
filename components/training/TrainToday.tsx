@@ -27,6 +27,8 @@ interface TrainTodayProps {
   day: string;
   today: string;
   onOpen: (session: TrainingSession) => void;
+  /** The day's workout, opened with its own Start (or Continue) button */
+  onStart: (session: TrainingSession) => void;
   onMove: (session: TrainingSession) => void;
   /** Resolves true once it's off the day */
   onRemove: (session: TrainingSession) => Promise<boolean>;
@@ -38,7 +40,7 @@ interface TrainTodayProps {
   onRemoveHabit: (habit: DueHabit) => void;
 }
 
-export default function TrainToday({ range, day, today, onOpen, onMove, onRemove, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
+export default function TrainToday({ range, day, today, onOpen, onStart, onMove, onRemove, onAddWorkout, onCardio, onTickHabit, onRemoveHabit }: TrainTodayProps) {
   const [confirmRemove, setConfirmRemove] = useState<TrainingSession | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -105,7 +107,7 @@ export default function TrainToday({ range, day, today, onOpen, onMove, onRemove
         </Card>
       ) : (
         <div className="space-y-2.5">
-          {main && <MainWorkout session={main} onOpen={onOpen} menu={menuFor(main)} />}
+          {main && <MainWorkout session={main} onOpen={onStart} menu={menuFor(main)} />}
           {others.map((session) => (
             <Card key={session.id} className="overflow-hidden">
               <SessionRow session={session} state={stateWord(session, today)} onOpen={onOpen} menu={menuFor(session)} />
