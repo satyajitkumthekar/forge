@@ -6,6 +6,7 @@
 
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { noteFileName } from '../utils/voice';
 import { ProgressReader, type AnalysisProgress, type AnalysisResult } from '../utils/plate';
 
 /**
@@ -186,6 +187,23 @@ export const api = {
     }
     // The connection closed before the plate arrived
     throw new Error(ANALYSIS_LOST_MESSAGE);
+  },
+
+  /**
+   * Writes down a voice note about food. The words go in the food box to be
+   * checked and sent like typed ones; the sound is not kept anywhere.
+   */
+  writeDown: async (note: Blob): Promise<string> => {
+    const form = new FormData();
+    form.append('note', note, noteFileName(note.type));
+    try {
+      const { text } = await invokeFunction<{ text: string }>('transcribe-food', form);
+      return text;
+    } catch (err) {
+      // No signal, or no answer: the library's own words mean nothing to a client
+      const message = err instanceof Error ? err.message : '';
+      throw new Error(!message || /edge function/i.test(message) ? 'Could not write that down just now. Please try again.' : message);
+    }
   },
 
   /**
