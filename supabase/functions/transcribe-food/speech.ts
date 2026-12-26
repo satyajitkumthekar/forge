@@ -5,7 +5,7 @@
 
 export const MODEL = 'gpt-transcribe';
 
-/** A minute of speech is about 350 KB; this leaves room for phones that send more */
+/** A minute of speech is about 350 KB from Chrome and 1.2 MB from an iPhone; this leaves room above both */
 export const MAX_NOTE_BYTES = 4_000_000;
 /** Under this there is no sound in the file */
 export const MIN_NOTE_BYTES = 200;
