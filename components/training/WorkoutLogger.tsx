@@ -10,8 +10,8 @@
  * next unfinished one opens. Finished ones fold to a tick and their top set;
  * the rest show their plan. An open exercise has its plan in one line and
  * two tabs: Sets (best set before today, the set table, Add set) and How to
- * do it (space for a future video, numbered steps, the tempo in words, body
- * part and equipment).
+ * do it (numbered steps, the tempo in words, body part and equipment, then the
+ * form video).
  *
  * The boxes of a set that isn't ticked yet show, faintly, what that set was
  * last time (weight and reps, the same numbers as the "Last time" column):
@@ -1041,7 +1041,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const where = [info?.bodyPart, info?.equipment].filter(Boolean).join(' · ');
     return (
       <div className="pb-2">
-        {info?.videoId && <ExerciseVideo key={info.videoId} videoId={info.videoId} name={block.name} />}
         {steps.length > 0 ? (
           <div className="mt-3.5">
             {named && <div className={partLabel}>Technique</div>}
@@ -1076,16 +1075,17 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         ) : named ? null : (
           <p className="mt-3.5 text-[13px] text-ink-muted">No steps written for this one yet.</p>
         )}
-        {/* Tempo: this line's own words first, then its tempo boxes, then the exercise's usual one */}
+        {/* Tempo: this line's own words first, then its tempo boxes, then the exercise's usual one.
+            Bolder than the rest: the videos never say it, so here is the only place to find it. */}
         {block.tempo && !own.tempo && !named ? (
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink tabular-nums">
             <span className="text-ink-muted">Tempo {tempoCode(block.tempo)}: </span>
-            {tempoSentence(block.tempo)}.
+            <span className="font-semibold">{tempoSentence(block.tempo)}.</span>
           </p>
         ) : own.tempo || block.tempo || how.tempo ? (
           <div className="mt-3.5">
             <div className={partLabel}>Tempo</div>
-            <p className={`${partText} tabular-nums`}>{own.tempo || (block.tempo ? `${tempoSentence(block.tempo)}.` : how.tempo)}</p>
+            <p className={`${partText} font-semibold tabular-nums`}>{own.tempo || (block.tempo ? `${tempoSentence(block.tempo)}.` : how.tempo)}</p>
           </div>
         ) : null}
         {how.attention && (
@@ -1110,6 +1110,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           </p>
         )}
         {where && <p className="mt-2.5 text-xs text-ink-muted">{where}</p>}
+        {info?.videoId && <ExerciseVideo key={info.videoId} videoId={info.videoId} name={block.name} />}
       </div>
     );
   };
@@ -1485,8 +1486,8 @@ function PlusIcon() {
 const VIDEO_LIBRARY = 693813;
 
 /**
- * The exercise's form video, at the top of How to do it. On a phone it is as
- * wide as the words under it. It is filmed upright, so on a big screen it is as
+ * The exercise's form video, under the words of How to do it. On a phone it is
+ * as wide as they are. It is filmed upright, so on a big screen it is as
  * wide as it can be with the whole video on screen, and never under 300px:
  * narrower than that, the player's own row of buttons is cut off. Nothing is
  * fetched until How to do it is opened, and nothing plays until the client
@@ -1494,13 +1495,8 @@ const VIDEO_LIBRARY = 693813;
  */
 function ExerciseVideo({ videoId, name }: { videoId: string; name: string }) {
   const [ready, setReady] = useState(false);
-  const box = useRef<HTMLDivElement | null>(null);
-  // Its buttons are along its bottom edge: bring them out from under Finish workout
-  useEffect(() => {
-    box.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
-  }, []);
   return (
-    <div ref={box} className="relative mt-3.5 scroll-my-3 mx-auto w-full md:max-w-[clamp(300px,calc((100dvh-12rem)*9/16),420px)] aspect-[9/16] overflow-hidden rounded-card bg-paper-inset">
+    <div className="relative mt-3.5 mx-auto w-full md:max-w-[clamp(300px,calc((100dvh-12rem)*9/16),420px)] aspect-[9/16] overflow-hidden rounded-card bg-paper-inset">
       {!ready && <Skeleton className="absolute inset-0" />}
       <iframe
         src={`https://iframe.mediadelivery.net/embed/${VIDEO_LIBRARY}/${videoId}?autoplay=false&preload=false&playsinline=true&compactControls=true`}
