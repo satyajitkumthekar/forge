@@ -24,8 +24,6 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const BITS_PER_SECOND = 48_000;
 /** People tap the tick on their last word, so it listens this much longer */
 const TAIL_MS = 400;
-/** The mic can say it is on before any sound comes through. Waits for that, but no longer than this. */
-const FIRST_SOUND_MS = 600;
 
 export async function startRecording(): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw named('NotSupportedError');
@@ -66,16 +64,6 @@ export async function startRecording(): Promise<Recording> {
     const running = () => recorder.state !== 'inactive';
     recorder.start();
     const startedAt = performance.now();
-
-    // It is recording already, so nothing said during this wait is lost
-    const first = new Float32Array(512);
-    while (meter && performance.now() - startedAt < FIRST_SOUND_MS) {
-      // A meter that will not run says nothing about the mic
-      if (context?.state !== 'running' && performance.now() - startedAt > 250) break;
-      meter.getFloatTimeDomainData(first);
-      if (first.some((sample) => sample !== 0)) break;
-      await pause(20);
-    }
 
     const sound = new Uint8Array(512);
     return {
