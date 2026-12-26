@@ -3,7 +3,7 @@
  * stop or cancel; the sound stays in memory and is never saved.
  */
 
-import { loudness, recordingKind } from '@/utils/voice';
+import { loudness } from '@/utils/voice';
 
 export interface Recording {
   startedAt: number;
@@ -17,8 +17,17 @@ export interface Recording {
 
 const named = (name: string) => Object.assign(new Error(name), { name });
 
-/** Speech needs little: a full minute comes to about 350 KB */
+/** Speech needs little. Chrome keeps to this; iPhones take more, about 1.2 MB for a full minute */
 const BITS_PER_SECOND = 48_000;
+
+/** Whether the browser already says yes to the mic, so it has nothing to ask */
+export async function micAllowed(): Promise<boolean> {
+  try {
+    return (await navigator.permissions.query({ name: 'microphone' as PermissionName })).state === 'granted';
+  } catch {
+    return false;
+  }
+}
 
 export async function startRecording(): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw named('NotSupportedError');
@@ -32,8 +41,8 @@ export async function startRecording(): Promise<Recording> {
   };
 
   try {
-    const mimeType = recordingKind((kind) => MediaRecorder.isTypeSupported(kind));
-    const recorder = new MediaRecorder(stream, { ...(mimeType && { mimeType }), audioBitsPerSecond: BITS_PER_SECOND });
+    // Each browser records in its own kind of sound: iPhones mp4, Chrome webm
+    const recorder = new MediaRecorder(stream, { audioBitsPerSecond: BITS_PER_SECOND });
     const parts: Blob[] = [];
     recorder.ondataavailable = (event) => {
       if (event.data.size) parts.push(event.data);
@@ -69,7 +78,7 @@ export async function startRecording(): Promise<Recording> {
         if (recorder.state !== 'inactive') recorder.stop();
         await ended;
         release();
-        return new Blob(parts, { type: recorder.mimeType || mimeType || 'audio/mp4' });
+        return new Blob(parts, { type: recorder.mimeType || 'audio/mp4' });
       },
       cancel: () => {
         if (recorder.state !== 'inactive') recorder.stop();

@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CANCEL_SLIDE, addSpoken, loudness, micProblem, noteClock, noteFileName, recordingKind, wantsCancel } from '../utils/voice.ts';
+import { CANCEL_SLIDE, addSpoken, loudness, micProblem, noteClock, noteFileName, wantsCancel } from '../utils/voice.ts';
 import { KEYWORDS, MODEL, PROMPT, noteKind, readWords, speechForm } from '../supabase/functions/transcribe-food/speech.ts';
 
 test('what was said goes in an empty box, without its last full stop', () => {
@@ -36,11 +36,11 @@ test('sliding left far enough drops the note, any other way does not', () => {
 });
 
 test('iPhones record mp4, Chrome webm, and the server takes each by its name', () => {
-  assert.equal(recordingKind((kind) => kind === 'audio/mp4'), 'audio/mp4');
-  assert.equal(recordingKind(() => true), 'audio/webm;codecs=opus');
-  assert.equal(recordingKind(() => false), undefined);
   assert.equal(noteFileName('audio/mp4;codecs=mp4a.40.2'), 'note.mp4');
   assert.equal(noteFileName('audio/webm;codecs=opus'), 'note.webm');
+  // As iPhone Safari writes it, with a space
+  assert.equal(noteFileName('audio/mp4; codecs=mp4a.40.2'), 'note.mp4');
+  assert.equal(noteFileName('audio/webm; codecs=opus'), 'note.webm');
   assert.equal(noteFileName(''), 'note.mp4');
   for (const type of ['audio/mp4', 'audio/webm', 'audio/ogg', 'audio/wav', '']) assert.ok(noteKind(noteFileName(type)));
   assert.equal(noteKind('note.exe'), null);

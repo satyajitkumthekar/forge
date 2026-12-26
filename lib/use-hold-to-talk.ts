@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { startRecording, type Recording } from '@/lib/voice-recorder';
+import { micAllowed, startRecording, type Recording } from '@/lib/voice-recorder';
 import { tick } from '@/lib/swipe-engine';
 import { HOLD_HINT, LONGEST_NOTE_MS, SHORTEST_NOTE_MS, micProblem, wantsCancel } from '@/utils/voice';
 
@@ -16,8 +16,9 @@ export type VoiceStage = 'idle' | 'opening' | 'listening' | 'writing';
 
 /**
  * The phone's own question about the mic takes the finger off the button
- * without always saying so. If opening took this long the first time, that
- * question was probably asked, and nobody may be holding any more.
+ * without always saying so. If opening took this long the first time, and
+ * the mic was not allowed already, that question was probably asked, and
+ * nobody may be holding any more. A phone can also just be slow to open it.
  */
 const ASKED_MS = 900;
 
@@ -25,6 +26,7 @@ interface HoldToTalkOptions {
   /** Turns the sound into words */
   write: (note: Blob) => Promise<string>;
   onWords: (words: string) => void;
+  /** What went wrong, or nothing once they try again */
   onProblem: (message: string) => void;
   onHint: (message: string) => void;
 }
@@ -108,10 +110,14 @@ export function useHoldToTalk(options: HoldToTalkOptions) {
       held.current = true;
       fromX.current = x;
       setStage('opening');
+      // Trying again: what went wrong last time is no longer news
+      latest.current.onProblem('');
       const pressedAt = performance.now();
       try {
+        const allowed = micAllowed();
         const note = await startRecording();
-        const asked = !micWorked.current && performance.now() - pressedAt > ASKED_MS;
+        const slow = !micWorked.current && performance.now() - pressedAt > ASKED_MS;
+        const asked = slow && !(await allowed);
         micWorked.current = true;
         // Another press took over, or the page went away
         if (mine !== press.current) {

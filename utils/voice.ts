@@ -12,12 +12,6 @@ export const CANCEL_SLIDE = 80;
 
 export const HOLD_HINT = 'Hold the mic while you talk, then let go.';
 
-/** What phones and browsers record in, best first. iPhones record mp4. */
-const KINDS = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
-
-/** The first kind this browser can record; undefined leaves it to the browser */
-export const recordingKind = (canRecord: (kind: string) => boolean): string | undefined => KINDS.find(canRecord);
-
 /** The name a note is sent under: its ending says what kind of sound it is */
 export const noteFileName = (type: string): string => {
   const kind = type.split(';')[0].trim().toLowerCase();
