@@ -190,6 +190,15 @@ export const api = {
   },
 
   /**
+   * Wakes the function that writes voice notes down, while the person is still
+   * talking: asleep, it takes over a second to start. Whether it worked does
+   * not matter; the note itself is sent either way.
+   */
+  warmVoice: () => {
+    supabase.functions.invoke('transcribe-food', { method: 'GET' }).catch(() => {});
+  },
+
+  /**
    * Writes down a voice note about food. The words go in the food box to be
    * checked and sent like typed ones; the sound is not kept anywhere.
    */

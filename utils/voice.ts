@@ -1,16 +1,12 @@
 /**
- * Voice notes: the small rules behind holding the mic in the food box.
+ * Voice notes: the small rules behind the mic in the food box.
  * No browser and no React in here, so they can be tested on their own.
  */
 
-/** A note stops by itself after this long, finger or no finger */
+/** A note ends by itself after this long, and is written down */
 export const LONGEST_NOTE_MS = 60_000;
-/** Shorter than this was a tap, not someone talking */
+/** Shorter than this was a slip of the finger, not someone talking */
 export const SHORTEST_NOTE_MS = 500;
-/** Slide this far to the left and letting go drops the note */
-export const CANCEL_SLIDE = 80;
-
-export const HOLD_HINT = 'Hold the mic while you talk, then let go.';
 
 /** The name a note is sent under: its ending says what kind of sound it is */
 export const noteFileName = (type: string): string => {
@@ -20,8 +16,6 @@ export const noteFileName = (type: string): string => {
   if (kind === 'audio/wav' || kind === 'audio/x-wav') return 'note.wav';
   return 'note.mp4';
 };
-
-export const wantsCancel = (slid: number): boolean => slid <= -CANCEL_SLIDE;
 
 /** 0:06 */
 export const noteClock = (ms: number): string => {

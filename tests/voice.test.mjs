@@ -1,5 +1,5 @@
 /**
- * Tests for voice notes: the rules behind holding the mic, and what is sent
+ * Tests for voice notes: the rules behind the mic, and what is sent
  * to and read from the speech model. No network, no mic and no keys.
  *
  *   node --test tests/*.test.mjs
@@ -7,8 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CANCEL_SLIDE, addSpoken, loudness, micProblem, noteClock, noteFileName, wantsCancel } from '../utils/voice.ts';
-import { KEYWORDS, MODEL, PROMPT, noteKind, readWords, speechForm } from '../supabase/functions/transcribe-food/speech.ts';
+import { addSpoken, loudness, micProblem, noteClock, noteFileName } from '../utils/voice.ts';
+import { KEYWORDS, MODEL, PROMPT, inHindiLetters, lettersRequest, noteKind, readLetters, readWords, speechForm } from '../supabase/functions/transcribe-food/speech.ts';
 
 test('what was said goes in an empty box, without its last full stop', () => {
   assert.equal(addSpoken('', '2 rotis and a bowl of dal.'), '2 rotis and a bowl of dal');
@@ -23,16 +23,10 @@ test('what was said goes after what was typed, which is never lost', () => {
   assert.equal(addSpoken('2 eggs ', '  '), '2 eggs ');
 });
 
-test('the time held', () => {
+test('the time so far', () => {
   assert.equal(noteClock(0), '0:00');
   assert.equal(noteClock(6400), '0:06');
   assert.equal(noteClock(60_000), '1:00');
-});
-
-test('sliding left far enough drops the note, any other way does not', () => {
-  assert.equal(wantsCancel(-CANCEL_SLIDE), true);
-  assert.equal(wantsCancel(-CANCEL_SLIDE + 1), false);
-  assert.equal(wantsCancel(200), false);
 });
 
 test('iPhones record mp4, Chrome webm, and the server takes each by its name', () => {
@@ -74,4 +68,18 @@ test('the request to the speech model', () => {
 test('the reply is read as words on one line, or as nothing', () => {
   assert.equal(readWords({ text: ' 2 rotis\nand dal ', languages: [] }), '2 rotis and dal');
   for (const odd of [null, {}, { text: 4 }, 'words', { text: ' ' }]) assert.equal(readWords(odd), '');
+});
+
+test('only a note with Hindi letters in it is rewritten', () => {
+  assert.equal(inHindiLetters('Lunch mein 2 roti, crème fraîche, 100g'), false);
+  assert.equal(inHindiLetters('2 रोटी and dal'), true);
+  assert.equal(lettersRequest('2 रोटी').input[0].content[0].text, '2 रोटी');
+});
+
+test('the rewritten note is used only when it is the note', () => {
+  const reply = (text) => ({ output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text }] }] });
+  assert.equal(readLetters(reply(' 2 roti aur\n dal '), 'दो रोटी और दाल'), '2 roti aur dal');
+  assert.equal(readLetters(reply('2 रोटी'), 'दो रोटी'), null);
+  assert.equal(readLetters(reply('A roti is a flatbread. '.repeat(20)), 'दो रोटी'), null);
+  for (const odd of [null, {}, { output: 'x' }, reply(''), { output: [null] }]) assert.equal(readLetters(odd, 'दो रोटी'), null);
 });

@@ -295,6 +295,7 @@ export default function ChatInput({ onFoodsLogged, onAnalyzeStart, onAnalyzeProg
           imageInputId="chat-image-input"
           onImageChange={handleImageChange}
           voice={{
+            warm: api.warmVoice,
             write: (note) => api.writeDown(note),
             onProblem: setError,
           }}
