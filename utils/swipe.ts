@@ -20,7 +20,7 @@ export type SwipeStep = 1 | -1;
 
 export const PAGE_VIEWS: Record<SwipeHref, readonly string[]> = {
   '/': [''],
-  '/train': ['day', 'week', 'progress'],
+  '/train': ['day', 'calendar', 'progress'],
   '/analytics': ['clients', 'library', 'manage'],
 };
 

@@ -134,6 +134,52 @@ export const relativeDay = (ymd: string, today: string): string => {
 };
 
 // ============================================
+// CALENDAR
+// ============================================
+
+/** It opens on this many days back and ahead. Back goes further, one week at a time; ahead doesn't. */
+export const DAYS_BACK = 7;
+export const DAYS_AHEAD = 7;
+
+export interface CalendarWeek {
+  /** Its Monday */
+  start: string;
+  /** The days of it that are shown: the first and last week can be cut short */
+  dates: string[];
+}
+
+/** The days from one to another, in weeks that start on Monday */
+export function calendarWeeks(from: string, to: string): CalendarWeek[] {
+  const weeks: CalendarWeek[] = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const start = weekStartOf(date);
+    const last = weeks[weeks.length - 1];
+    if (last?.start === start) last.dates.push(date);
+    else weeks.push({ start, dates: [date] });
+  }
+  return weeks;
+}
+
+/** What a week near today is called; null further back, where its dates say it */
+export function weekName(start: string, today: string): string | null {
+  const current = weekStartOf(today);
+  if (start === current) return 'This week';
+  if (start === addDays(current, 7)) return 'Next week';
+  return start === addDays(current, -7) ? 'Last week' : null;
+}
+
+/** The server hands over up to 62 days at a time, so a long look back is asked for in pieces */
+const PIECE_DAYS = 56;
+export function inPieces(from: string, to: string): { from: string; to: string }[] {
+  const pieces: { from: string; to: string }[] = [];
+  for (let start = from; start <= to; start = addDays(start, PIECE_DAYS)) {
+    const end = addDays(start, PIECE_DAYS - 1);
+    pieces.push({ from: start, to: end < to ? end : to });
+  }
+  return pieces;
+}
+
+// ============================================
 // PROGRAMS AND SCHEDULING
 // ============================================
 
@@ -458,6 +504,15 @@ export function sessionState(session: Pick<TrainingSession, 'status' | 'session_
   if (session.session_date === today) return 'today';
   if (session.session_date < today) return 'missed';
   return 'planned';
+}
+
+/**
+ * Whether starting this workout from the Calendar does it today: nothing
+ * logged yet, sitting on another day. It moves to today only when its first
+ * set is ticked, so opening it to look changes nothing.
+ */
+export function startsToday(session: Pick<TrainingSession, 'status' | 'sets' | 'session_date'>, today: string): boolean {
+  return session.status === 'planned' && session.sets.length === 0 && session.session_date !== today;
 }
 
 export const STATE_LABELS: Record<SessionState, string> = {

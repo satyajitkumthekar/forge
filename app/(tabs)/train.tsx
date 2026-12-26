@@ -1,7 +1,8 @@
 /**
- * Program (the tab once called Train) - the client's training: Day, Week
- * and Progress. Day opens on today and steps back and forward. Week shows this
- * week and the next, and a day tapped there opens in place.
+ * Program (the tab once called Train) - the client's training: Day, Calendar
+ * and Progress. Day opens on today and steps back and forward. Calendar is the
+ * last 7 days and the next 7 on one page, with more of the past on asking, and
+ * a workout held there can be dragged to another day.
  * Shown as a tab only to clients who have (or had) a program and whom the
  * owner has switched it on for; anyone else who types this page's address is
  * sent back to Track. Track stays the first screen.
@@ -19,7 +20,7 @@ import TopBar from '@/components/nav/TopBar';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import TrainToday from '@/components/training/TrainToday';
-import TrainWeek from '@/components/training/TrainWeek';
+import TrainCalendar from '@/components/training/TrainCalendar';
 import ProgressView from '@/components/training/ProgressView';
 import WorkoutLogger from '@/components/training/WorkoutLogger';
 import MoveSheet from '@/components/training/MoveSheet';
@@ -34,11 +35,22 @@ import { appToday } from '@/utils/date';
 import { useProgramAccess } from '@/utils/tab-bar';
 import { useSwipePages } from '@/lib/swipe-pages';
 import type { ClientProgram, TrainingRange, TrainingSession } from '@/types/training';
-import { addDays, dayShort, programOn, relativeDay, trainingErrorMessage, weekOfLabel, weekStartOf } from '@/utils/training';
+import {
+  addDays,
+  DAYS_AHEAD,
+  DAYS_BACK,
+  dayShort,
+  inPieces,
+  programOn,
+  relativeDay,
+  trainingErrorMessage,
+  weekOfLabel,
+  weekStartOf,
+} from '@/utils/training';
 import type { DueHabit } from '@/utils/training-habits';
 import { addedByClient } from '@/utils/training-workout';
 
-type View = 'day' | 'week' | 'progress';
+type View = 'day' | 'calendar' | 'progress';
 
 /** Three weeks from the Monday: the week on screen plus enough to find what's next */
 const WINDOW_DAYS = 20;
@@ -72,12 +84,16 @@ function ProgramScreen() {
   );
   const [error, setError] = useState<string | null>(null);
   const [logger, setLogger] = useState<TrainingSession | null>(null);
-  // The open workout is another day's, started from Week to be done today
+  // The open workout is another day's, started from Calendar to be done today
   const [asToday, setAsToday] = useState(false);
   const [moving, setMoving] = useState<TrainingSession | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [cardio, setCardio] = useState<{ date: string; target: number | null; logged: number | null } | null>(null);
   const [progressKey, setProgressKey] = useState(0);
+  // How many days back Calendar goes
+  const [daysBack, setDaysBack] = useState(DAYS_BACK);
+  const backRef = useRef(daysBack);
+  backRef.current = daysBack;
   const latest = useRef(0);
   const weekRef = useRef(weekStart);
   weekRef.current = weekStart;
@@ -87,17 +103,25 @@ function ProgramScreen() {
   pickedRef.current = picked;
 
   const load = useCallback(
-    async (start: string) => {
+    async (start: string, back = backRef.current) => {
       if (!userId) return;
       const request = ++latest.current;
       setError(null);
       try {
-        // From this week even when next week is on screen, so Move still marks
-        // this week's days
-        const now = weekStartOf(appToday());
-        const data = await db.training.getRange(userId, start > now ? now : start, addDays(start, WINDOW_DAYS));
+        // With this week or the next comes all that Calendar shows; a week
+        // further back is for Day alone
+        const now = appToday();
+        const near = start >= weekStartOf(now);
+        const from = near ? addDays(now, -DAYS_BACK) : start;
+        const older = near && back > DAYS_BACK ? inPieces(addDays(now, -back), addDays(from, -1)) : [];
+        const [main, ...before] = await Promise.all([
+          db.training.getRange(userId, from, addDays(start, WINDOW_DAYS)),
+          ...older.map((piece) => db.training.getRange(userId, piece.from, piece.to)),
+        ]);
         if (request !== latest.current) return;
+        const data = { ...main, sessions: [...before.flatMap((b) => b.sessions), ...main.sessions] };
         setRange(data);
+        setDaysBack(back);
         setCached(CACHE_KEYS.trainingWeek(start), data, RANGE_TTL);
       } catch (err) {
         if (request !== latest.current) return;
@@ -138,12 +162,12 @@ function ProgramScreen() {
 
   const switchView = (next: View) => {
     setView(next);
-    // Week may have been left on another week; the day needs its own loaded
+    // Calendar may have loaded another week; the day needs its own
     const shown = weekStartOf(day);
     if (next === 'day' && weekStart !== shown) changeWeek(shown);
-    // Week shows only this week and the next
+    // and a week further back was loaded without what Calendar shows
     const now = weekStartOf(today);
-    if (next === 'week' && weekStart !== now && weekStart !== addDays(now, 7)) changeWeek(now);
+    if (next === 'calendar' && weekStart < now) changeWeek(now);
   };
 
   const openLogger = (session: TrainingSession, startToday = false) => {
@@ -196,8 +220,8 @@ function ProgramScreen() {
       } else {
         await db.training.removeSession(session.id);
         patchSession(session.id, { status: 'removed', removed_by_client: true });
-        // Today drops it from view, so say where it went (Week shows it with Undo)
-        if (view === 'day') toast.success(`${session.name} removed. You can restore it from Week.`);
+        // The day drops it from view, so say where it went (Calendar still shows it)
+        toast.success(`${session.name} removed. You can restore it from Calendar.`);
       }
       return true;
     } catch (err) {
@@ -206,14 +230,19 @@ function ProgramScreen() {
     }
   };
 
-  const restore = async (session: TrainingSession) => {
+  // Dragged to another day in Calendar: it sits there at once, and goes back
+  // with a reason if that didn't save
+  const dropOn = async (session: TrainingSession, date: string) => {
+    // A load already on its way would put it back for a moment
+    latest.current++;
+    patchSession(session.id, { session_date: date });
     try {
-      await db.training.restoreSession(session.id);
-      patchSession(session.id, { status: 'planned', removed_by_client: false });
-      refresh();
+      await db.training.moveSession(session.id, date, today);
     } catch (err) {
-      toast.error(trainingErrorMessage(err, "Couldn't restore it. Check your connection and try again."));
+      patchSession(session.id, { session_date: session.session_date });
+      toast.error(trainingErrorMessage(err, "Couldn't move it. Check your connection and try again."));
     }
+    refresh();
   };
 
   // A habit tick shows at once; if it doesn't save it goes back, and the
@@ -283,7 +312,7 @@ function ProgramScreen() {
     <div ref={swipeRef} className="h-full flex flex-col bg-paper">
       <TopBar />
 
-      {/* Header on the page: Day | Week | Progress, then Settings. No title:
+      {/* Header on the page: Day | Calendar | Progress, then Settings. No title:
           the tab bar already says Program. kg or lbs is in Settings. */}
       <header className="px-4 md:px-6 lg:px-8">
         <div className="max-w-2xl mx-auto flex items-center gap-1.5 pt-4">
@@ -294,7 +323,7 @@ function ProgramScreen() {
               fullWidth
               options={[
                 { value: 'day', label: 'Day' },
-                { value: 'week', label: 'Week' },
+                { value: 'calendar', label: 'Calendar' },
                 { value: 'progress', label: 'Progress' },
               ]}
               value={view}
@@ -317,19 +346,19 @@ function ProgramScreen() {
               </svg>
             </Link>
         </div>
+        {/* Above the page, so it is seen wherever Calendar is scrolled to */}
+        {error && view !== 'progress' && (
+          <div className="max-w-2xl mx-auto mt-3 flex items-center justify-between gap-3" role="alert">
+            <span className="text-[13px] text-danger">{error}</span>
+            <Button variant="text" size="sm" onClick={refresh} className="shrink-0">
+              Try again
+            </Button>
+          </div>
+        )}
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 md:px-6 lg:px-8">
         <div data-swipe-content className="max-w-2xl mx-auto pt-[18px] pb-8">
-          {error && view !== 'progress' && (
-            <div className="mb-3 flex items-center justify-between gap-3" role="alert">
-              <span className="text-[13px] text-danger">{error}</span>
-              <Button variant="text" size="sm" onClick={refresh} className="shrink-0">
-                Try again
-              </Button>
-            </div>
-          )}
-
           {view === 'day' && (
             <>
               <Stepper
@@ -337,7 +366,7 @@ function ProgramScreen() {
                 unit="day"
                 onPrevious={() => showDay(addDays(day, -1))}
                 onNext={() => showDay(addDays(day, 1))}
-                // As far forward as Week goes: the end of next week
+                // As far forward as is loaded: the end of next week
                 nextDisabled={day >= addDays(weekStartOf(today), 13)}
                 back={day !== today ? { label: 'Today', onPress: () => showDay(today) } : undefined}
                 note={shownProgram ? weekOfLabel(shownProgram, day) : undefined}
@@ -369,20 +398,16 @@ function ProgramScreen() {
             </>
           )}
 
-          {view === 'week' && (
-            <TrainWeek
-              range={range}
-              weekStart={weekStart}
+          {view === 'calendar' && (range || !error) && (
+            <TrainCalendar
+              sessions={range?.sessions ?? null}
+              from={addDays(today, -daysBack)}
+              to={addDays(today, DAYS_AHEAD)}
               today={today}
-              onWeekChange={changeWeek}
+              onEarlier={() => load(weekRef.current, backRef.current + 7)}
               onOpen={(session) => openLogger(session)}
               onStart={(session) => openLogger(session, true)}
-              onMove={setMoving}
-              onRemove={remove}
-              onRestore={restore}
-              onCardio={openCardio}
-              onTickHabit={tickHabit}
-              onRemoveHabit={removeHabit}
+              onDrop={dropOn}
             />
           )}
 

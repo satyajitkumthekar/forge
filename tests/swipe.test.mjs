@@ -85,7 +85,7 @@ test('the whole app is one strip for the owner', () => {
     walk.push(pageName(page));
     page = pageAfter(ADMIN, page.href, page.view, 1);
   }
-  assert.deepEqual(walk, ['Track', 'Day', 'Week', 'Progress', 'Clients', 'Library', 'Manage']);
+  assert.deepEqual(walk, ['Track', 'Day', 'Calendar', 'Progress', 'Clients', 'Library', 'Manage']);
   assert.deepEqual(pageAfter(ADMIN, '/analytics', 'clients', -1), { href: '/train', view: 'progress' });
   assert.equal(pageAfter(ADMIN, '/', '', -1), null);
 });

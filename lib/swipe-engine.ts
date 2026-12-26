@@ -47,7 +47,7 @@ const canBuzz = () => typeof navigator.vibrate === 'function';
  * when a switch is flipped; newer ones give a website no way to, and nothing
  * happens there.
  */
-function tick() {
+export function tick() {
   try {
     if (canBuzz()) {
       navigator.vibrate(10);

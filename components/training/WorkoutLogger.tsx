@@ -76,6 +76,7 @@ import {
   parseWhole,
   plural,
   resolveSetEntry,
+  startsToday,
   timeBoxText,
   trainingErrorMessage,
   typedSeconds,
@@ -124,7 +125,6 @@ import {
   tempoCode,
   tempoSentence,
 } from '@/utils/training-workout';
-import { startsToday } from '@/utils/training-week';
 import { liftKg, liftText, sameLift, type WeightUnit } from '@/utils/units';
 
 interface WorkoutLoggerProps {
@@ -138,7 +138,7 @@ interface WorkoutLoggerProps {
   onClose: (changed: boolean) => void;
   /** Opens the Train screen's day picker to move this workout */
   onMove?: (session: TrainingSession) => void;
-  /** Another day's workout, opened from Week to be done today. It moves to
+  /** Another day's workout, opened from Calendar to be done today. It moves to
    *  today with its first tick, so just looking changes nothing. */
   asToday?: boolean;
 }
@@ -746,7 +746,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       // One they added goes for good; their coach's is marked removed (and can come back)
       if (mine) await db.training.deleteSession(session.id);
       else await db.training.removeSession(session.id);
-      toast.success(mine ? `${session.name} removed` : `${session.name} removed. You can restore it from Week.`);
+      toast.success(mine ? `${session.name} removed` : `${session.name} removed. You can restore it from Calendar.`);
       onClose(true);
     } catch (err) {
       toast.error(trainingErrorMessage(err, "Couldn't remove it. Check your connection and try again."));
@@ -1403,7 +1403,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         message={
           mine
             ? "You added this workout, so removing it deletes it. This can't be undone."
-            : 'It comes off your calendar and your coach sees it was removed. You can restore it from Week.'
+            : 'It comes off your calendar and your coach sees it was removed. You can restore it from Calendar.'
         }
         confirmLabel="Remove"
         destructive

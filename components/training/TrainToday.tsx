@@ -146,7 +146,7 @@ export default function TrainToday({ range, day, today, onOpen, onMove, onRemove
         message={
           confirmRemove && addedByClient(confirmRemove)
             ? "You added this workout, so removing it deletes it. This can't be undone."
-            : 'It comes off your calendar and your coach sees it was removed. You can restore it from Week.'
+            : 'It comes off your calendar and your coach sees it was removed. You can restore it from Calendar.'
         }
         confirmLabel="Remove"
         destructive

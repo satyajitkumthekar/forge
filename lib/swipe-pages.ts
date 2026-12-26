@@ -5,7 +5,8 @@
  * holds the rules.
  *
  * In the screen: data-swipe-content marks the part that moves between its
- * sections, data-swipe-header a header that stays stuck above it.
+ * sections, data-swipe-header a header that stays stuck above it, and
+ * data-own-place a section that opens where it wants to.
  */
 
 import { useCallback, useRef } from 'react';
@@ -54,7 +55,7 @@ export function useSwipePages(href: SwipeHref, view: string, show: (view: string
         now.current.show(next);
         requestAnimationFrame(() => {
           const after = scrollerOf(node);
-          if (after) after.scrollTop = places.get(`${href} ${next}`) ?? 0;
+          if (after && !node.querySelector('[data-own-place]')) after.scrollTop = places.get(`${href} ${next}`) ?? 0;
         });
       };
 
