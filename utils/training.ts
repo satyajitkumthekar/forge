@@ -368,6 +368,25 @@ export function isTextOnly(line: { kind: ExerciseKind; name?: string | null }): 
   return line.kind === 'time' && WALK_NAME.test((line.name ?? '').trim());
 }
 
+/** The Running exercise, however it is described: "Running", "Easy run", "Treadmill jog" */
+const RUN_NAME = /^(?:(?:incline|treadmill|outdoor|easy|slow|long|tempo|interval|zone 2|z2)\s+)*(?:run(?:ning)?|jog(?:ging)?)$/i;
+
+/** A run's time is typed in minutes; every other timed exercise (a plank, a stretch) in seconds */
+export function inMinutes(line: { kind: ExerciseKind; name?: string | null } | null | undefined): boolean {
+  return line?.kind === 'time' && RUN_NAME.test((line.name ?? '').trim());
+}
+
+/** A saved time as its box shows it: 2400 is "40" for a run, "2400" for anything else */
+export const timeBoxText = (seconds: number, minutes: boolean): string =>
+  minutes ? String(Math.round((seconds / 60) * 100) / 100) : String(seconds);
+
+/** What a time box holds, in seconds as it is saved; null when it isn't a number */
+export function typedSeconds(raw: string, minutes: boolean): number | null {
+  if (!minutes) return parseWhole(raw);
+  const n = parseDecimal(raw);
+  return n == null ? null : Math.round(n * 60);
+}
+
 /** "10 min", "1 min 30 sec", "45 sec" */
 function minutesWords(seconds: number): string {
   const min = Math.floor(seconds / 60);
@@ -540,15 +559,17 @@ export function resolveSetEntry(
   /** The weight the box may already be showing (the saved set) */
   known: Array<number | null | undefined> = [],
   /** What this set was last time: the numbers its blank boxes show */
-  last: Partial<SetEntry> | null = null
+  last: Partial<SetEntry> | null = null,
+  /** The time box is in minutes (a run) */
+  minutes = false
 ): { ok: true; set: SetEntry } | { ok: false; error: string } {
   const t = target ?? {};
   if (kind === 'time') {
     const raw = typed.seconds.trim();
-    const seconds = raw ? parseWhole(raw) : last?.seconds ?? t.seconds ?? null;
-    if (raw && seconds == null) return { ok: false, error: 'Seconds should be a whole number.' };
-    if (seconds == null) return { ok: false, error: 'Type the seconds you held.' };
-    if (seconds < 1 || seconds > LIMITS.secondsMax) return { ok: false, error: 'Seconds should be between 1 and 86400.' };
+    const seconds = raw ? typedSeconds(raw, minutes) : last?.seconds ?? t.seconds ?? null;
+    if (raw && seconds == null) return { ok: false, error: minutes ? 'Minutes should be a number, like 40 or 32.5.' : 'Seconds should be a whole number.' };
+    if (seconds == null) return { ok: false, error: minutes ? 'Type the minutes you ran.' : 'Type the seconds you held.' };
+    if (seconds < 1 || seconds > LIMITS.secondsMax) return { ok: false, error: minutes ? 'Minutes should be between 1 and 1440.' : 'Seconds should be between 1 and 86400.' };
     return { ok: true, set: { reps: null, weight_kg: null, seconds } };
   }
 

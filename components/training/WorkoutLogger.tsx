@@ -69,13 +69,16 @@ import Portal from './Portal';
 import {
   dayMonth,
   dayShort,
+  inMinutes,
   lastTimeFor,
   newBests,
   parseDecimal,
   parseWhole,
   plural,
   resolveSetEntry,
+  timeBoxText,
   trainingErrorMessage,
+  typedSeconds,
   unloggedSetCount,
   type NewBest,
 } from '@/utils/training';
@@ -140,7 +143,8 @@ interface WorkoutLoggerProps {
   asToday?: boolean;
 }
 
-/** What the boxes hold. `kg` is the weight box as typed, in the unit on screen (kg or lbs). */
+/** What the boxes hold. `kg` is the weight box as typed, in the unit on screen
+ *  (kg or lbs); `seconds` the time box as typed, in minutes for a run. */
 type Typed = { reps: string; kg: string; seconds: string };
 type Tab = 'sets' | 'how';
 
@@ -155,15 +159,16 @@ const CLOCK_MAX_MS = 6 * 60 * 60 * 1000;
 
 const rowKey = (blockKey: string, index: number) => `${blockKey}:${index}`;
 
-const toTyped = (set: LoggedSet, unit: WeightUnit): Typed => ({
+const toTyped = (set: LoggedSet, unit: WeightUnit, minutes: boolean): Typed => ({
   reps: set.reps != null ? String(set.reps) : '',
   kg: set.weight_kg != null ? liftText(Number(set.weight_kg), unit) : '',
-  seconds: set.seconds != null ? String(set.seconds) : '',
+  seconds: set.seconds != null ? timeBoxText(set.seconds, minutes) : '',
 });
 
 /** Whether the boxes still say exactly what was saved */
-function matchesLogged(kind: WorkoutBlock['kind'], typed: Typed, set: LoggedSet, unit: WeightUnit): boolean {
-  if (kind === 'time') return parseWhole(typed.seconds) === set.seconds;
+function matchesLogged(block: WorkoutBlock, typed: Typed, set: LoggedSet, unit: WeightUnit): boolean {
+  const { kind } = block;
+  if (kind === 'time') return typedSeconds(typed.seconds, inMinutes(block)) === set.seconds;
   const repsSame = parseWhole(typed.reps) === set.reps;
   if (kind === 'reps') return repsSame;
   const weight = typed.kg.trim() === '' ? null : parseDecimal(typed.kg);
@@ -257,7 +262,9 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 
   const seedTyped = (s: TrainingSession) => {
     const next: Record<string, Typed> = {};
-    for (const set of s.sets) next[rowKey(set.block_key, set.set_index)] = toTyped(set, unitNow.current);
+    for (const set of s.sets) {
+      next[rowKey(set.block_key, set.set_index)] = toTyped(set, unitNow.current, inMinutes(s.blocks.find((b) => b.key === set.block_key)));
+    }
     setTyped(next);
   };
 
@@ -524,7 +531,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         const key = rowKey(block.key, i);
         const set = logged.get(key);
         const t = typed[key];
-        if (set ? t && !matchesLogged(block.kind, t, set, unit) : hasTyped(t)) n++;
+        if (set ? t && !matchesLogged(block, t, set, unit) : hasTyped(t)) n++;
       }
     }
     return n;
@@ -616,7 +623,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const textOnly = isTextOnly(block);
 
     // A ticked set with unchanged numbers: untick it (the numbers stay in the boxes)
-    if (existing && (textOnly || matchesLogged(block.kind, current, existing, unit))) {
+    if (existing && (textOnly || matchesLogged(block, current, existing, unit))) {
       markSaving(key, true);
       setRowError(key, null);
       try {
@@ -652,7 +659,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           current,
           unit,
           [behind(key, current.kg, unit), existing?.weight_kg, lastTimeFor(session.history[block.exercise_id]?.last, index)?.weight_kg],
-          lastTimeFor(session.history[block.exercise_id]?.last, index)
+          lastTimeFor(session.history[block.exercise_id]?.last, index),
+          inMinutes(block)
         );
     if (!resolved.ok) {
       setRowError(key, resolved.error);
@@ -675,7 +683,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       const day = toBeToday ? today : session.session_date;
       const saved = await db.training.logSet(session.id, block.key, index, resolved.set, today);
       changed.current = true;
-      setTyped((prev) => ({ ...prev, [key]: toTyped(saved, unitNow.current) }));
+      setTyped((prev) => ({ ...prev, [key]: toTyped(saved, unitNow.current, inMinutes(block)) }));
       setSession((s) => {
         if (!s) return s;
         const sets = s.sets.filter((x) => !(x.block_key === block.key && x.set_index === index));
@@ -953,7 +961,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <span>Set</span>
           <span>Last time</span>
           {block.kind === 'weight_reps' && <span className="text-center">{unit}</span>}
-          <span className="text-center">{block.kind === 'time' ? 'Seconds' : 'Reps'}</span>
+          <span className="text-center">{block.kind !== 'time' ? 'Reps' : inMinutes(block) ? 'Minutes' : 'Seconds'}</span>
           <span className="sr-only">Tick</span>
         </div>
         {Array.from({ length: count }, (_, i) => {
@@ -965,6 +973,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             <SetRow
               key={key}
               kind={block.kind}
+              minutes={inMinutes(block)}
               index={i}
               target={targetFor(block, i)}
               last={last ? shortSetText(block.kind, last, unit) : null}
@@ -972,7 +981,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               unit={unit}
               typed={t}
               logged={!!set}
-              dirty={!!set && !matchesLogged(block.kind, t, set, unit)}
+              dirty={!!set && !matchesLogged(block, t, set, unit)}
               saving={saving.has(key)}
               error={rowErrors[key] ?? null}
               disabled={readOnly}
@@ -1657,6 +1666,8 @@ function TickButton({ look, saving, disabled, pressed, label, onTick }: { look: 
 
 interface SetRowProps {
   kind: WorkoutBlock['kind'];
+  /** A run: its time is typed in minutes */
+  minutes: boolean;
   index: number;
   target: SetTarget | undefined;
   last: string | null;
@@ -1678,12 +1689,13 @@ interface SetRowProps {
   onTick: () => void;
 }
 
-function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, best = false, onChange, onTick }: SetRowProps) {
+function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, best = false, onChange, onTick }: SetRowProps) {
   // A blank box means "the number it shows": last time's for this set, else the coach's plan
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
   const repsHint = lastSet?.reps != null ? String(lastSet.reps) : range != null ? String(range) : 'reps';
   const kgHint = lastSet?.weight_kg != null ? liftText(Number(lastSet.weight_kg), unit) : target?.weight_kg != null ? liftText(Number(target.weight_kg), unit) : unit;
-  const secondsHint = lastSet?.seconds != null ? String(lastSet.seconds) : target?.seconds != null ? String(target.seconds) : 'sec';
+  const plannedOrLast = lastSet?.seconds ?? target?.seconds;
+  const timeHint = plannedOrLast != null ? timeBoxText(plannedOrLast, minutes) : minutes ? 'min' : 'sec';
   // A soft fill, no outline: the outline shows only while typing, and on an error
   // A new best reads in orange, its numbers as well as the words under it
   const pb = best && logged && !dirty;
@@ -1736,14 +1748,14 @@ function SetRow({ kind, index, target, last, lastSet, unit, typed, logged, dirty
         ) : (
           <input
             className={box}
-            inputMode="numeric"
+            inputMode={minutes ? 'decimal' : 'numeric'}
             enterKeyHint="done"
-            placeholder={secondsHint}
+            placeholder={timeHint}
             value={typed.seconds}
             disabled={disabled}
             onChange={(e) => onChange({ seconds: e.target.value })}
             onKeyDown={onEnter}
-            aria-label={`Set ${index + 1} seconds`}
+            aria-label={`Set ${index + 1} ${minutes ? 'minutes' : 'seconds'}`}
           />
         )}
         <TickButton

@@ -60,6 +60,7 @@ import {
   allSetsSame,
   blockSummary,
   dayShort,
+  inMinutes,
   isTextOnly,
   LIMITS,
   lineText,
@@ -68,9 +69,11 @@ import {
   parseWhole,
   plural,
   tempoWords,
+  timeBoxText,
   nameTakenProblem,
   totalSets,
   trainingErrorMessage,
+  typedSeconds,
   workoutProblem,
 } from '@/utils/training';
 import { useWeightUnit } from '@/lib/weight-unit';
@@ -119,6 +122,7 @@ interface SetDraft {
   repsMax: string;
   /** The weight box as typed, in the unit on screen (kg or lbs) */
   kg: string;
+  /** The time box as typed: minutes for a run, seconds for anything else */
   seconds: string;
   /** The saved weight the box opened with: typed back unchanged, it stays exactly that */
   kgWas?: number | null;
@@ -170,11 +174,11 @@ interface BlockDraft {
   text: string;
 }
 
-const toSetDraft = (t: SetTarget | undefined, unit: WeightUnit): SetDraft => ({
+const toSetDraft = (t: SetTarget | undefined, unit: WeightUnit, minutes: boolean): SetDraft => ({
   repsMin: t?.reps_min != null ? String(t.reps_min) : '',
   repsMax: t?.reps_max != null && t.reps_max !== t.reps_min ? String(t.reps_max) : '',
   kg: t?.weight_kg != null ? liftText(Number(t.weight_kg), unit) : '',
-  seconds: t?.seconds != null ? String(t.seconds) : '',
+  seconds: t?.seconds != null ? timeBoxText(t.seconds, minutes) : '',
   kgWas: t?.weight_kg != null ? Number(t.weight_kg) : null,
 });
 
@@ -188,8 +192,8 @@ const toDraft = (b: WorkoutBlock, unit: WeightUnit): BlockDraft => ({
   tempo: b.tempo ? { up: String(b.tempo.up), top: String(b.tempo.top), down: String(b.tempo.down), bottom: String(b.tempo.bottom) } : null,
   vary: b.sets.length > 1 && !allSetsSame(b.sets),
   count: String(b.sets.length || 3),
-  uniform: toSetDraft(b.sets[0], unit),
-  sets: b.sets.map((t) => toSetDraft(t, unit)),
+  uniform: toSetDraft(b.sets[0], unit, inMinutes(b)),
+  sets: b.sets.map((t) => toSetDraft(t, unit, inMinutes(b))),
   byClient: b.added_by_client === true,
   superset: b.superset ?? null,
   dropSets: dropSetNumbers(b),
@@ -222,12 +226,16 @@ const fromExercise = (e: Exercise): BlockDraft => ({
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-function parseSet(kind: ExerciseKind, d: SetDraft, label: string, unit: WeightUnit): Parsed<SetTarget> {
+function parseSet(line: Pick<BlockDraft, 'kind' | 'name'>, d: SetDraft, label: string, unit: WeightUnit): Parsed<SetTarget> {
+  const { kind } = line;
   if (kind === 'time') {
     const raw = d.seconds.trim();
     if (!raw) return { ok: true, value: { seconds: null } };
-    const n = parseWhole(raw);
-    if (n == null || n < 1 || n > LIMITS.secondsMax) return { ok: false, error: `${label}: seconds should be a whole number from 1 to 86400.` };
+    const minutes = inMinutes(line);
+    const n = typedSeconds(raw, minutes);
+    if (n == null || n < 1 || n > LIMITS.secondsMax) {
+      return { ok: false, error: `${label}: ${minutes ? 'minutes should be a number from 1 to 1440' : 'seconds should be a whole number from 1 to 86400'}.` };
+    }
     return { ok: true, value: { seconds: n } };
   }
   const minRaw = d.repsMin.trim();
@@ -288,14 +296,14 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
     if (d.sets.length < 1 || d.sets.length > LIMITS.setsMax) return { ok: false, error: `${d.name}: give it 1 to 20 sets.` };
     sets = [];
     for (let i = 0; i < d.sets.length; i++) {
-      const parsed = parseSet(d.kind, d.sets[i], `${d.name}, set ${i + 1}`, unit);
+      const parsed = parseSet(d, d.sets[i], `${d.name}, set ${i + 1}`, unit);
       if (!parsed.ok) return parsed;
       sets.push(parsed.value);
     }
   } else {
     const count = parseWhole(d.count);
     if (count == null || count < 1 || count > LIMITS.setsMax) return { ok: false, error: `${d.name}: give it 1 to 20 sets.` };
-    const parsed = parseSet(d.kind, d.uniform, d.name, unit);
+    const parsed = parseSet(d, d.uniform, d.name, unit);
     if (!parsed.ok) return parsed;
     sets = Array.from({ length: count }, () => ({ ...parsed.value }));
   }
@@ -976,7 +984,7 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
               {block.sets.map((set, i) => (
                 <div key={i} className="flex items-center gap-2 flex-wrap">
                   <span className="w-11 text-xs text-ink-muted">Set {i + 1}</span>
-                  <TargetBoxes kind={block.kind} unit={unit} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
+                  <TargetBoxes kind={block.kind} minutes={inMinutes(block)} unit={unit} value={set} onChange={(patch) => onChange({ sets: block.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) })} />
                   {block.sets.length > 1 && (
                     <button
                       type="button"
@@ -1005,7 +1013,7 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
             <div className="flex items-center gap-2 flex-wrap">
               <NumBox value={block.count} onChange={(v) => onChange({ count: v })} aria-label="Number of sets" width="w-12" />
               <span className="text-xs text-ink-muted">sets ×</span>
-              <TargetBoxes kind={block.kind} unit={unit} value={block.uniform} onChange={(patch) => onChange({ uniform: { ...block.uniform, ...patch } })} />
+              <TargetBoxes kind={block.kind} minutes={inMinutes(block)} unit={unit} value={block.uniform} onChange={(patch) => onChange({ uniform: { ...block.uniform, ...patch } })} />
             </div>
           )}
 
@@ -1124,11 +1132,14 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
 
 function TargetBoxes({
   kind,
+  minutes,
   unit,
   value,
   onChange,
 }: {
   kind: ExerciseKind;
+  /** A run: its time is typed in minutes */
+  minutes: boolean;
   unit: WeightUnit;
   value: SetDraft;
   onChange: (patch: Partial<SetDraft>) => void;
@@ -1136,8 +1147,8 @@ function TargetBoxes({
   if (kind === 'time') {
     return (
       <span className="flex items-center gap-1.5">
-        <NumBox value={value.seconds} onChange={(v) => onChange({ seconds: v })} placeholder="sec" aria-label="Seconds" width="w-16" />
-        <span className="text-xs text-ink-muted">seconds</span>
+        <NumBox value={value.seconds} onChange={(v) => onChange({ seconds: v })} placeholder={minutes ? 'min' : 'sec'} aria-label={minutes ? 'Minutes' : 'Seconds'} width="w-16" decimal={minutes} />
+        <span className="text-xs text-ink-muted">{minutes ? 'minutes' : 'seconds'}</span>
       </span>
     );
   }

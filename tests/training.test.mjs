@@ -32,6 +32,9 @@ import {
   programSummary,
   progressPoints,
   relativeDay,
+  inMinutes,
+  timeBoxText,
+  typedSeconds,
   resolveSetEntry,
   scheduleProgram,
   sessionState,
@@ -386,4 +389,32 @@ test('a program ended early today is over for the coach, one on its last planned
   assert.equal(isOverProgram(program('2026-12-20'), '2026-12-21'), true);
   assert.equal(isOverProgram(program('2026-12-15'), '2026-12-15'), true); // ended early, today
   assert.equal(isOverProgram(program('2026-12-15'), '2026-12-14'), false); // still to come
+});
+
+test('a run is typed in minutes and saved in seconds; every other timed exercise stays in seconds', () => {
+  for (const name of ['Running', ' run ', 'Easy run', 'Treadmill running', 'Zone 2 run', 'Jogging']) assert.equal(inMinutes({ kind: 'time', name }), true, name);
+  for (const name of ['Plank', 'Bar hang', 'Walking', 'Jumping jack', 'Runner stretch', "Runner's lunge", 'Battle ropes', '']) assert.equal(inMinutes({ kind: 'time', name }), false, name);
+  assert.equal(inMinutes({ kind: 'reps', name: 'Running' }), false);
+  assert.equal(inMinutes(undefined), false);
+
+  const typed = (seconds) => ({ reps: '', kg: '', seconds });
+  const saved = (seconds) => ({ ok: true, set: { reps: null, weight_kg: null, seconds } });
+  const run = (raw, target = {}, last = null) => resolveSetEntry('time', target, typed(raw), 'kg', [], last, true);
+  assert.deepEqual(run('40'), saved(2400));
+  assert.deepEqual(run('32.5'), saved(1950));
+  assert.deepEqual(run('32,5'), saved(1950));
+  // A blank box is the time it shows, already in seconds: never multiplied again
+  assert.deepEqual(run('', { seconds: 2400 }), saved(2400));
+  assert.deepEqual(run('', { seconds: 2400 }, { seconds: 1800 }), saved(1800));
+  assert.equal(run('').error, 'Type the minutes you ran.');
+  assert.equal(run('forty').error, 'Minutes should be a number, like 40 or 32.5.');
+  assert.equal(run('0').error, 'Minutes should be between 1 and 1440.');
+  assert.equal(run('2400').error, 'Minutes should be between 1 and 1440.');
+  assert.deepEqual(resolveSetEntry('time', {}, typed('45')), saved(45));
+
+  assert.equal(timeBoxText(2400, true), '40');
+  assert.equal(timeBoxText(1950, true), '32.5');
+  assert.equal(timeBoxText(45, false), '45');
+  // Shown in minutes and saved back untouched, no time moves by a second
+  for (let s = 1; s <= 86400; s++) if (typedSeconds(timeBoxText(s, true), true) !== s) assert.fail(`${s} seconds changed`);
 });
