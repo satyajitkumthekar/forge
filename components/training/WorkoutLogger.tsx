@@ -13,12 +13,11 @@
  * do it (numbered steps, the tempo in words, body part and equipment, then the
  * form video).
  *
- * A set's number opens its small menu: make it a drop set, or delete it. A
- * drop set has a D in place of the number. Warm-up sets come first, each with
- * a W, the weight worked out from the first set (60%, or 30% and then 60%)
- * and a tick that only keeps your place; there is nothing to type, nothing is
- * logged and they count towards nothing. All of this changes that day's
- * workout only.
+ * A set's number opens its small menu: add a drop set to it, or delete it.
+ * Warm-ups and drop sets are sub sets: a small line with a W before the first
+ * set, or a D after the set it belongs to, saying what to do. They have no
+ * numbers and no tick, and count towards nothing. All of this changes that
+ * day's workout only.
  *
  * The boxes of a set that isn't ticked yet show, faintly, what that set was
  * last time (weight and reps, the same numbers as the "Last time" column):
@@ -60,7 +59,6 @@ import ConfirmDialog from '@/components/training/ConfirmDialog';
 import ExercisePickerSheet, { type PickOutcome } from '@/components/training/admin/ExercisePickerSheet';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
-import { loadWarmUpTicks, saveWarmUpTicks, type WarmUpTicks } from '@/lib/warm-up-ticks';
 import { useWeightUnit } from '@/lib/weight-unit';
 import type {
   ClientProgram,
@@ -137,12 +135,10 @@ import {
   tempoCode,
   tempoSentence,
   WARM_UP_MAX,
-  WARM_UP_REPS,
   WARM_UP_SHORT,
   warmUpCount,
   warmUpHow,
   warmUpPercents,
-  warmUpWeight,
 } from '@/utils/training-workout';
 import { liftKg, liftText, sameLift, type WeightUnit } from '@/utils/units';
 
@@ -237,7 +233,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [typed, setTyped] = useState<Record<string, Typed>>({});
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [warmTicks, setWarmTicks] = useState<WarmUpTicks>(() => loadWarmUpTicks(today));
   /** The open exercise; undefined until the workout is known, null when all are folded */
   const [openKey, setOpenKey] = useState<string | null | undefined>(undefined);
   const [tabs, setTabs] = useState<Record<string, Tab>>({});
@@ -771,7 +766,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     try {
       await db.training.changeSets(before.id, blockKey, change, index);
       changed.current = true;
-      if (change === 'warm_up_delete') setWarmTick(blockKey, (ticks) => ticks.filter((n) => n !== index).map((n) => (n > index ? n - 1 : n)));
       // The last set to do was deleted: on to the next exercise, as after its last tick
       const now = changeSets(before, blockKey, change, index).blocks.find((b) => b.key === blockKey);
       if (change === 'delete' && !wasFinished && now && blockProgress(now, latest.current?.sets ?? []).finished) scheduleAdvance(blockKey);
@@ -803,22 +797,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       // Nothing waits behind it: a later tick starts fresh
       if (setsChange.current === run) setsChange.current = Promise.resolve(true);
     });
-  };
-
-  const warmTicksOf = (blockKey: string) => warmTicks[`${session.id}:${blockKey}`] ?? [];
-
-  const setWarmTick = (blockKey: string, change: (ticks: number[]) => number[]) =>
-    setWarmTicks((prev) => {
-      const key = `${session.id}:${blockKey}`;
-      const next = { ...prev, [key]: change(prev[key] ?? []) };
-      saveWarmUpTicks(today, next);
-      return next;
-    });
-
-  const tickWarmUp = (blockKey: string, index: number) => {
-    if (readOnly) return;
-    setBegun(true);
-    setWarmTick(blockKey, (ticks) => (ticks.includes(index) ? ticks.filter((n) => n !== index) : [...ticks, index]));
   };
 
   // ============================================
@@ -1047,13 +1025,6 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     const count = rowCount(block, session.sets);
     const drops = dropSetNumbers(block);
     const warmUps = warmUpPercents(warmUpCount(block));
-    // The warm-ups go by the weight of the first set: typed or ticked today, else the one its box shows
-    const firstKey = rowKey(block.key, 0);
-    const typedFirst = parseDecimal(typed[firstKey]?.kg ?? '');
-    const firstWeight =
-      typedFirst != null
-        ? liftKg(typedFirst, unit, [behind(firstKey, typed[firstKey].kg, unit)])
-        : lastTimeFor(history?.last, 0)?.weight_kg ?? targetFor(block, 0)?.weight_kg;
     // A row that is still saving keeps its place
     const rowsBusy = [...saving].some((key) => key.startsWith(`${block.key}:`));
     // What to do with the weight today, where the coach turned the target on
@@ -1086,6 +1057,21 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <div className="text-xs text-ink-muted tabular-nums mt-3">{bestLine(block.kind, history?.best, today, unit)}</div>
         )}
 
+        {warmUps.length > 0 && (
+          <div className="mt-3.5">
+            {warmUps.map((percent, i) => (
+              <SubSet
+                key={i}
+                letter="W"
+                label={`Warm-up ${i + 1}`}
+                items={readOnly ? [] : [{ label: 'Delete warm-up', destructive: true, onPress: () => changeTheSets(block.key, 'warm_up_delete', i) }]}
+              >
+                Warm-up: {percent}% of your first set's weight
+                {i === warmUps.length - 1 && <span className="block text-ink-muted">{WARM_UP_SHORT}</span>}
+              </SubSet>
+            ))}
+          </div>
+        )}
         <div className={`grid ${gridCols(block.kind)} gap-2 items-center mt-3 text-[11px] text-ink-muted`}>
           <span>Set</span>
           <span>Last time</span>
@@ -1093,67 +1079,54 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <span className="text-center">{block.kind !== 'time' ? 'Reps' : inMinutes(block) ? 'Minutes' : 'Seconds'}</span>
           <span className="sr-only">Tick</span>
         </div>
-        {warmUps.map((percent, i) => (
-          <WarmUpRow
-            key={`w${i}`}
-            index={i}
-            percent={percent}
-            weight={warmUpWeight(firstWeight, percent, unit)}
-            unit={unit}
-            ticked={warmTicksOf(block.key).includes(i)}
-            // Ticks aren't kept past the day, so a finished workout doesn't show empty ones
-            hasTick={session.status !== 'done' || warmTicksOf(block.key).includes(i)}
-            disabled={readOnly}
-            onTick={() => tickWarmUp(block.key, i)}
-            onDelete={() => changeTheSets(block.key, 'warm_up_delete', i)}
-          />
-        ))}
-        {warmUps.length > 0 && <p className="-mt-1 pb-1.5 text-[11px] text-ink-muted">{WARM_UP_SHORT}</p>}
         {Array.from({ length: count }, (_, i) => {
           const key = rowKey(block.key, i);
           const set = logged.get(key);
           const t = typed[key] ?? EMPTY;
           const last = lastTimeFor(history?.last, i);
+          const drop = drops.includes(i + 1);
           return (
-            <SetRow
-              key={key}
-              kind={block.kind}
-              minutes={inMinutes(block)}
-              index={i}
-              target={targetFor(block, i)}
-              last={last ? shortSetText(block.kind, last, unit) : null}
-              lastSet={last}
-              unit={unit}
-              typed={t}
-              logged={!!set}
-              dirty={!!set && !matchesLogged(block, t, set, unit)}
-              saving={saving.has(key)}
-              error={rowErrors[key] ?? null}
-              disabled={readOnly}
-              drop={drops.includes(i + 1)}
-              dropHow={drops[0] === i + 1}
-              best={bestRows.has(key)}
-              menu={
-                readOnly
-                  ? []
-                  : [
-                      ...(block.kind === 'weight_reps'
-                        ? [
-                            drops.includes(i + 1)
-                              ? { label: 'Make it a normal set', onPress: () => changeTheSets(block.key, 'drop_off', i) }
-                              : { label: 'Make it a drop set', onPress: () => changeTheSets(block.key, 'drop_on', i) },
-                          ]
-                        : []),
-                      ...(count > 1 ? [{ label: 'Delete set', destructive: true, onPress: () => changeTheSets(block.key, 'delete', i) }] : []),
-                    ]
-              }
-              menuDisabled={rowsBusy}
-              onChange={(patch) => {
-                setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
-                if (rowErrors[key]) setRowError(key, null);
-              }}
-              onTick={() => tick(block, i)}
-            />
+            <React.Fragment key={key}>
+              <SetRow
+                kind={block.kind}
+                minutes={inMinutes(block)}
+                index={i}
+                target={targetFor(block, i)}
+                last={last ? shortSetText(block.kind, last, unit) : null}
+                lastSet={last}
+                unit={unit}
+                typed={t}
+                logged={!!set}
+                dirty={!!set && !matchesLogged(block, t, set, unit)}
+                saving={saving.has(key)}
+                error={rowErrors[key] ?? null}
+                disabled={readOnly}
+                best={bestRows.has(key)}
+                menu={
+                  readOnly
+                    ? []
+                    : [
+                        ...(block.kind === 'weight_reps' && !drop ? [{ label: 'Add drop set', onPress: () => changeTheSets(block.key, 'drop_on', i) }] : []),
+                        ...(count > 1 ? [{ label: 'Delete set', destructive: true, onPress: () => changeTheSets(block.key, 'delete', i) }] : []),
+                      ]
+                }
+                menuDisabled={rowsBusy}
+                onChange={(patch) => {
+                  setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
+                  if (rowErrors[key]) setRowError(key, null);
+                }}
+                onTick={() => tick(block, i)}
+              />
+              {drop && (
+                <SubSet
+                  letter="D"
+                  label={`Drop set after set ${i + 1}`}
+                  items={readOnly ? [] : [{ label: 'Delete drop set', destructive: true, onPress: () => changeTheSets(block.key, 'drop_off', i) }]}
+                >
+                  {DROP_SET_SHORT}
+                </SubSet>
+              )}
+            </React.Fragment>
           );
         })}
         {!readOnly && (
@@ -1788,29 +1761,27 @@ function RowButton({ children, onPress }: { children: React.ReactNode; onPress: 
 }
 
 /**
- * The first thing on a set's row: its number, W for a warm-up or D for a drop
- * set. Where there is something to change it is a small box, like the ones
- * for the numbers, and opens the set's menu.
+ * A set's number. Where there is something to change it is a small box, like
+ * the ones for the numbers, and opens the set's menu.
  */
-function SetBadge({ text, label, items, disabled = false }: { text: string; label: string; items: OverflowMenuItem[]; disabled?: boolean }) {
-  const look = text === 'D' ? 'font-semibold text-adherence-alert-text' : text === 'W' ? 'font-semibold text-ink' : 'text-ink-soft';
+function SetBadge({ number, items, disabled = false }: { number: number; items: OverflowMenuItem[]; disabled?: boolean }) {
   if (items.length === 0) {
     return (
-      <span className={`text-[13px] tabular-nums ${look}`} aria-label={label}>
-        {text}
+      <span className="text-[13px] tabular-nums text-ink-soft" aria-label={`Set ${number}`}>
+        {number}
       </span>
     );
   }
   return (
     <OverflowMenu
       align="start"
-      accessibilityLabel={`${label}: change or delete`}
+      accessibilityLabel={`Set ${number}: change or delete`}
       className="-mx-2 hover:!bg-transparent active:!bg-transparent !bg-transparent"
       disabled={disabled}
       items={items}
       icon={
-        <span className={`h-7 w-7 rounded-lg flex items-center justify-center text-[13px] tabular-nums ${look} ${text === 'D' ? 'bg-alert-soft' : 'bg-paper-inset'}`}>
-          {text}
+        <span className="h-7 w-7 rounded-lg flex items-center justify-center text-[13px] tabular-nums text-ink-soft bg-paper-inset">
+          {number}
         </span>
       }
     />
@@ -1859,50 +1830,38 @@ function TickButton({ look, saving, disabled, pressed, label, onTick }: { look: 
   );
 }
 
-/** A warm-up set: what to load and how many reps, with only a tick to give */
-function WarmUpRow({
-  index,
-  percent,
-  weight,
-  unit,
-  ticked,
-  hasTick,
-  disabled,
-  onTick,
-  onDelete,
-}: {
-  index: number;
-  percent: number;
-  /** The number to load, or null while the first set's weight isn't known */
-  weight: string | null;
-  unit: WeightUnit;
-  ticked: boolean;
-  hasTick: boolean;
-  disabled: boolean;
-  onTick: () => void;
-  onDelete: () => void;
-}) {
-  const number = 'text-center text-[15px] font-medium text-ink tabular-nums';
+/**
+ * A sub set: a warm-up (W) right before the first set, or a drop set (D) right
+ * after the set it belongs to. Only its letter and what to do: no numbers of
+ * its own, nothing to tick. Tapping the letter offers to delete it.
+ */
+function SubSet({ letter, label, items, children }: { letter: 'W' | 'D'; label: string; items: OverflowMenuItem[]; children: React.ReactNode }) {
+  const mark = (
+    <span
+      className={`h-5 w-5 rounded-md flex items-center justify-center text-[11px] font-semibold ${
+        letter === 'D' ? 'bg-alert-soft text-adherence-alert-text' : 'bg-paper-inset text-ink-soft'
+      }`}
+      aria-hidden="true"
+    >
+      {letter}
+    </span>
+  );
   return (
-    <div className={`grid ${gridCols('weight_reps')} gap-2 items-center h-12`}>
-      <SetBadge text="W" label={`Warm-up ${index + 1}`} items={disabled ? [] : [{ label: 'Delete warm-up', destructive: true, onPress: onDelete }]} />
-      <span className="text-[13px] text-ink-muted tabular-nums">{percent}%</span>
-      <span className={number} aria-label={weight ? `${weight} ${unit}` : `${percent}% of your weight`}>
-        {weight ?? '–'}
-      </span>
-      <span className={number} aria-label="6 to 8 reps">
-        {WARM_UP_REPS}
-      </span>
-      {hasTick && (
-        <TickButton
-          look={tickLook({ saving: false, ticked, error: false, ready: false, disabled })}
-          saving={false}
-          disabled={disabled}
-          pressed={ticked}
-          label={ticked ? `Untick warm-up ${index + 1}` : `Tick warm-up ${index + 1}`}
-          onTick={onTick}
-        />
-      )}
+    <div className="flex items-start gap-2 pb-1.5">
+      <div className="w-7 h-5 shrink-0 flex items-center justify-center">
+        {items.length === 0 ? (
+          mark
+        ) : (
+          <OverflowMenu
+            align="start"
+            accessibilityLabel={`${label}: delete`}
+            className="!h-7 hover:!bg-transparent active:!bg-transparent !bg-transparent"
+            items={items}
+            icon={mark}
+          />
+        )}
+      </div>
+      <div className={`min-w-0 text-xs leading-5 ${letter === 'D' ? 'text-adherence-alert-text' : 'text-ink-soft'}`}>{children}</div>
     </div>
   );
 }
@@ -1924,10 +1883,6 @@ interface SetRowProps {
   saving: boolean;
   error: string | null;
   disabled: boolean;
-  /** Marked as a drop set, by the coach or the client */
-  drop?: boolean;
-  /** Say under it how to do one (once per exercise, under its first) */
-  dropHow?: boolean;
   /** What tapping its number offers; none leaves a plain number */
   menu: OverflowMenuItem[];
   menuDisabled?: boolean;
@@ -1937,7 +1892,7 @@ interface SetRowProps {
   onTick: () => void;
 }
 
-function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, dropHow = false, menu, menuDisabled = false, best = false, onChange, onTick }: SetRowProps) {
+function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, menu, menuDisabled = false, best = false, onChange, onTick }: SetRowProps) {
   // A blank box means "the number it shows": last time's for this set, else the coach's plan
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
   const repsHint = lastSet?.reps != null ? String(lastSet.reps) : range != null ? String(range) : 'reps';
@@ -1962,7 +1917,7 @@ function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logg
   return (
     <div>
       <div className={`grid ${gridCols(kind)} gap-2 items-center h-12`}>
-        <SetBadge text={drop ? 'D' : String(index + 1)} label={drop ? `Set ${index + 1}, drop set` : `Set ${index + 1}`} items={menu} disabled={menuDisabled} />
+        <SetBadge number={index + 1} items={menu} disabled={menuDisabled} />
         <span className="text-[13px] text-ink-muted tabular-nums truncate" title={last ?? undefined}>
           {last ?? '–'}
         </span>
@@ -2017,7 +1972,6 @@ function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logg
           {error}
         </p>
       )}
-      {dropHow && <p className="-mt-1 pb-1.5 text-[11px] font-medium text-adherence-alert-text">{DROP_SET_SHORT}</p>}
       {pb && (
         <p className="-mt-1 pb-1.5 text-[11px] font-semibold text-clay-text animate-entry-in" role="status">
           New PB

@@ -256,17 +256,14 @@ export const dropSetHow = (numbers: number[], total: number): string =>
 /** The usual case, a drop set on the last set */
 export const DROP_SET_HOW = dropSetHow([1], 1);
 
-/** The same in one short line, under the set itself */
-export const DROP_SET_SHORT = 'Drop set: at failure, halve the weight and keep going.';
+/** The same in one short line, right after the set itself */
+export const DROP_SET_SHORT = 'Drop set: at failure, halve the weight, keep going.';
 
 /** Most warm-up sets one exercise has */
 export const WARM_UP_MAX = 2;
 
-/** What every warm-up set asks for */
-export const WARM_UP_REPS = '6–8';
-
-/** How to do one, in a short line under the warm-up sets themselves */
-export const WARM_UP_SHORT = 'Warm-up: nice and slow, no fatigue. Just feel your muscles.';
+/** How to do one, in a short line under the warm-ups themselves */
+export const WARM_UP_SHORT = '6 to 8 slow reps, no fatigue. Feel your muscles.';
 
 /** How many warm-up sets an exercise starts with. Only weighted ones have them. */
 export function warmUpCount(block: Pick<WorkoutBlock, 'warm_ups'> & { kind?: WorkoutBlock['kind'] }): number {
@@ -277,21 +274,6 @@ export function warmUpCount(block: Pick<WorkoutBlock, 'warm_ups'> & { kind?: Wor
 
 /** The coach's steps up to the first set: 60% of its weight, or 30% and then 60% */
 export const warmUpPercents = (count: number): number[] => (count >= 2 ? [30, 60] : count === 1 ? [60] : []);
-
-/**
- * The weight for a warm-up set, as the number to load in the client's unit:
- * that share of the first set's weight, to the nearest 2.5 kg or 5 lbs. On a
- * light exercise, where that would be nothing or no lighter than the set
- * itself, it goes to the nearest half instead. Null when the weight isn't known.
- */
-export function warmUpWeight(firstSetKg: number | null | undefined, percent: number, unit: WeightUnit = 'kg'): string | null {
-  const full = firstSetKg == null ? 0 : Number(weightText(Number(firstSetKg), unit));
-  if (!(full > 0)) return null;
-  const share = (full * percent) / 100;
-  const step = LIFT_STEPS[unit].small;
-  const loaded = Math.round(share / step) * step;
-  return String(loaded > 0 && loaded < full ? loaded : Math.round(share * 2) / 2 || 0.5);
-}
 
 /** What the warm-up asks for, in How to do it */
 export const warmUpHow = (count: number): string =>

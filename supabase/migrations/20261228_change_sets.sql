@@ -5,8 +5,8 @@
 -- Only that day changes, never the program. Nothing already stored changes.
 --
 -- Warm-ups are a number on the exercise, `warm_ups` (1 or 2), not sets of it:
--- the app works out their weights (60% of the first set, or 30% and then 60%)
--- and nothing is logged for them. The coach's saves can carry it already,
+-- the app says how to do them (60% of the first set, or 30% and then 60%) and
+-- nothing is logged for them. The coach's saves can carry it already,
 -- because training__check_blocks lets fields it doesn't know through.
 
 -- p_change is one of

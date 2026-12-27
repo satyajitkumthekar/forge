@@ -77,7 +77,6 @@ import {
   warmUpCount,
   warmUpHow,
   warmUpPercents,
-  warmUpWeight,
   workoutRuns,
 } from '../utils/training-workout.ts';
 
@@ -941,22 +940,6 @@ test('warm-ups: one at 60%, or two at 30% and then 60%, weighted exercises only'
   assert.equal(planLine({ ...block('a'), tempo: null, warm_ups: 2, drop_sets: [3] }), '3 sets · 8–10 reps · 2 warm-ups · drop set');
   assert.match(warmUpHow(1), /^Warm-up: before your first set, do 1 set with 60% of its weight\. 6 to 8 reps/);
   assert.match(warmUpHow(2), /do 2 sets, the first with 30% of its weight and the second with 60%\./);
-});
-
-test('warm-up weights are ones you can load, in the client\'s unit', () => {
-  assert.equal(warmUpWeight(100, 60), '60');
-  assert.equal(warmUpWeight(100, 30), '30');
-  assert.equal(warmUpWeight(62.5, 60), '37.5');
-  assert.equal(warmUpWeight(62.5, 30), '20'); // 18.75, halfway between 17.5 and 20
-  assert.equal(warmUpWeight(61.23, 60, 'lbs'), '80'); // 135 lbs: 81
-  assert.equal(warmUpWeight(61.23, 30, 'lbs'), '40');
-  // Light weights: to the half, and never nothing or as heavy as the set
-  assert.equal(warmUpWeight(4, 30), '1');
-  assert.equal(warmUpWeight(4, 60), '2.5');
-  assert.equal(warmUpWeight(2.5, 60), '1.5');
-  assert.equal(warmUpWeight(2.5, 30), '1');
-  assert.equal(warmUpWeight(0.5, 30), '0.5');
-  for (const none of [null, undefined, 0]) assert.equal(warmUpWeight(none, 60), null);
 });
 
 const dayWith = (blocks, sets = [], more = {}) => ({ id: 's', status: 'planned', started_at: sets.length ? '2026-12-28T08:00:00Z' : null, blocks, sets, ...more });
