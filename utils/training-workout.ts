@@ -22,6 +22,7 @@ import type {
   ProgramContent,
   ProgressExercise,
   ProgressSession,
+  SetChange,
   SetTarget,
   SupersetName,
   TargetNote,
@@ -30,7 +31,7 @@ import type {
   WorkoutBlock,
 } from '@/types/training';
 
-/** Most set rows one exercise shows (the logger's cap on "Add set") */
+/** Most set rows one exercise shows, whatever was logged */
 export const MAX_SET_ROWS = 50;
 
 /** Clients add workouts from 6 days ago to 62 days ahead (training_add_workout_to_day) */
@@ -184,7 +185,7 @@ export const tempoCode = (t: Tempo): string => `${t.up}·${t.top}·${t.down}·${
  * "3 sets · 12, 10, 8 reps · 50, 55, 60 kg", "3 sets · 45s".
  */
 export function planLine(
-  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null },
+  block: Pick<WorkoutBlock, 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'warm_ups' | 'rest_seconds'> & { name?: string | null; text?: string | null },
   unit: WeightUnit = 'kg'
 ): string {
   // A walk is its words, with no sets to count
@@ -208,6 +209,8 @@ export function planLine(
     }
   }
   if (block.tempo) bits.push(`tempo ${tempoCode(block.tempo)}`);
+  const warmUps = warmUpCount(block);
+  if (warmUps) bits.push(plural(warmUps, 'warm-up'));
   const drops = dropSetNumbers(block).length;
   if (drops) bits.push(drops === 1 ? 'drop set' : `${drops} drop sets`);
   if (block.rest_seconds) bits.push(`rest ${restText(block.rest_seconds)}`);
@@ -215,7 +218,7 @@ export function planLine(
 }
 
 // ============================================
-// REST, SUPERSETS AND DROP SETS
+// REST, SUPERSETS, DROP SETS AND WARM-UPS
 // ============================================
 
 /** A rest in the coach's words: "60 sec", "90 sec", "2 min", "2 min 30 sec" */
@@ -252,6 +255,113 @@ export const dropSetHow = (numbers: number[], total: number): string =>
 
 /** The usual case, a drop set on the last set */
 export const DROP_SET_HOW = dropSetHow([1], 1);
+
+/** The same in one short line, under the set itself */
+export const DROP_SET_SHORT = 'Drop set: at failure, halve the weight and keep going.';
+
+/** Most warm-up sets one exercise has */
+export const WARM_UP_MAX = 2;
+
+/** What every warm-up set asks for */
+export const WARM_UP_REPS = '6–8';
+
+/** How to do one, in a short line under the warm-up sets themselves */
+export const WARM_UP_SHORT = 'Warm-up: nice and slow, no fatigue. Just feel your muscles.';
+
+/** How many warm-up sets an exercise starts with. Only weighted ones have them. */
+export function warmUpCount(block: Pick<WorkoutBlock, 'warm_ups'> & { kind?: WorkoutBlock['kind'] }): number {
+  if (block.kind && block.kind !== 'weight_reps') return 0;
+  const n = Number(block.warm_ups);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, WARM_UP_MAX) : 0;
+}
+
+/** The coach's steps up to the first set: 60% of its weight, or 30% and then 60% */
+export const warmUpPercents = (count: number): number[] => (count >= 2 ? [30, 60] : count === 1 ? [60] : []);
+
+/**
+ * The weight for a warm-up set, as the number to load in the client's unit:
+ * that share of the first set's weight, to the nearest 2.5 kg or 5 lbs. On a
+ * light exercise, where that would be nothing or no lighter than the set
+ * itself, it goes to the nearest half instead. Null when the weight isn't known.
+ */
+export function warmUpWeight(firstSetKg: number | null | undefined, percent: number, unit: WeightUnit = 'kg'): string | null {
+  const full = firstSetKg == null ? 0 : Number(weightText(Number(firstSetKg), unit));
+  if (!(full > 0)) return null;
+  const share = (full * percent) / 100;
+  const step = LIFT_STEPS[unit].small;
+  const loaded = Math.round(share / step) * step;
+  return String(loaded > 0 && loaded < full ? loaded : Math.round(share * 2) / 2 || 0.5);
+}
+
+/** What the warm-up asks for, in How to do it */
+export const warmUpHow = (count: number): string =>
+  `Warm-up: before your first set, ${
+    count >= 2 ? 'do 2 sets, the first with 30% of its weight and the second with 60%' : 'do 1 set with 60% of its weight'
+  }. 6 to 8 reps each time, nice and slow, without any fatigue. The point is to feel your muscles, not to exhaust them.`;
+
+/** Most sets a client can take an exercise to (the server's limit for a workout) */
+export const SETS_MAX = 20;
+
+/**
+ * The day's workout with one exercise's sets changed: a set added at the end
+ * or deleted, marked as a drop set or not, a warm-up added or deleted.
+ * `index` is the set's place from 0.
+ *
+ * It says exactly what training_change_sets does on the server, so the screen
+ * can show a change before the answer comes. Deleting a set takes its logged
+ * numbers with it and moves the ones after it up a place.
+ */
+export function changeSets<T extends Pick<TrainingSession, 'blocks' | 'sets' | 'status' | 'started_at'>>(
+  session: T,
+  blockKey: string,
+  change: SetChange,
+  index = 0
+): T {
+  const block = session.blocks.find((b) => b.key === blockKey);
+  if (!block) return session;
+  const withBlock = (next: WorkoutBlock) => session.blocks.map((b) => (b.key === blockKey ? next : b));
+
+  if (change === 'warm_up_add' || change === 'warm_up_delete') {
+    const count = warmUpCount(block);
+    const now = change === 'warm_up_add' ? Math.min(WARM_UP_MAX, count + 1) : Math.max(0, count - 1);
+    const { warm_ups: _was, ...rest } = block;
+    return { ...session, blocks: withBlock(now ? { ...rest, warm_ups: now } : rest) };
+  }
+
+  // Sets once added on the screen alone may have been logged past the plan: they count as added
+  const sets = [...block.sets];
+  const drops = dropSetNumbers(block);
+  const { added: _added, ...likeLast } = sets[sets.length - 1] ?? {};
+  while (sets.length < rowCount(block, session.sets)) sets.push({ ...likeLast, added: true });
+
+  if (change === 'add') {
+    sets.push({ ...likeLast, added: true });
+  } else if (change === 'delete') {
+    sets.splice(index, 1);
+  }
+  const at = index + 1;
+  const marked =
+    change === 'drop_on'
+      ? [...drops.filter((n) => n !== at), at].sort((a, b) => a - b)
+      : change === 'drop_off'
+        ? drops.filter((n) => n !== at)
+        : change === 'delete'
+          ? drops.filter((n) => n !== at).map((n) => (n > at ? n - 1 : n))
+          : drops;
+  const { drop_set: _old, drop_sets: _were, ...rest } = block;
+  const next = { ...session, blocks: withBlock({ ...rest, sets, ...(marked.length ? { drop_sets: marked } : {}) }) };
+  if (change !== 'delete') return next;
+  const logged = session.sets
+    .filter((s) => s.block_key !== blockKey || s.set_index !== index)
+    .map((s) => (s.block_key === blockKey && s.set_index > index ? { ...s, set_index: s.set_index - 1 } : s));
+  // Its last logged set gone: the workout is back to not started, as when that set is unticked
+  const emptied = logged.length === 0 && session.sets.length > 0;
+  return {
+    ...next,
+    sets: logged,
+    ...(emptied ? { started_at: null, status: session.status === 'done' ? ('planned' as const) : session.status } : {}),
+  };
+}
 
 export interface SupersetPlace {
   /** The keys of the exercises in it, in order */
@@ -472,12 +582,15 @@ export function targetNote(
   unit: WeightUnit = 'kg',
   equipment?: Equipment | null
 ): string | null {
-  if (block.auto_target !== true || block.kind !== 'weight_reps' || block.sets.length === 0) return null;
-  const planned = block.sets.length;
-  const tops = block.sets.map((s) => s.reps_max ?? s.reps_min ?? null);
-  const bottoms = block.sets.map((s) => s.reps_min ?? s.reps_max ?? null);
+  if (block.auto_target !== true || block.kind !== 'weight_reps') return null;
+  // A set the client added today is not part of the plan
+  const plan = block.sets.filter((s) => !s.added);
+  if (plan.length === 0) return null;
+  const planned = plan.length;
+  const tops = plan.map((s) => s.reps_max ?? s.reps_min ?? null);
+  const bottoms = plan.map((s) => s.reps_min ?? s.reps_max ?? null);
   if (tops.some((t) => t == null)) return null;
-  const planWeights = block.sets.map((s) => Number(s.weight_kg ?? 0));
+  const planWeights = plan.map((s) => Number(s.weight_kg ?? 0));
   if (!planWeights.every((w) => sameWeight(w, planWeights[0]))) return null;
   const planWeight = planWeights[0];
 
@@ -722,11 +835,11 @@ type Block = Pick<WorkoutBlock, 'key' | 'kind' | 'sets'> & { name?: string | nul
 /** A line as the counters read it (kind and name tell a walk from the rest) */
 type CountedBlock = Pick<WorkoutBlock, 'key' | 'sets'> & { kind?: ExerciseKind; name?: string | null };
 
-/** Rows the set table shows: the plan plus any added, never fewer than the sets logged. A walk is one tick. */
-export function rowCount(block: CountedBlock, sets: LoggedSet[], extra = 0): number {
+/** Rows the set table shows: its sets, never fewer than the sets logged. A walk is one tick. Warm-ups aren't counted. */
+export function rowCount(block: CountedBlock, sets: LoggedSet[]): number {
   if (block.kind && isTextOnly({ kind: block.kind, name: block.name })) return 1;
   const loggedMax = sets.filter((s) => s.block_key === block.key).reduce((m, s) => Math.max(m, s.set_index + 1), 0);
-  return Math.min(MAX_SET_ROWS, Math.max(block.sets.length + extra, loggedMax));
+  return Math.min(MAX_SET_ROWS, Math.max(block.sets.length, loggedMax));
 }
 
 export interface BlockProgress {
@@ -738,22 +851,18 @@ export interface BlockProgress {
   finished: boolean;
 }
 
-export function blockProgress(block: CountedBlock, sets: LoggedSet[], extra = 0): BlockProgress {
-  const rows = rowCount(block, sets, extra);
+export function blockProgress(block: CountedBlock, sets: LoggedSet[]): BlockProgress {
+  const rows = rowCount(block, sets);
   const done = new Set(sets.filter((s) => s.block_key === block.key && s.set_index < rows).map((s) => s.set_index));
   return { logged: done.size, rows, finished: rows > 0 && done.size >= rows };
 }
 
 /** "5 of 17 sets done" across the workout: rows ticked out of rows shown */
-export function setProgress(
-  blocks: CountedBlock[],
-  sets: LoggedSet[],
-  extra: Record<string, number> = {}
-): { done: number; total: number } {
+export function setProgress(blocks: CountedBlock[], sets: LoggedSet[]): { done: number; total: number } {
   let done = 0;
   let total = 0;
   for (const block of blocks) {
-    const p = blockProgress(block, sets, extra[block.key] ?? 0);
+    const p = blockProgress(block, sets);
     done += p.logged;
     total += p.rows;
   }
@@ -761,31 +870,26 @@ export function setProgress(
 }
 
 /** The exercise to open first: the first one not finished, or null when all are */
-export function firstUnfinished(
-  blocks: Pick<WorkoutBlock, 'key' | 'sets'>[],
-  sets: LoggedSet[],
-  extra: Record<string, number> = {}
-): string | null {
-  return blocks.find((b) => !blockProgress(b, sets, extra[b.key] ?? 0).finished)?.key ?? null;
+export function firstUnfinished(blocks: Pick<WorkoutBlock, 'key' | 'sets'>[], sets: LoggedSet[]): string | null {
+  return blocks.find((b) => !blockProgress(b, sets).finished)?.key ?? null;
 }
 
 /** After one finishes: the next unfinished exercise below it, else the first one above it, else null */
 export function nextUnfinished(
   blocks: Pick<WorkoutBlock, 'key' | 'sets'>[],
   sets: LoggedSet[],
-  extra: Record<string, number>,
   afterKey: string
 ): string | null {
   const at = blocks.findIndex((b) => b.key === afterKey);
   const order = at < 0 ? blocks : [...blocks.slice(at + 1), ...blocks.slice(0, at)];
-  return order.find((b) => !blockProgress(b, sets, extra[b.key] ?? 0).finished)?.key ?? null;
+  return order.find((b) => !blockProgress(b, sets).finished)?.key ?? null;
 }
 
 /** A finished exercise, folded: "Top set 100 kg × 5 · 4 of 4 sets" */
-export function finishedLine(block: Block, sets: LoggedSet[], extra = 0, unit: WeightUnit = 'kg'): string {
+export function finishedLine(block: Block, sets: LoggedSet[], unit: WeightUnit = 'kg'): string {
   if (isTextOnly(block)) return 'Done';
   const mine = sets.filter((s) => s.block_key === block.key);
-  const { logged, rows } = blockProgress(block, sets, extra);
+  const { logged, rows } = blockProgress(block, sets);
   const count = `${logged} of ${plural(rows, 'set')}`;
   const top = topSet(block.kind, mine);
   const text = top ? setText(block.kind, top, unit) : '';
@@ -794,12 +898,11 @@ export function finishedLine(block: Block, sets: LoggedSet[], extra = 0, unit: W
 
 /** A folded exercise that isn't finished: its plan, and how far it got if started */
 export function foldedLine(
-  block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'rest_seconds'> & { name?: string | null; text?: string | null },
+  block: Pick<WorkoutBlock, 'key' | 'kind' | 'sets' | 'tempo' | 'drop_set' | 'drop_sets' | 'warm_ups' | 'rest_seconds'> & { name?: string | null; text?: string | null },
   sets: LoggedSet[],
-  extra = 0,
   unit: WeightUnit = 'kg'
 ): string {
-  const { logged, rows } = blockProgress(block, sets, extra);
+  const { logged, rows } = blockProgress(block, sets);
   const plan = planLine(block, unit);
   if (isTextOnly(block)) return plan;
   return logged > 0 ? `${plan} · ${logged} of ${rows} done` : plan;

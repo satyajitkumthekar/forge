@@ -48,6 +48,7 @@ import {
   shortSetText,
   tempoCode,
   tempoSentence,
+  changeSets,
   DROP_SET_HOW,
   dropSetHow,
   dropSetNumbers,
@@ -72,6 +73,11 @@ import {
   SUPERSET_NAMES,
   supersetLabel,
   supersetNames,
+  WARM_UP_MAX,
+  warmUpCount,
+  warmUpHow,
+  warmUpPercents,
+  warmUpWeight,
   workoutRuns,
 } from '../utils/training-workout.ts';
 
@@ -169,13 +175,13 @@ test('bestLine: the best before this workout, or a first time', () => {
 // THE EXERCISE LIST
 // ============================================
 
-test('rowCount: the plan, extra rows, and never fewer than logged', () => {
+test('rowCount: its sets, never fewer than logged, warm-ups not counted', () => {
   const b = block('a', 3);
   assert.equal(rowCount(b, []), 3);
-  assert.equal(rowCount(b, [], 2), 5);
   assert.equal(rowCount(b, [set('a', 4)]), 5);
   assert.equal(rowCount(b, [set('b', 7)]), 3);
-  assert.equal(rowCount(b, [], 500), MAX_SET_ROWS);
+  assert.equal(rowCount(b, [set('a', 400)]), MAX_SET_ROWS);
+  assert.equal(rowCount({ ...b, warm_ups: 2 }, []), 3);
 });
 
 test('blockProgress: finished when every row is ticked', () => {
@@ -183,9 +189,6 @@ test('blockProgress: finished when every row is ticked', () => {
   assert.deepEqual(blockProgress(b, []), { logged: 0, rows: 3, finished: false });
   assert.deepEqual(blockProgress(b, [set('a', 0), set('a', 1)]), { logged: 2, rows: 3, finished: false });
   assert.deepEqual(blockProgress(b, [set('a', 0), set('a', 1), set('a', 2)]), { logged: 3, rows: 3, finished: true });
-  // An added row opens it up again until that row is ticked
-  assert.equal(blockProgress(b, [set('a', 0), set('a', 1), set('a', 2)], 1).finished, false);
-  assert.equal(blockProgress(b, [set('a', 0), set('a', 1), set('a', 2), set('a', 3)], 1).finished, true);
   assert.equal(blockProgress({ key: 'z', sets: [] }, []).finished, false);
 });
 
@@ -193,7 +196,6 @@ test('setProgress counts ticked rows out of rows shown', () => {
   const blocks = [block('a', 4), block('b', 3), block('c', 3)];
   assert.deepEqual(setProgress(blocks, []), { done: 0, total: 10 });
   assert.deepEqual(setProgress(blocks, [set('a', 0), set('a', 1), set('b', 0)]), { done: 3, total: 10 });
-  assert.deepEqual(setProgress(blocks, [set('a', 0)], { b: 1 }), { done: 1, total: 11 });
   assert.deepEqual(setProgress([], []), { done: 0, total: 0 });
 });
 
@@ -206,9 +208,9 @@ test('firstUnfinished and nextUnfinished pick the exercise to open', () => {
   assert.equal(firstUnfinished([], []), null);
   // Finishing b opens c; finishing c (with a still open) goes back up to a
   const bDone = [set('b', 0), set('b', 1)];
-  assert.equal(nextUnfinished(blocks, bDone, {}, 'b'), 'c');
-  assert.equal(nextUnfinished(blocks, [set('c', 0), set('c', 1)], {}, 'c'), 'a');
-  assert.equal(nextUnfinished(blocks, [...aDone, ...bDone, set('c', 0), set('c', 1)], {}, 'c'), null);
+  assert.equal(nextUnfinished(blocks, bDone, 'b'), 'c');
+  assert.equal(nextUnfinished(blocks, [set('c', 0), set('c', 1)], 'c'), 'a');
+  assert.equal(nextUnfinished(blocks, [...aDone, ...bDone, set('c', 0), set('c', 1)], 'c'), null);
 });
 
 test('finishedLine and foldedLine', () => {
@@ -921,4 +923,95 @@ test('the AI is sent the plan, the app line and the last six workouts, and nothi
   assert.deepEqual(ask.workouts[0].sets, ['60 kg × 10', '60 kg × 9', '60 kg × 8']);
   assert.deepEqual(ask.last_written_target, { text: 'Own it at 60 kg.', on: '2026-12-10' });
   assert.equal(JSON.stringify(ask).includes('"for"'), false);
+});
+
+// ============================================
+// WARM-UPS AND CHANGING THE SETS
+// ============================================
+
+test('warm-ups: one at 60%, or two at 30% and then 60%, weighted exercises only', () => {
+  assert.equal(warmUpCount(block('a')), 0);
+  assert.equal(warmUpCount(block('a', 3, { warm_ups: 1 })), 1);
+  assert.equal(warmUpCount(block('a', 3, { warm_ups: 7 })), WARM_UP_MAX);
+  for (const odd of [0, -1, 1.5, 'x', null]) assert.equal(warmUpCount(block('a', 3, { warm_ups: odd })), 0);
+  assert.equal(warmUpCount(block('a', 3, { kind: 'reps', warm_ups: 2 })), 0);
+  assert.deepEqual(warmUpPercents(0), []);
+  assert.deepEqual(warmUpPercents(1), [60]);
+  assert.deepEqual(warmUpPercents(2), [30, 60]);
+  assert.equal(planLine({ ...block('a'), tempo: null, warm_ups: 2, drop_sets: [3] }), '3 sets · 8–10 reps · 2 warm-ups · drop set');
+  assert.match(warmUpHow(1), /^Warm-up: before your first set, do 1 set with 60% of its weight\. 6 to 8 reps/);
+  assert.match(warmUpHow(2), /do 2 sets, the first with 30% of its weight and the second with 60%\./);
+});
+
+test('warm-up weights are ones you can load, in the client\'s unit', () => {
+  assert.equal(warmUpWeight(100, 60), '60');
+  assert.equal(warmUpWeight(100, 30), '30');
+  assert.equal(warmUpWeight(62.5, 60), '37.5');
+  assert.equal(warmUpWeight(62.5, 30), '20'); // 18.75, halfway between 17.5 and 20
+  assert.equal(warmUpWeight(61.23, 60, 'lbs'), '80'); // 135 lbs: 81
+  assert.equal(warmUpWeight(61.23, 30, 'lbs'), '40');
+  // Light weights: to the half, and never nothing or as heavy as the set
+  assert.equal(warmUpWeight(4, 30), '1');
+  assert.equal(warmUpWeight(4, 60), '2.5');
+  assert.equal(warmUpWeight(2.5, 60), '1.5');
+  assert.equal(warmUpWeight(2.5, 30), '1');
+  assert.equal(warmUpWeight(0.5, 30), '0.5');
+  for (const none of [null, undefined, 0]) assert.equal(warmUpWeight(none, 60), null);
+});
+
+const dayWith = (blocks, sets = [], more = {}) => ({ id: 's', status: 'planned', started_at: sets.length ? '2026-12-28T08:00:00Z' : null, blocks, sets, ...more });
+const target8 = { reps_min: 8, reps_max: 10 };
+
+test('changeSets: add a set at the end, planned like the last one', () => {
+  const before = dayWith([block('a', 2), block('b', 1)]);
+  const after = changeSets(before, 'a', 'add');
+  assert.deepEqual(after.blocks[0].sets, [target8, target8, { ...target8, added: true }]);
+  assert.equal(after.blocks[1], before.blocks[1]);
+  assert.equal(before.blocks[0].sets.length, 2, 'what was there is not touched');
+  // An older workout marks "the last set" as the drop set: that stays the set it was
+  assert.deepEqual(changeSets(dayWith([block('a', 3, { drop_set: true })]), 'a', 'add').blocks[0].drop_sets, [3]);
+  assert.equal('drop_set' in changeSets(dayWith([block('a', 3, { drop_set: true })]), 'a', 'add').blocks[0], false);
+  // A set logged past the plan (added before this was saved) counts
+  assert.equal(changeSets(dayWith([block('a', 2)], [set('a', 3)]), 'a', 'add').blocks[0].sets.length, 5);
+  assert.equal(changeSets(before, 'gone', 'add'), before);
+});
+
+test('changeSets: deleting a set takes its numbers and moves the rest up', () => {
+  const before = dayWith([block('a', 4, { drop_sets: [2, 4] })], [set('a', 0, 10, 60), set('a', 1, 9, 60), set('a', 2, 8, 60), set('b', 2, 5, 20)]);
+  const after = changeSets(before, 'a', 'delete', 1);
+  assert.equal(after.blocks[0].sets.length, 3);
+  assert.deepEqual(after.blocks[0].drop_sets, [3]);
+  assert.deepEqual(after.sets.map((s) => [s.block_key, s.set_index, s.reps]), [['a', 0, 10], ['a', 1, 8], ['b', 2, 5]]);
+  assert.equal(after.started_at, before.started_at);
+  // The last logged set gone: not started again, and no longer done
+  const emptied = changeSets(dayWith([block('a', 2)], [set('a', 0)], { status: 'done' }), 'a', 'delete', 0);
+  assert.deepEqual([emptied.sets.length, emptied.started_at, emptied.status], [0, null, 'planned']);
+  // Deleting the only drop set leaves no mark behind
+  assert.equal('drop_sets' in changeSets(dayWith([block('a', 3, { drop_sets: [3] })]), 'a', 'delete', 2).blocks[0], false);
+});
+
+test('changeSets: a set becomes a drop set and back, warm-ups go from 0 to 2', () => {
+  let s = dayWith([block('a', 3)]);
+  s = changeSets(s, 'a', 'drop_on', 2);
+  s = changeSets(s, 'a', 'drop_on', 0);
+  s = changeSets(s, 'a', 'drop_on', 0);
+  assert.deepEqual(s.blocks[0].drop_sets, [1, 3]);
+  s = changeSets(changeSets(s, 'a', 'drop_off', 0), 'a', 'drop_off', 2);
+  assert.equal('drop_sets' in s.blocks[0], false);
+  s = changeSets(s, 'a', 'warm_up_add');
+  assert.equal(s.blocks[0].warm_ups, 1);
+  s = changeSets(changeSets(s, 'a', 'warm_up_add'), 'a', 'warm_up_add');
+  assert.equal(s.blocks[0].warm_ups, 2);
+  assert.equal(s.blocks[0].sets.length, 3);
+  s = changeSets(changeSets(s, 'a', 'warm_up_delete'), 'a', 'warm_up_delete');
+  assert.equal('warm_ups' in s.blocks[0], false);
+  assert.deepEqual(s.blocks[0], block('a', 3));
+});
+
+test('a set added for the day does not change the target line', () => {
+  const plan = { ...block('a', 2), auto_target: true };
+  const before = [{ sets: [set('a', 0, 10, 60), set('a', 1, 10, 60)] }];
+  const line = targetNote(plan, before);
+  assert.match(line, /^Go up to 65 kg/);
+  assert.equal(targetNote(changeSets(dayWith([plan]), 'a', 'add').blocks[0], before), line);
 });

@@ -6,7 +6,8 @@
  * its How to do it, which can be changed for this one workout (there are no
  * coach notes: the How to do it is the note). "Superset" ticks two or more
  * exercises and groups them (they move next to each other); "Drop set" marks
- * the sets of an exercise that are one; "Auto target" turns on, for one
+ * the sets of an exercise that are one; "Warm-up" puts one or two easy sets
+ * before the first (the client sees their weights worked out); "Auto target" turns on, for one
  * weighted exercise, the orange line on the client's workout that says what
  * to aim for today (worked out from what they have lifted: only the on/off
  * is saved). A workout's first superset is called Primary, its second
@@ -53,6 +54,8 @@ import {
   supersetPlaces,
   tempoSentence,
   tidySupersets,
+  WARM_UP_MAX,
+  warmUpCount,
   type HowToPart,
   type SupersetPlace,
 } from '@/utils/training-workout';
@@ -164,6 +167,8 @@ interface BlockDraft {
   superset: string | null;
   /** The sets that are drop sets, as set numbers from 1 (weighted exercises) */
   dropSets: number[];
+  /** Warm-up sets before the first set: 0, 1 or 2 (weighted exercises) */
+  warmUps: number;
   /** Seconds to rest after each set, as typed; null when no rest is set */
   rest: string | null;
   /** The client sees a target above the sets (weighted exercises) */
@@ -197,6 +202,7 @@ const toDraft = (b: WorkoutBlock, unit: WeightUnit): BlockDraft => ({
   byClient: b.added_by_client === true,
   superset: b.superset ?? null,
   dropSets: dropSetNumbers(b),
+  warmUps: warmUpCount(b),
   rest: b.rest_seconds ? String(b.rest_seconds) : null,
   autoTarget: b.auto_target === true && b.kind === 'weight_reps',
   targetNote: b.target_note ?? null,
@@ -218,6 +224,7 @@ const fromExercise = (e: Exercise): BlockDraft => ({
   byClient: false,
   superset: null,
   dropSets: [],
+  warmUps: 0,
   rest: null,
   autoTarget: false,
   targetNote: null,
@@ -344,6 +351,7 @@ function toBlock(d: BlockDraft, usual: Record<HowToPart, string> = NO_HOW_TO, un
       sets,
       ...(d.superset ? { superset: d.superset } : {}),
       ...(drops.length ? { drop_sets: drops } : {}),
+      ...(d.warmUps && d.kind === 'weight_reps' ? { warm_ups: d.warmUps } : {}),
       ...(rest ? { rest_seconds: rest } : {}),
       ...(d.autoTarget && d.kind === 'weight_reps' ? { auto_target: true } : {}),
       ...(d.autoTarget && d.kind === 'weight_reps' && d.targetNote ? { target_note: d.targetNote } : {}),
@@ -847,12 +855,13 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
   ];
 
   const drops = preview.ok ? dropSetNumbers(preview.value) : [];
+  const warmUps = block.kind === 'weight_reps' ? block.warmUps : 0;
   const textOnly = isTextOnly(block);
   const summary = !preview.ok
     ? ''
     : textOnly
       ? blockSummary(preview.value, unit)
-      : `${blockSummary(preview.value, unit)}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
+      : `${blockSummary(preview.value, unit)}${warmUps ? ` · ${plural(warmUps, 'warm-up')}` : ''}${drops.length ? ` · drop set on ${dropSetWhere(drops, preview.value.sets.length)}` : ''}${
           !name && preview.value.rest_seconds ? ` · rest ${restText(preview.value.rest_seconds)}` : ''
         }${preview.value.auto_target ? ' · auto target' : ''}`;
   const setCount = block.vary ? block.sets.length : Math.min(LIMITS.setsMax, Math.max(1, parseWhole(block.count) ?? 3));
@@ -1063,28 +1072,44 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
             </div>
           )}
 
+          {warmUps > 0 && (
+            <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Warm-up sets">
+              <span className="flex items-center gap-1.5 text-xs text-ink-muted">
+                <span aria-hidden className="text-[13px] font-semibold text-ink">
+                  W
+                </span>
+                Warm-up sets
+              </span>
+              {Array.from({ length: WARM_UP_MAX }, (_, i) => (
+                <PickButton key={i} on={warmUps === i + 1} label={plural(i + 1, 'warm-up set')} onPress={() => onChange({ warmUps: i + 1 })}>
+                  {i + 1}
+                </PickButton>
+              ))}
+              <span className="text-xs text-ink-muted">{warmUps === 1 ? 'at 60% of the first set' : 'at 30%, then 60% of the first set'}</span>
+            </div>
+          )}
+
           {dropOn && (
             <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Drop set on">
               <span className="flex items-center gap-1.5 text-xs text-ink-muted">
-                <DropDot />
+                <span aria-hidden className="text-[13px] font-semibold text-adherence-alert-text">
+                  D
+                </span>
                 Drop set on set
               </span>
               {Array.from({ length: setCount }, (_, i) => {
                 const n = i + 1;
                 const on = block.dropSets.includes(n);
                 return (
-                  <button
+                  <PickButton
                     key={n}
-                    type="button"
-                    aria-pressed={on}
-                    aria-label={`Set ${n}`}
-                    onClick={() => onChange({ dropSets: on ? block.dropSets.filter((x) => x !== n) : [...block.dropSets, n].sort((a, b) => a - b) })}
-                    className={`h-8 min-w-[32px] px-2 rounded-pill border text-[13px] tabular-nums transition-colors duration-150 ${
-                      on ? 'font-medium border-alert bg-alert-soft text-adherence-alert-text' : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
-                    }`}
+                    alert
+                    on={on}
+                    label={`Set ${n}`}
+                    onPress={() => onChange({ dropSets: on ? block.dropSets.filter((x) => x !== n) : [...block.dropSets, n].sort((a, b) => a - b) })}
                   >
                     {n}
-                  </button>
+                  </PickButton>
                 );
               })}
             </div>
@@ -1092,7 +1117,7 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
 
           {autoTarget && (
             <div className="flex items-center gap-1.5 text-xs text-ink-muted">
-              <DropDot />
+              <TargetDot />
               <span>
                 <span className="font-medium text-adherence-alert-text">
                   Auto target on.
@@ -1116,6 +1141,9 @@ function BlockEditor({ block, index, last, clientName, place, name, usual, picki
             {!name && block.rest == null && <QuietButton onPress={() => onChange({ rest: '60' })}>Add rest</QuietButton>}
             {!block.howToOpen && (
               <QuietButton onPress={() => onChange({ howToOpen: true })}>{ownParts.length > 0 ? 'How to do it (changed)' : 'How to do it'}</QuietButton>
+            )}
+            {block.kind === 'weight_reps' && (
+              <QuietButton onPress={() => onChange({ warmUps: warmUps ? 0 : 1 })}>{warmUps ? 'Remove warm-up' : 'Warm-up'}</QuietButton>
             )}
             {block.kind === 'weight_reps' && (
               <QuietButton onPress={() => onChange({ dropSets: dropOn ? [] : [setCount] })}>{dropOn ? 'Remove drop set' : 'Drop set'}</QuietButton>
@@ -1169,10 +1197,28 @@ function TargetBoxes({
   );
 }
 
-/** The orange dot that marks a drop set */
-const DropDot = () => (
+/** The orange dot beside the target line */
+const TargetDot = () => (
   <span aria-hidden className="inline-block w-[7px] h-[7px] rounded-full shrink-0 bg-alert" />
 );
+
+/** One number to pick: which set is a drop set (orange), or how many warm-ups */
+function PickButton({ on, alert = false, label, onPress, children }: { on: boolean; alert?: boolean; label: string; onPress: () => void; children: React.ReactNode }) {
+  const picked = alert ? 'border-alert bg-alert-soft text-adherence-alert-text' : 'border-ink bg-paper-inset text-ink';
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={label}
+      onClick={onPress}
+      className={`h-8 min-w-[32px] px-2 rounded-pill border text-[13px] tabular-nums transition-colors duration-150 ${
+        on ? `font-medium ${picked}` : 'border-line text-ink-muted hover:text-ink hover:border-line-strong'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
 
 function QuietButton({ children, onPress }: { children: React.ReactNode; onPress: () => void }) {
   return (

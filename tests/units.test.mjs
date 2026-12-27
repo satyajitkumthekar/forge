@@ -164,9 +164,9 @@ test('the workout screen lines read in the unit', () => {
   ];
   assert.equal(bestLine('weight_reps', { ...set(100, 8), date: '2026-11-12' }, '2026-12-14', 'lbs'), 'Best set 220.5 lbs × 8 on 12 Nov');
   assert.equal(bestLine('weight_reps', { ...set(100, 8), date: '2026-11-12' }, '2026-12-14'), 'Best set 100 kg × 8 on 12 Nov');
-  assert.equal(finishedLine(block, sets, 0, 'lbs'), 'Top set 226 lbs × 5 · 2 of 2 sets');
+  assert.equal(finishedLine(block, sets, 'lbs'), 'Top set 226 lbs × 5 · 2 of 2 sets');
   assert.equal(finishedLine(block, sets), 'Top set 102.5 kg × 5 · 2 of 2 sets');
-  assert.equal(foldedLine(block, [sets[0]], 0, 'lbs'), '2 sets · 5 reps · 220.5 lbs · 1 of 2 done');
+  assert.equal(foldedLine(block, [sets[0]], 'lbs'), '2 sets · 5 reps · 220.5 lbs · 1 of 2 done');
   const picker = lastTimeLabels([{ exercise_id: 'x', kind: 'weight_reps', sessions: [{ date: '2026-12-01', sets: [set(100, 5)] }] }], 'lbs');
   assert.deepEqual(picker, { x: 'last time 220.5 × 5' });
 });

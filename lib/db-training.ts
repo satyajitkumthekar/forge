@@ -40,6 +40,7 @@ import type {
   ProgramContent,
   Repeat,
   SessionSummary,
+  SetChange,
   TrainingProgress,
   TrainingRange,
   TrainingSession,
@@ -370,6 +371,12 @@ export const trainingDb = {
    *  Returns the workout. */
   removeExercise: (sessionId: string, blockKey: string): Promise<TrainingSession> =>
     rpc<TrainingSession>('training_remove_exercise', { p_session_id: sessionId, p_block_key: blockKey }),
+
+  /** The client changes one exercise's sets on a day: adds or deletes one,
+   *  marks it a drop set or not, adds, deletes or ticks a warm-up. Only that
+   *  day changes. `index` is the set's place from 0. */
+  changeSets: (sessionId: string, blockKey: string, change: SetChange, index: number): Promise<void> =>
+    rpc<void>('training_change_sets', { p_session_id: sessionId, p_block_key: blockKey, p_change: change, p_index: index }),
 
   /** Puts the day's swaps and deletes into the workout itself, so the days
    *  still to come have them too. Returns the workout. */

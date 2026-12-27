@@ -43,6 +43,9 @@ export interface SetTarget {
   reps_max?: number | null;
   weight_kg?: number | null;
   seconds?: number | null;
+  /** The client added this set on the day. It isn't part of the coach's plan,
+   *  so the target line doesn't go by it. */
+  added?: boolean;
 }
 
 /** What a workout's first, second and third superset are called */
@@ -99,6 +102,10 @@ export interface WorkoutBlock {
   /** The first way a drop set was saved: the last set is one. Read through
    *  dropSetNumbers, which understands both. */
   drop_set?: boolean;
+  /** Warm-up sets before the first set (weighted exercises only): 1 at 60% of
+   *  its weight, or 2 at 30% and then 60%. They aren't in `sets` and nothing
+   *  is logged for them, so no count, best or target sees one. */
+  warm_ups?: number;
   /** The coach turned the target on for this exercise (weighted ones only):
    *  the client's workout says above the sets what to do with the weight
    *  today: stay at it, or go heavier. The words are worked out each time
@@ -272,6 +279,9 @@ export interface TrainingSession {
   /** Swapped or deleted from the program's workout and not yet kept or let go */
   changes?: WorkoutChange[] | null;
 }
+
+/** A change to one exercise's sets on a day (training_change_sets) */
+export type SetChange = 'add' | 'delete' | 'drop_on' | 'drop_off' | 'warm_up_add' | 'warm_up_delete';
 
 /** One exercise swapped or deleted: `name` is the one that left, `to` the key
  *  of the one in its place (null when it was deleted) */

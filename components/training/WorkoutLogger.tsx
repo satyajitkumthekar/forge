@@ -13,6 +13,13 @@
  * do it (numbered steps, the tempo in words, body part and equipment, then the
  * form video).
  *
+ * A set's number opens its small menu: make it a drop set, or delete it. A
+ * drop set has a D in place of the number. Warm-up sets come first, each with
+ * a W, the weight worked out from the first set (60%, or 30% and then 60%)
+ * and a tick that only keeps your place; there is nothing to type, nothing is
+ * logged and they count towards nothing. All of this changes that day's
+ * workout only.
+ *
  * The boxes of a set that isn't ticked yet show, faintly, what that set was
  * last time (weight and reps, the same numbers as the "Last time" column):
  * a straight tick saves exactly those, and typing over them saves what was
@@ -53,6 +60,7 @@ import ConfirmDialog from '@/components/training/ConfirmDialog';
 import ExercisePickerSheet, { type PickOutcome } from '@/components/training/admin/ExercisePickerSheet';
 import { db } from '@/lib/database';
 import { toast } from '@/lib/toast';
+import { loadWarmUpTicks, saveWarmUpTicks, type WarmUpTicks } from '@/lib/warm-up-ticks';
 import { useWeightUnit } from '@/lib/weight-unit';
 import type {
   ClientProgram,
@@ -62,6 +70,7 @@ import type {
   HistorySet,
   LoggedSet,
   ProgressExercise,
+  SetChange,
   SetTarget,
   TrainingSession,
   WorkoutBlock,
@@ -90,8 +99,10 @@ import {
   blockProgress,
   canMoveOrRemove,
   canChangeBlock,
+  changeSets,
   changeWords,
   clockText,
+  DROP_SET_SHORT,
   dropSetHow,
   dropSetNumbers,
   finishedLine,
@@ -102,7 +113,6 @@ import {
   howToForLine,
   howToSteps,
   lastTimeLabels,
-  MAX_SET_ROWS,
   namesList,
   nextUnfinished,
   supersetPlaces,
@@ -120,11 +130,19 @@ import {
   TEXT_ONLY_SECONDS,
   rowCount,
   sessionWeekLabel,
+  SETS_MAX,
   setProgress,
   setText,
   shortSetText,
   tempoCode,
   tempoSentence,
+  WARM_UP_MAX,
+  WARM_UP_REPS,
+  WARM_UP_SHORT,
+  warmUpCount,
+  warmUpHow,
+  warmUpPercents,
+  warmUpWeight,
 } from '@/utils/training-workout';
 import { liftKg, liftText, sameLift, type WeightUnit } from '@/utils/units';
 
@@ -219,7 +237,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const [typed, setTyped] = useState<Record<string, Typed>>({});
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [extra, setExtra] = useState<Record<string, number>>({});
+  const [warmTicks, setWarmTicks] = useState<WarmUpTicks>(() => loadWarmUpTicks(today));
   /** The open exercise; undefined until the workout is known, null when all are folded */
   const [openKey, setOpenKey] = useState<string | null | undefined>(undefined);
   const [tabs, setTabs] = useState<Record<string, Tab>>({});
@@ -254,11 +272,16 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   // The move to today that a first tick starts, so two quick ticks share it
   const movingHere = useRef<Promise<unknown> | null>(null);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ session, extra });
-  latest.current = { session, extra };
+  // One change to the sets at a time: the next one, and any tick, waits for it
+  const setsChange = useRef<Promise<boolean>>(Promise.resolve(true));
+  const latest = useRef(session);
+  latest.current = session;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const blockEls = useRef(new Map<string, HTMLDivElement>());
   const askedNotes = useRef(new Set<string>());
+
+  const typedNow = useRef(typed);
+  typedNow.current = typed;
 
   // The unit as it is right now, for a load that answers after it was switched
   const unitNow = useRef(unit);
@@ -523,7 +546,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const toStart = !begun && neverStarted && session.blocks.length > 0 && (toBeToday || session.session_date === today);
   const mine = addedByClient(session);
   const subtitle = [dayShort(toBeToday ? today : session.session_date), mine ? 'your own workout' : sessionWeekLabel(session, programs)].filter(Boolean).join(' · ');
-  const progress = setProgress(session.blocks, session.sets, extra);
+  const progress = setProgress(session.blocks, session.sets);
   const loggedCount = session.sets.length;
   const notTicked = unloggedSetCount(session);
 
@@ -532,7 +555,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const unsavedCount = (() => {
     let n = 0;
     for (const block of session.blocks) {
-      for (let i = 0; i < rowCount(block, session.sets, extra[block.key] ?? 0); i++) {
+      for (let i = 0; i < rowCount(block, session.sets); i++) {
         const key = rowKey(block.key, i);
         const set = logged.get(key);
         const t = typed[key];
@@ -578,18 +601,18 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     cancelAdvance();
     advanceTimer.current = setTimeout(() => {
       advanceTimer.current = null;
-      const { session: s, extra: x } = latest.current;
+      const s = latest.current;
       if (!s) return;
       const block = s.blocks.find((b) => b.key === blockKey);
-      if (!block || !blockProgress(block, s.sets, x[blockKey] ?? 0).finished) return;
+      if (!block || !blockProgress(block, s.sets).finished) return;
       // A superset stays open until every exercise in it is finished
       const group = supersetPlaces(s.blocks).get(blockKey)?.keys ?? [blockKey];
       const unfinished = group.some((key) => {
         const b = s.blocks.find((other) => other.key === key);
-        return !!b && !blockProgress(b, s.sets, x[key] ?? 0).finished;
+        return !!b && !blockProgress(b, s.sets).finished;
       });
       if (unfinished) return;
-      setOpenKey((current) => (current && group.includes(current) ? nextUnfinished(s.blocks, s.sets, x, group[group.length - 1]) : current));
+      setOpenKey((current) => (current && group.includes(current) ? nextUnfinished(s.blocks, s.sets, group[group.length - 1]) : current));
     }, FOLD_DELAY_MS);
   };
 
@@ -632,6 +655,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       markSaving(key, true);
       setRowError(key, null);
       try {
+        if (!(await setsChange.current)) return;
         await db.training.clearSet(session.id, block.key, index);
         changed.current = true;
         setRest((r) => (r?.row === key ? null : r));
@@ -671,10 +695,12 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       setRowError(key, resolved.error);
       return;
     }
-    const wasFinished = blockProgress(block, session.sets, extra[block.key] ?? 0).finished;
+    const wasFinished = blockProgress(block, session.sets).finished;
     markSaving(key, true);
     setRowError(key, null);
     try {
+      // A set just added or deleted has to be in place first. If that failed, its rows went back and this tick goes with it.
+      if (!(await setsChange.current)) return;
       // The first tick of a workout brought to today moves it here first
       if (toBeToday) {
         movingHere.current ??= db.training.moveSession(session.id, today, today).catch((err) => {
@@ -702,8 +728,8 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       // walk, a corrected set, another day's workout, or when no set is left to rest for.
       if (!existing && !textOnly && session.status === 'planned' && day === today) {
         const seconds = restSecondsFor(block, names.get(block.key));
-        const setsNow = [...(latest.current.session?.sets ?? session.sets).filter((x) => !(x.block_key === block.key && x.set_index === index)), saved];
-        const moreToDo = session.blocks.some((b) => !isTextOnly(b) && !blockProgress(b, setsNow, latest.current.extra[b.key] ?? 0).finished);
+        const setsNow = [...(latest.current?.sets ?? session.sets).filter((x) => !(x.block_key === block.key && x.set_index === index)), saved];
+        const moreToDo = session.blocks.some((b) => !isTextOnly(b) && !blockProgress(b, setsNow).finished);
         setRest(seconds && moreToDo ? { row: key, endsAt: Date.now() + seconds * 1000 } : null);
       }
     } catch (err) {
@@ -711,6 +737,88 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
     } finally {
       markSaving(key, false);
     }
+  };
+
+  // ============================================
+  // CHANGING THE SETS
+  // ============================================
+
+  /** What the rows of one exercise hold, moved up a place where a set was deleted */
+  const rowsAfterDelete = <V,>(rows: [string, V][], blockKey: string, index: number): [string, V][] =>
+    rows.flatMap(([key, value]): [string, V][] => {
+      if (!key.startsWith(`${blockKey}:`)) return [[key, value]];
+      const at = Number(key.slice(blockKey.length + 1));
+      return at === index ? [] : [[at > index ? rowKey(blockKey, at - 1) : key, value]];
+    });
+
+  // It shows straight away; if the save fails, the exercise goes back to how it was and says so
+  const saveSetsChange = async (blockKey: string, change: SetChange, index: number): Promise<boolean> => {
+    const before = latest.current;
+    const was = before?.blocks.find((b) => b.key === blockKey);
+    if (!before || !was) return false;
+    const mine = (key: string) => key.startsWith(`${blockKey}:`);
+    const typedWas = Object.entries(typedNow.current).filter(([key]) => mine(key));
+    const switchedWas = new Map(switched.current);
+    const wasFinished = blockProgress(was, before.sets).finished;
+
+    setSession((s) => s && changeSets(s, blockKey, change, index));
+    if (change === 'delete') {
+      setTyped((prev) => Object.fromEntries(rowsAfterDelete(Object.entries(prev), blockKey, index)));
+      setRowErrors((prev) => Object.fromEntries(rowsAfterDelete(Object.entries(prev), blockKey, index)));
+      switched.current = new Map(rowsAfterDelete([...switched.current], blockKey, index));
+      setRest((r) => (r?.row === rowKey(blockKey, index) ? null : r));
+    }
+    try {
+      await db.training.changeSets(before.id, blockKey, change, index);
+      changed.current = true;
+      if (change === 'warm_up_delete') setWarmTick(blockKey, (ticks) => ticks.filter((n) => n !== index).map((n) => (n > index ? n - 1 : n)));
+      // The last set to do was deleted: on to the next exercise, as after its last tick
+      const now = changeSets(before, blockKey, change, index).blocks.find((b) => b.key === blockKey);
+      if (change === 'delete' && !wasFinished && now && blockProgress(now, latest.current?.sets ?? []).finished) scheduleAdvance(blockKey);
+      return true;
+    } catch (err) {
+      setSession((s) =>
+        s && {
+          ...s,
+          status: before.status,
+          started_at: s.started_at ?? before.started_at,
+          blocks: s.blocks.map((b) => (b.key === blockKey ? was : b)),
+          // Only a delete touched what was logged; a tick may have been saved meanwhile
+          sets: change === 'delete' ? [...s.sets.filter((x) => x.block_key !== blockKey), ...before.sets.filter((x) => x.block_key === blockKey)] : s.sets,
+        }
+      );
+      if (change === 'delete') {
+        setTyped((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([key]) => !mine(key))), ...Object.fromEntries(typedWas) }));
+        switched.current = switchedWas;
+      }
+      toast.error(trainingErrorMessage(err, `Couldn't save that change to ${was.name}. Check your connection and try again.`));
+      return false;
+    }
+  };
+
+  const changeTheSets = (blockKey: string, change: SetChange, index = 0) => {
+    const run = setsChange.current.then(() => saveSetsChange(blockKey, change, index));
+    setsChange.current = run;
+    run.then(() => {
+      // Nothing waits behind it: a later tick starts fresh
+      if (setsChange.current === run) setsChange.current = Promise.resolve(true);
+    });
+  };
+
+  const warmTicksOf = (blockKey: string) => warmTicks[`${session.id}:${blockKey}`] ?? [];
+
+  const setWarmTick = (blockKey: string, change: (ticks: number[]) => number[]) =>
+    setWarmTicks((prev) => {
+      const key = `${session.id}:${blockKey}`;
+      const next = { ...prev, [key]: change(prev[key] ?? []) };
+      saveWarmUpTicks(today, next);
+      return next;
+    });
+
+  const tickWarmUp = (blockKey: string, index: number) => {
+    if (readOnly) return;
+    setBegun(true);
+    setWarmTick(blockKey, (ticks) => (ticks.includes(index) ? ticks.filter((n) => n !== index) : [...ticks, index]));
   };
 
   // ============================================
@@ -878,7 +986,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
       const fresh = await db.training.removeExercise(session.id, block.key);
       changed.current = true;
       setSession(fresh);
-      setOpenKey((current) => (current === block.key ? firstUnfinished(fresh.blocks, fresh.sets, extra) : current));
+      setOpenKey((current) => (current === block.key ? firstUnfinished(fresh.blocks, fresh.sets) : current));
     } catch (err) {
       toast.error(trainingErrorMessage(err, `Couldn't delete ${block.name}. Check your connection and try again.`));
     } finally {
@@ -936,7 +1044,18 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   const resting = !!rest && !summary && !isRemoved && !isFuture && !locked && session.status !== 'done';
 
   const renderSets = (block: WorkoutBlock, history: ExerciseHistory | undefined) => {
-    const count = rowCount(block, session.sets, extra[block.key] ?? 0);
+    const count = rowCount(block, session.sets);
+    const drops = dropSetNumbers(block);
+    const warmUps = warmUpPercents(warmUpCount(block));
+    // The warm-ups go by the weight of the first set: typed or ticked today, else the one its box shows
+    const firstKey = rowKey(block.key, 0);
+    const typedFirst = parseDecimal(typed[firstKey]?.kg ?? '');
+    const firstWeight =
+      typedFirst != null
+        ? liftKg(typedFirst, unit, [behind(firstKey, typed[firstKey].kg, unit)])
+        : lastTimeFor(history?.last, 0)?.weight_kg ?? targetFor(block, 0)?.weight_kg;
+    // A row that is still saving keeps its place
+    const rowsBusy = [...saving].some((key) => key.startsWith(`${block.key}:`));
     // What to do with the weight today, where the coach turned the target on
     // (a workout still to do). It goes by this workout's earlier days; the
     // first day of a workout, and a history that can't load, go by last time.
@@ -974,6 +1093,22 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
           <span className="text-center">{block.kind !== 'time' ? 'Reps' : inMinutes(block) ? 'Minutes' : 'Seconds'}</span>
           <span className="sr-only">Tick</span>
         </div>
+        {warmUps.map((percent, i) => (
+          <WarmUpRow
+            key={`w${i}`}
+            index={i}
+            percent={percent}
+            weight={warmUpWeight(firstWeight, percent, unit)}
+            unit={unit}
+            ticked={warmTicksOf(block.key).includes(i)}
+            // Ticks aren't kept past the day, so a finished workout doesn't show empty ones
+            hasTick={session.status !== 'done' || warmTicksOf(block.key).includes(i)}
+            disabled={readOnly}
+            onTick={() => tickWarmUp(block.key, i)}
+            onDelete={() => changeTheSets(block.key, 'warm_up_delete', i)}
+          />
+        ))}
+        {warmUps.length > 0 && <p className="-mt-1 pb-1.5 text-[11px] text-ink-muted">{WARM_UP_SHORT}</p>}
         {Array.from({ length: count }, (_, i) => {
           const key = rowKey(block.key, i);
           const set = logged.get(key);
@@ -995,8 +1130,24 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
               saving={saving.has(key)}
               error={rowErrors[key] ?? null}
               disabled={readOnly}
-              drop={dropSetNumbers(block).includes(i + 1)}
+              drop={drops.includes(i + 1)}
+              dropHow={drops[0] === i + 1}
               best={bestRows.has(key)}
+              menu={
+                readOnly
+                  ? []
+                  : [
+                      ...(block.kind === 'weight_reps'
+                        ? [
+                            drops.includes(i + 1)
+                              ? { label: 'Make it a normal set', onPress: () => changeTheSets(block.key, 'drop_off', i) }
+                              : { label: 'Make it a drop set', onPress: () => changeTheSets(block.key, 'drop_on', i) },
+                          ]
+                        : []),
+                      ...(count > 1 ? [{ label: 'Delete set', destructive: true, onPress: () => changeTheSets(block.key, 'delete', i) }] : []),
+                    ]
+              }
+              menuDisabled={rowsBusy}
               onChange={(patch) => {
                 setTyped((prev) => ({ ...prev, [key]: { ...(prev[key] ?? EMPTY), ...patch } }));
                 if (rowErrors[key]) setRowError(key, null);
@@ -1005,14 +1156,14 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             />
           );
         })}
-        {!readOnly && count < MAX_SET_ROWS && (
-          <button
-            type="button"
-            onClick={() => setExtra((prev) => ({ ...prev, [block.key]: count + 1 - block.sets.length }))}
-            className="h-9 text-[13px] font-medium text-ink-soft hover:text-ink transition-colors duration-150"
-          >
-            Add set
-          </button>
+        {!readOnly && (
+          <div className="flex gap-6">
+            {count < SETS_MAX && <RowButton onPress={() => changeTheSets(block.key, 'add')}>Add set</RowButton>}
+            {/* A warm-up comes before the first set, so it is offered until that one is ticked */}
+            {block.kind === 'weight_reps' && warmUps.length < WARM_UP_MAX && !session.sets.some((s) => s.block_key === block.key) && (
+              <RowButton onPress={() => changeTheSets(block.key, 'warm_up_add')}>Add warm-up</RowButton>
+            )}
+          </div>
         )}
       </>
     );
@@ -1113,6 +1264,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             <p className={`${partText} whitespace-pre-line`}>{how.attention}</p>
           </div>
         )}
+        {warmUpCount(block) > 0 && <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">{warmUpHow(warmUpCount(block))}</p>}
         {dropSetNumbers(block).length > 0 && (
           <p className="mt-3.5 text-[13px] leading-[1.45] text-ink">{dropSetHow(dropSetNumbers(block), block.sets.length)}</p>
         )}
@@ -1183,8 +1335,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
   };
 
   const renderFolded = (block: WorkoutBlock) => {
-    const x = extra[block.key] ?? 0;
-    const finished = blockProgress(block, session.sets, x).finished;
+    const finished = blockProgress(block, session.sets).finished;
     return (
       <button
         type="button"
@@ -1202,7 +1353,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-medium text-ink break-words">{block.name}</span>
           <span className="block text-xs text-ink-muted tabular-nums mt-px">
-            {finished ? finishedLine(block, session.sets, x, unit) : foldedLine(forPlan(block), session.sets, x, unit)}
+            {finished ? finishedLine(block, session.sets, unit) : foldedLine(forPlan(block), session.sets, unit)}
           </span>
         </span>
       </button>
@@ -1429,7 +1580,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
 // ============================================
 
 const gridCols = (kind: WorkoutBlock['kind']) =>
-  kind === 'weight_reps' ? 'grid-cols-[24px_minmax(0,1fr)_62px_62px_40px]' : 'grid-cols-[24px_minmax(0,1fr)_92px_40px]';
+  kind === 'weight_reps' ? 'grid-cols-[28px_minmax(0,1fr)_62px_62px_40px]' : 'grid-cols-[28px_minmax(0,1fr)_92px_40px]';
 
 /** The time now, kept ticking while the piece that asks is on screen */
 function useNow(everyMs: number): number {
@@ -1627,10 +1778,44 @@ function Shell({
   );
 }
 
-/** The orange dot that marks a drop set */
-const DropDot = () => (
-  <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full shrink-0 bg-alert" />
-);
+/** A quiet text button under the set table */
+function RowButton({ children, onPress }: { children: React.ReactNode; onPress: () => void }) {
+  return (
+    <button type="button" onClick={onPress} className="h-9 text-[13px] font-medium text-ink-soft hover:text-ink transition-colors duration-150">
+      {children}
+    </button>
+  );
+}
+
+/**
+ * The first thing on a set's row: its number, W for a warm-up or D for a drop
+ * set. Where there is something to change it is a small box, like the ones
+ * for the numbers, and opens the set's menu.
+ */
+function SetBadge({ text, label, items, disabled = false }: { text: string; label: string; items: OverflowMenuItem[]; disabled?: boolean }) {
+  const look = text === 'D' ? 'font-semibold text-adherence-alert-text' : text === 'W' ? 'font-semibold text-ink' : 'text-ink-soft';
+  if (items.length === 0) {
+    return (
+      <span className={`text-[13px] tabular-nums ${look}`} aria-label={label}>
+        {text}
+      </span>
+    );
+  }
+  return (
+    <OverflowMenu
+      align="start"
+      accessibilityLabel={`${label}: change or delete`}
+      className="-mx-2 hover:!bg-transparent active:!bg-transparent !bg-transparent"
+      disabled={disabled}
+      items={items}
+      icon={
+        <span className={`h-7 w-7 rounded-lg flex items-center justify-center text-[13px] tabular-nums ${look} ${text === 'D' ? 'bg-alert-soft' : 'bg-paper-inset'}`}>
+          {text}
+        </span>
+      }
+    />
+  );
+}
 
 /** How the round tick looks in each state */
 function tickLook(state: { saving: boolean; ticked: boolean; error: boolean; ready: boolean; disabled: boolean }): string {
@@ -1674,6 +1859,54 @@ function TickButton({ look, saving, disabled, pressed, label, onTick }: { look: 
   );
 }
 
+/** A warm-up set: what to load and how many reps, with only a tick to give */
+function WarmUpRow({
+  index,
+  percent,
+  weight,
+  unit,
+  ticked,
+  hasTick,
+  disabled,
+  onTick,
+  onDelete,
+}: {
+  index: number;
+  percent: number;
+  /** The number to load, or null while the first set's weight isn't known */
+  weight: string | null;
+  unit: WeightUnit;
+  ticked: boolean;
+  hasTick: boolean;
+  disabled: boolean;
+  onTick: () => void;
+  onDelete: () => void;
+}) {
+  const number = 'text-center text-[15px] font-medium text-ink tabular-nums';
+  return (
+    <div className={`grid ${gridCols('weight_reps')} gap-2 items-center h-12`}>
+      <SetBadge text="W" label={`Warm-up ${index + 1}`} items={disabled ? [] : [{ label: 'Delete warm-up', destructive: true, onPress: onDelete }]} />
+      <span className="text-[13px] text-ink-muted tabular-nums">{percent}%</span>
+      <span className={number} aria-label={weight ? `${weight} ${unit}` : `${percent}% of your weight`}>
+        {weight ?? '–'}
+      </span>
+      <span className={number} aria-label="6 to 8 reps">
+        {WARM_UP_REPS}
+      </span>
+      {hasTick && (
+        <TickButton
+          look={tickLook({ saving: false, ticked, error: false, ready: false, disabled })}
+          saving={false}
+          disabled={disabled}
+          pressed={ticked}
+          label={ticked ? `Untick warm-up ${index + 1}` : `Tick warm-up ${index + 1}`}
+          onTick={onTick}
+        />
+      )}
+    </div>
+  );
+}
+
 interface SetRowProps {
   kind: WorkoutBlock['kind'];
   /** A run: its time is typed in minutes */
@@ -1691,15 +1924,20 @@ interface SetRowProps {
   saving: boolean;
   error: string | null;
   disabled: boolean;
-  /** The coach marked this one as a drop set */
+  /** Marked as a drop set, by the coach or the client */
   drop?: boolean;
+  /** Say under it how to do one (once per exercise, under its first) */
+  dropHow?: boolean;
+  /** What tapping its number offers; none leaves a plain number */
+  menu: OverflowMenuItem[];
+  menuDisabled?: boolean;
   /** Ticked, and the heaviest (or most, or longest) they have ever done */
   best?: boolean;
   onChange: (patch: Partial<Typed>) => void;
   onTick: () => void;
 }
 
-function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, best = false, onChange, onTick }: SetRowProps) {
+function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logged, dirty, saving, error, disabled, drop = false, dropHow = false, menu, menuDisabled = false, best = false, onChange, onTick }: SetRowProps) {
   // A blank box means "the number it shows": last time's for this set, else the coach's plan
   const range = target ? (target.reps_min != null && target.reps_max != null && target.reps_max !== target.reps_min ? `${target.reps_min}–${target.reps_max}` : target.reps_min ?? target.reps_max ?? null) : null;
   const repsHint = lastSet?.reps != null ? String(lastSet.reps) : range != null ? String(range) : 'reps';
@@ -1724,10 +1962,7 @@ function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logg
   return (
     <div>
       <div className={`grid ${gridCols(kind)} gap-2 items-center h-12`}>
-        <span className="flex items-center gap-1 text-[13px] text-ink-muted tabular-nums">
-          {index + 1}
-          {drop && <DropDot />}
-        </span>
+        <SetBadge text={drop ? 'D' : String(index + 1)} label={drop ? `Set ${index + 1}, drop set` : `Set ${index + 1}`} items={menu} disabled={menuDisabled} />
         <span className="text-[13px] text-ink-muted tabular-nums truncate" title={last ?? undefined}>
           {last ?? '–'}
         </span>
@@ -1782,12 +2017,7 @@ function SetRow({ kind, minutes, index, target, last, lastSet, unit, typed, logg
           {error}
         </p>
       )}
-      {drop && (
-        <p className="-mt-1 pb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-adherence-alert-text">
-          <DropDot />
-          Drop set
-        </p>
-      )}
+      {dropHow && <p className="-mt-1 pb-1.5 text-[11px] font-medium text-adherence-alert-text">{DROP_SET_SHORT}</p>}
       {pb && (
         <p className="-mt-1 pb-1.5 text-[11px] font-semibold text-clay-text animate-entry-in" role="status">
           New PB
