@@ -13,11 +13,11 @@
  * do it (numbered steps, the tempo in words, body part and equipment, then the
  * form video).
  *
- * A set's number opens its small menu: add a drop set to it, or delete it.
- * Warm-ups and drop sets are sub sets: a small line with a W before the first
- * set, or a D after the set it belongs to, saying what to do. They have no
- * numbers and no tick, and count towards nothing. All of this changes that
- * day's workout only.
+ * A set's number opens its small menu: add a drop set to it, or delete it;
+ * the first set can also get a warm-up. Those are sub sets: a small line with
+ * a W (W1 and W2 when there are two) before the first set, or a D after the
+ * set it belongs to, saying what to do. They have no numbers and no tick,
+ * and count towards nothing. All of this changes that day's workout only.
  *
  * The boxes of a set that isn't ticked yet show, faintly, what that set was
  * last time (weight and reps, the same numbers as the "Last time" column):
@@ -1062,7 +1062,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             {warmUps.map((percent, i) => (
               <SubSet
                 key={i}
-                letter="W"
+                letter={warmUps.length > 1 ? `W${i + 1}` : 'W'}
                 label={`Warm-up ${i + 1}`}
                 items={readOnly ? [] : [{ label: 'Delete warm-up', destructive: true, onPress: () => changeTheSets(block.key, 'warm_up_delete', i) }]}
               >
@@ -1106,6 +1106,10 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
                   readOnly
                     ? []
                     : [
+                        // A warm-up comes before the first set, so only that one offers it, until it is ticked
+                        ...(block.kind === 'weight_reps' && i === 0 && warmUps.length < WARM_UP_MAX && !session.sets.some((s) => s.block_key === block.key)
+                          ? [{ label: 'Add warm-up', onPress: () => changeTheSets(block.key, 'warm_up_add') }]
+                          : []),
                         ...(block.kind === 'weight_reps' && !drop ? [{ label: 'Add drop set', onPress: () => changeTheSets(block.key, 'drop_on', i) }] : []),
                         ...(count > 1 ? [{ label: 'Delete set', destructive: true, onPress: () => changeTheSets(block.key, 'delete', i) }] : []),
                       ]
@@ -1129,15 +1133,7 @@ export default function WorkoutLogger({ sessionId, initial, today, programs = []
             </React.Fragment>
           );
         })}
-        {!readOnly && (
-          <div className="flex gap-6">
-            {count < SETS_MAX && <RowButton onPress={() => changeTheSets(block.key, 'add')}>Add set</RowButton>}
-            {/* A warm-up comes before the first set, so it is offered until that one is ticked */}
-            {block.kind === 'weight_reps' && warmUps.length < WARM_UP_MAX && !session.sets.some((s) => s.block_key === block.key) && (
-              <RowButton onPress={() => changeTheSets(block.key, 'warm_up_add')}>Add warm-up</RowButton>
-            )}
-          </div>
-        )}
+        {!readOnly && count < SETS_MAX && <RowButton onPress={() => changeTheSets(block.key, 'add')}>Add set</RowButton>}
       </>
     );
   };
@@ -1831,14 +1827,14 @@ function TickButton({ look, saving, disabled, pressed, label, onTick }: { look: 
 }
 
 /**
- * A sub set: a warm-up (W) right before the first set, or a drop set (D) right
+ * A sub set: a warm-up (W, or W1 and W2) right before the first set, or a drop set (D) right
  * after the set it belongs to. Only its letter and what to do: no numbers of
  * its own, nothing to tick. Tapping the letter offers to delete it.
  */
-function SubSet({ letter, label, items, children }: { letter: 'W' | 'D'; label: string; items: OverflowMenuItem[]; children: React.ReactNode }) {
+function SubSet({ letter, label, items, children }: { letter: string; label: string; items: OverflowMenuItem[]; children: React.ReactNode }) {
   const mark = (
     <span
-      className={`h-5 w-5 rounded-md flex items-center justify-center text-[11px] font-semibold ${
+      className={`h-5 min-w-[20px] px-1 rounded-md flex items-center justify-center text-[11px] font-semibold ${
         letter === 'D' ? 'bg-alert-soft text-adherence-alert-text' : 'bg-paper-inset text-ink-soft'
       }`}
       aria-hidden="true"
