@@ -2,11 +2,11 @@
 -- owner on 28 Dec 2026. A one-off: it adds `warm_ups: 2` to some exercises and
 -- changes nothing else about them.
 --
--- Which exercises: where a workout starts with a superset, every weighted
--- exercise of that superset; otherwise the first weighted exercise of each
--- muscle group. "Starts" goes by the first weighted exercise, so a walk or a
--- stretch before it doesn't count. An exercise with no weight has no warm-up,
--- nor has one the client added.
+-- Which exercises: where a workout starts with a superset, its first two
+-- exercises; otherwise the first weighted exercise of each muscle group.
+-- "Starts" goes by the first weighted exercise, so a walk or a stretch before
+-- it doesn't count. An exercise with no weight has no warm-up, nor has one the
+-- client added.
 --
 -- Which workouts: the library's, those of programs still running (or yet to
 -- start) and the clients' own; and of their days, the ones not started. Days
@@ -28,6 +28,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public AS $$
   ), s AS (
     -- One left on its own isn't a superset
     SELECT b.*, coalesce(ss = prev OR ss = next, false) AS in_superset,
+           row_number() OVER (PARTITION BY ss ORDER BY ord) AS place,
            min(ord) FILTER (WHERE weighted) OVER (PARTITION BY part) AS first_of_part
     FROM b
   ), f AS (
@@ -35,7 +36,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public AS $$
   )
   SELECT coalesce(jsonb_agg(
            CASE WHEN s.weighted AND NOT s.v ? 'warm_ups'
-                     AND (CASE WHEN f.in_superset THEN s.in_superset AND s.ss = f.ss ELSE s.ord = s.first_of_part END)
+                     AND (CASE WHEN f.in_superset THEN s.in_superset AND s.ss = f.ss AND s.place <= 2 ELSE s.ord = s.first_of_part END)
                 THEN s.v || '{"warm_ups": 2}'::jsonb ELSE s.v END
            ORDER BY s.ord), p_blocks)
   FROM s LEFT JOIN f ON true
