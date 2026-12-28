@@ -1,14 +1,13 @@
 /**
- * TodayFood - a day's food on Program, as one thin line: calories and
- * protein, each with a bar under it. It is a glance, not the Log screen: the
- * targets, the other numbers and the detail stay there. (Someone with calories
- * and protein both switched off sees their other numbers instead.) Tapping the
- * line opens Log on that day, the place food is typed. `bare` is the same
- * numbers as plain words, for today's block on Week.
+ * TodayFood - a day's food on Program: calories and protein side by side, each
+ * with a bar under it. It is a glance, not the Log screen: the targets, the
+ * other numbers and the detail stay there. (Someone with calories and protein
+ * both switched off sees their other numbers instead.) A tap opens Log on that
+ * day, the place food is typed.
  *
  * It reads what Log last saved for an instant first look and never writes
  * that copy: Log may be saving a food while this is loading. A day Log hasn't
- * been to uses this line's own last answer, so it doesn't blank each visit.
+ * been to uses this one's own last answer, so it doesn't blank each visit.
  */
 
 import React, { useCallback, useState } from 'react';
@@ -21,7 +20,7 @@ import { askLogFor } from '@/utils/open-log';
 import { useMacroVisibility } from '@/utils/use-macro-visibility';
 import type { FoodEntry, UserSettings } from '@/types';
 
-export default function TodayFood({ date, today, bare = false }: { date: string; today: string; bare?: boolean }) {
+export default function TodayFood({ date, today }: { date: string; today: string }) {
   const router = useRouter();
   const visibility = useMacroVisibility();
   const own = () => getCached<{ entries: FoodEntry[]; settings: UserSettings }>(CACHE_KEYS.todayFood(date));
@@ -65,38 +64,25 @@ export default function TodayFood({ date, today, bare = false }: { date: string;
   const numbers = visibility.calories || visibility.protein || others !== null;
 
   return (
-    <button
-      type="button"
-      onClick={openLog}
-      className={
-        bare
-          ? 'block w-full text-left rounded-ctrl active:opacity-70'
-          : 'block w-full text-left bg-paper-raised rounded-card border border-line px-4 py-2.5 hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150'
-      }
-    >
+    <button type="button" onClick={openLog} className="block w-full mt-3 py-1 text-left rounded-ctrl active:opacity-70 transition-opacity duration-150">
       {ready ? (
-        <span className="flex flex-wrap items-start gap-x-5 gap-y-2 text-[13px] text-ink-muted tabular-nums">
-          {visibility.calories && (
-            <Underlined label="Calories" shown={calories.toLocaleString('en-US')} value={calories} target={bare ? 0 : settings.target_calories} />
-          )}
-          {visibility.protein && (
-            <Underlined label="Protein" shown={`${protein}g`} value={protein} target={bare ? 0 : settings.target_protein} />
-          )}
-          {others?.keys.map((key) => (
-            <span key={key} className="whitespace-nowrap">
-              {dayAmount(key, Math.round(others[key]))}
+        <span className="flex gap-x-6 text-sm text-ink-muted tabular-nums">
+          {visibility.calories && <Bar label="Calories" shown={calories.toLocaleString('en-US')} value={calories} target={settings.target_calories} />}
+          {visibility.protein && <Bar label="Protein" shown={`${protein}g`} value={protein} target={settings.target_protein} />}
+          {others && (
+            <span className="flex flex-wrap gap-x-5 gap-y-1">
+              {others.keys.map((key) => (
+                <span key={key} className="whitespace-nowrap">
+                  {dayAmount(key, Math.round(others[key]))}
+                </span>
+              ))}
+              {others.note && <span className="first-letter:uppercase">{others.note}</span>}
             </span>
-          ))}
-          {others?.note && <span className="first-letter:uppercase">{others.note}</span>}
-          {!numbers && (
-            <span>{items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged`}</span>
           )}
-          {failed && <span className="w-full text-xs text-danger">Couldn't refresh. Check your connection.</span>}
+          {!numbers && <span>{items === 0 ? 'Nothing logged yet' : `${items} ${items === 1 ? 'item' : 'items'} logged`}</span>}
         </span>
       ) : !failed ? (
-        <span className="block py-0.5" aria-label="Loading today's food">
-          <Skeleton className="h-4 w-48" />
-        </span>
+        <FoodSkeleton />
       ) : (
         <span className="block text-xs text-danger" role="alert">
           Couldn't load {date === today ? "today's" : "that day's"} food. Check your connection.
@@ -104,7 +90,7 @@ export default function TodayFood({ date, today, bare = false }: { date: string;
       )}
 
       {ready && failed && (
-        <span className="block text-xs text-danger mt-1.5" role="alert">
+        <span className="block text-xs text-danger mt-2" role="alert">
           Couldn't refresh your food. These may be old numbers.
         </span>
       )}
@@ -113,17 +99,36 @@ export default function TodayFood({ date, today, bare = false }: { date: string;
   );
 }
 
-/** One number with its bar under it, the bar as wide as the words */
-function Underlined({ label, shown, value, target }: { label: string; shown: string; value: number; target: number }) {
+/** One number over its bar; no target, no bar */
+function Bar({ label, shown, value, target }: { label: string; shown: string; value: number; target: number }) {
   return (
-    <span className="block whitespace-nowrap">
-      {label} <span className="font-medium text-ink">{shown}</span>
-      {target > 0 && <span className="sr-only"> of {target}</span>}
+    <span className="block min-w-0 flex-1">
+      <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span>{label}</span>
+        <span className="text-[15px] font-medium text-ink">
+          {shown}
+          {target > 0 && <span className="sr-only"> of {target}</span>}
+        </span>
+      </span>
       {target > 0 && (
-        <span className="block mt-1 h-0.5 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
+        <span className="block mt-2 h-1 rounded-full bg-paper-deep overflow-hidden" aria-hidden="true">
           <span className="block h-full rounded-full bg-clay transition-[width] duration-500" style={{ width: `${targetPercent(value, target)}%` }} />
         </span>
       )}
+    </span>
+  );
+}
+
+/** Two bars while the food loads, as tall as the real ones */
+export function FoodSkeleton() {
+  return (
+    <span className="flex gap-x-6" aria-label="Loading the food">
+      {[0, 1].map((i) => (
+        <span key={i} className="block flex-1">
+          <Skeleton className="h-[22px] w-24" />
+          <Skeleton className="h-1 w-full mt-2" />
+        </span>
+      ))}
     </span>
   );
 }

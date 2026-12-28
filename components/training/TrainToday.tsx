@@ -1,25 +1,23 @@
 /**
- * TrainToday - the Day view: one day in three parts, under its date (today
- * unless stepped to another), with nothing said twice. Food: one thin line of
- * calories and protein (not on a day still to come). Training: on today one
- * black button that names the workout (Start or Continue) with its ⋯ menu
- * (Move, Remove); on other days, and for any more of today's, quiet rows that
- * say where each stands; and the cardio habit on cardio days. Habits: the ones
- * due that day as tick boxes, ticked today and the 6 days before. "Add" (a
- * workout or a habit) sits under all three, and the coach's note for the
- * program under that. On a day with no workout: "Rest day" and what's next.
+ * TrainToday - the Day view: one day under its date (today unless stepped to
+ * another), with no cards. On top the food, calories and protein as two bars
+ * (not on a day still to come). Under it one checklist with everything the day
+ * holds: its workouts first, then cardio, then the habits, and "Add" (a workout
+ * or a habit) at the end. A tap on a workout opens it, ready to log if it is
+ * today's, and its box ticks by itself once the workout is finished. Move and
+ * Remove are in its ⋯ menu. Habits are ticked here, today and the 6 days
+ * before. The coach's note for the program sits under the list. A day with no
+ * workout says "Rest day" and what's next.
  */
 
 import OverflowMenu from '@/components/ui/OverflowMenu';
 import React, { useState } from 'react';
-import Button from '@/components/ui/Button';
-import Card from '@/components/ui/Card';
 import ConfirmDialog from '@/components/training/ConfirmDialog';
 import TodayFood from '@/components/training/TodayFood';
 import type { TrainingRange, TrainingSession } from '@/types/training';
-import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay, sessionState, STATE_LABELS } from '@/utils/training';
+import { cardioTargetOn, dayShort, nextProgram, programOn, relativeDay } from '@/utils/training';
 import { canTickOn, habitsDueOn, type DueHabit } from '@/utils/training-habits';
-import { addedByClient, canAddWorkoutOn, canMoveOrRemove, type LinePart } from '@/utils/training-workout';
+import { addedByClient, canAddWorkoutOn, canMoveOrRemove } from '@/utils/training-workout';
 
 interface TrainTodayProps {
   range: TrainingRange;
@@ -27,7 +25,7 @@ interface TrainTodayProps {
   day: string;
   today: string;
   onOpen: (session: TrainingSession) => void;
-  /** The day's workout, opened with its own Start (or Continue) button */
+  /** Today's workout, opened ready to log */
   onStart: (session: TrainingSession) => void;
   onMove: (session: TrainingSession) => void;
   /** Resolves true once it's off the day */
@@ -66,9 +64,6 @@ export default function TrainToday({ range, day, today, onOpen, onStart, onMove,
 
   const live = range.sessions.filter((s) => s.status !== 'removed');
   const sessions = live.filter((s) => s.session_date === day);
-  // The black button is for today: the first of its workouts not yet done
-  const main = day === today ? sessions.find((s) => s.status !== 'done') ?? null : null;
-  const others = sessions.filter((s) => s !== main);
   const next = day >= today ? live.find((s) => s.session_date > day && s.status === 'planned') : undefined;
   const program = programOn(range.programs, day);
   const upcoming = program ? null : nextProgram(range.programs, day);
@@ -76,69 +71,66 @@ export default function TrainToday({ range, day, today, onOpen, onStart, onMove,
   const cardioLogged = range.cardio.find((c) => c.log_date === day)?.minutes ?? null;
   const habits = habitsDueOn(range.habits?.items ?? [], range.programs, range.habits?.ticks ?? [], day);
 
+  /** A day with no workout, in one quiet line */
+  const restLine = () => {
+    // A day gone by is just a rest day: what came next is history
+    if (day < today) return 'Rest day';
+    if (next) {
+      const when = relativeDay(next.session_date, today);
+      return `Rest day. Next: ${next.name} ${when === 'Tomorrow' ? 'tomorrow' : `on ${when}`}.`;
+    }
+    if (upcoming) return `Rest day. ${upcoming.name} starts ${dayShort(upcoming.start_date)}.`;
+    if (program) return 'Rest day. Nothing else planned in the next couple of weeks.';
+    // A later day past the program's end is not "no program right now"
+    return programOn(range.programs, today) ? 'Rest day' : 'No program right now. Your coach will set up the next one.';
+  };
+
   return (
     <div>
-      {day <= today && (
-        <>
-          <SectionTitle>Food</SectionTitle>
-          <TodayFood key={day} date={day} today={today} />
-        </>
-      )}
+      {day <= today && <TodayFood key={day} date={day} today={today} />}
 
-      <SectionTitle>Training</SectionTitle>
-      {sessions.length === 0 ? (
-        <Card className="p-4">
-          <div className="text-[15px] font-semibold text-ink">Rest day</div>
-          {/* A day gone by is just a rest day: what came next is history */}
-          {day >= today && (
-            <p className="text-[13px] text-ink-muted mt-0.5">
-              {next
-                ? `Next: ${next.name} ${relativeDay(next.session_date, today) === 'Tomorrow' ? 'tomorrow' : `on ${relativeDay(next.session_date, today)}`}.`
-                : upcoming
-                  ? `${upcoming.name} starts ${dayShort(upcoming.start_date)}.`
-                  : program
-                    ? 'Nothing else planned in the next couple of weeks.'
-                    : // A later day past the program's end is not "no program right now"
-                      programOn(range.programs, today)
-                      ? null
-                      : 'No program right now. Your coach will set up the next one.'}
-            </p>
-          )}
-        </Card>
-      ) : (
-        <div className="space-y-2.5">
-          {main && <MainWorkout session={main} onOpen={onStart} menu={menuFor(main)} />}
-          {others.map((session) => (
-            <Card key={session.id} className="overflow-hidden">
-              <SessionRow session={session} state={stateWord(session, today)} onOpen={onOpen} menu={menuFor(session)} />
-            </Card>
-          ))}
-        </div>
-      )}
-
+      <SectionTitle>Checklist</SectionTitle>
+      {sessions.length === 0 && <p className="py-2.5 text-[15px] text-ink-muted break-words">{restLine()}</p>}
+      {sessions.map((session) => {
+        const done = session.status === 'done';
+        return (
+          <CheckRow
+            key={session.id}
+            name={session.name}
+            done={done}
+            faint={day > today}
+            note={done ? undefined : session.sets.length > 0 ? 'In progress' : session.blocks.length === 0 ? 'No exercises yet' : undefined}
+            onClick={() => (day === today && !done ? onStart(session) : onOpen(session))}
+            menu={menuFor(session)}
+          />
+        );
+      })}
       {(cardioTarget != null || cardioLogged != null) && (
-        <Card className="mt-2.5 overflow-hidden">
-          <CardioRow target={cardioTarget} logged={cardioLogged} disabled={day > today} onPress={() => onCardio(day, cardioTarget, cardioLogged)} />
-        </Card>
+        <CheckRow
+          name="Cardio"
+          done={cardioLogged != null}
+          faint={day > today}
+          note={cardioLogged == null ? `${cardioTarget} min` : cardioTarget ? `${cardioLogged} of ${cardioTarget} min` : `${cardioLogged} min`}
+          disabled={day > today}
+          onClick={() => onCardio(day, cardioTarget, cardioLogged)}
+        />
       )}
-
       {habits.length > 0 && (
-        <HabitsCard key={day} habits={habits} date={day} tickable={canTickOn(day, today)} ahead={day > today} onTick={onTickHabit} onRemove={onRemoveHabit} />
+        <HabitRows key={`habits-${day}`} habits={habits} date={day} tickable={canTickOn(day, today)} ahead={day > today} onTick={onTickHabit} onRemove={onRemoveHabit} />
       )}
-
       {canAddWorkoutOn(day, today) && (
-        <Button variant="text" onClick={() => onAddWorkout(day)} className="mt-1.5 px-0.5">
-          <PlusIcon />
+        <button type="button" onClick={() => onAddWorkout(day)} className={`w-full ${ROW} text-[15px] text-ink-muted`}>
+          <span className="w-[22px] shrink-0 flex justify-center">
+            <PlusIcon />
+          </span>
           Add
-        </Button>
+        </button>
       )}
 
       {program?.notes && (
         <>
           <SectionTitle>From your coach</SectionTitle>
-          <Card className="p-4">
-            <p className="text-sm text-ink-soft whitespace-pre-line break-words">{program.notes}</p>
-          </Card>
+          <p className="py-1.5 text-[15px] text-ink-soft whitespace-pre-line break-words">{program.notes}</p>
         </>
       )}
 
@@ -171,112 +163,49 @@ function PlusIcon() {
   );
 }
 
-export function Chevron() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="text-ink-muted shrink-0" aria-hidden="true">
-      <path d="M9 18l6-6-6-6" />
-    </svg>
-  );
-}
-
+/** A small header in clay: with no cards it is what parts the page */
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="text-[13px] font-semibold text-ink mx-0.5 mt-3.5 mb-2">{children}</h2>;
+  return <h2 className="text-[13px] leading-[18px] font-medium text-clay-text mt-7 mb-1">{children}</h2>;
 }
 
-/** The parts of a row's sub line, joined by " · ", "missed" in ochre */
-export function LineParts({ parts }: { parts: LinePart[] }) {
-  return (
-    <>
-      {parts.map((part, i) => (
-        <React.Fragment key={i}>
-          {i > 0 && ' · '}
-          <span className={part.tone === 'warn' ? 'text-warn-text' : undefined}>{part.text}</span>
-        </React.Fragment>
-      ))}
-    </>
-  );
-}
+const ROW =
+  'flex items-center gap-[13px] min-h-[46px] py-2 text-left rounded-ctrl active:opacity-70 transition-opacity duration-150 disabled:cursor-default disabled:active:opacity-100';
 
-/** Where a workout stands, in a word; nothing for one still to do */
-const stateWord = (session: TrainingSession, today: string): string | null => {
-  const state = sessionState(session, today);
-  return state === 'done' || state === 'in_progress' || state === 'missed' ? STATE_LABELS[state] : null;
-};
-
-/** Today's workout to do: one black button that names it, and its ⋯ menu */
-function MainWorkout({ session, onOpen, menu }: { session: TrainingSession; onOpen: (s: TrainingSession) => void; menu?: React.ReactNode }) {
-  const started = session.sets.length > 0;
-  const empty = session.blocks.length === 0;
-  return (
-    <div className="flex items-center gap-1">
-      <Button className="min-w-0 flex-1 py-2.5 leading-snug break-words" onClick={() => onOpen(session)}>
-        {empty ? `Add exercises to ${session.name}` : started ? `Continue ${session.name}` : `Start ${session.name}`}
-      </Button>
-      {menu && <span className="shrink-0 -mr-2">{menu}</span>}
-    </div>
-  );
-}
-
-/** A workout as one quiet tappable row: the name, where it stands and a chevron */
-function SessionRow({
-  session,
-  state,
-  onOpen,
-  menu,
-}: {
-  session: TrainingSession;
-  state: string | null;
-  onOpen: (s: TrainingSession) => void;
+interface CheckRowProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'name'> {
+  name: string;
+  done: boolean;
+  /** A day still to come: the box is faint */
+  faint?: boolean;
+  /** A few quiet words at the far end, like "30 min" */
+  note?: string;
   menu?: React.ReactNode;
-}) {
+}
+
+/** One line of the checklist: a box, the name, struck through once it's done, and its ⋯ menu */
+function CheckRow({ name, done, faint = false, note, menu, ...button }: CheckRowProps) {
   return (
     <div className="flex items-center">
-      <button
-        type="button"
-        onClick={() => onOpen(session)}
-        className="min-w-0 flex-1 flex items-center gap-3 min-h-[56px] pl-4 pr-3 py-2.5 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-medium text-ink break-words">{session.name}</span>
-          {state && <span className={`block text-xs mt-0.5 ${state === STATE_LABELS.missed ? 'text-warn-text' : 'text-ink-muted'}`}>{state}</span>}
+      <button type="button" className={`min-w-0 flex-1 ${ROW}`} {...button}>
+        <span className={faint ? 'opacity-60' : undefined}>
+          <TickBox on={done} clay />
         </span>
-        {!menu && <Chevron />}
+        <span className={`min-w-0 flex-1 text-base leading-snug break-words ${done ? 'text-ink-muted line-through decoration-1' : 'text-ink'}`}>{name}</span>
+        {done && button.role !== 'checkbox' && <span className="sr-only">Completed</span>}
+        {note && <span className="shrink-0 text-[13px] text-ink-muted tabular-nums">{note}</span>}
       </button>
-      {menu && <span className="shrink-0 mr-1.5">{menu}</span>}
+      {menu && <span className="shrink-0 -mr-3 opacity-50">{menu}</span>}
     </div>
   );
 }
 
-/** The cardio habit for one day: minutes done, or the target and "tap when done" */
-export function CardioRow({ target, logged, onPress, disabled }: { target: number | null; logged: number | null; onPress: () => void; disabled?: boolean }) {
-  const done = logged != null;
-  return (
-    <button
-      type="button"
-      onClick={onPress}
-      disabled={disabled}
-      className="w-full flex items-center gap-3 min-h-[56px] px-4 py-2.5 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-    >
-      <TickBox on={done} round />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-medium text-ink">Cardio</span>
-        <span className="block text-xs text-ink-muted tabular-nums mt-0.5">
-          {done ? `${logged} min done${target ? ` · target ${target} min` : ''}` : disabled ? `${target} min` : `${target} min · tap when done`}
-        </span>
-      </span>
-      <Chevron />
-    </button>
-  );
-}
-
-/** The 22px tick box: ink with a white tick when on, a pale outline when off */
-export function TickBox({ on, round = false, size = 22 }: { on: boolean; round?: boolean; size?: 18 | 22 }) {
+/** The 22px tick box: ink (or clay) with a tick when on, a pale outline when off */
+export function TickBox({ on, clay = false, size = 22 }: { on: boolean; clay?: boolean; size?: 18 | 22 }) {
   const box = size === 22 ? 'h-[22px] w-[22px]' : 'h-[18px] w-[18px]';
-  const corner = round ? 'rounded-full' : size === 22 ? 'rounded-[7px]' : 'rounded-[6px]';
+  const corner = size === 22 ? 'rounded-[7px]' : 'rounded-[6px]';
   return (
     <span
       className={`${box} ${corner} shrink-0 flex items-center justify-center transition-colors duration-150 ${
-        on ? 'bg-ink text-ink-on' : 'border-[1.5px] border-ink-faint text-transparent'
+        on ? `${clay ? 'bg-clay' : 'bg-ink'} text-ink-on` : 'border-[1.5px] border-ink-faint text-transparent'
       }`}
       aria-hidden="true"
     >
@@ -288,11 +217,11 @@ export function TickBox({ on, round = false, size = 22 }: { on: boolean; round?:
 }
 
 /**
- * The habits due on the day, one tick box each. A tap shows at once and saves
+ * The habits due on the day, a line each. A tap shows at once and saves
  * straight away; if the save fails the box goes back and says why. Outside the
  * days a tick can be saved, the boxes only show what's there.
  */
-function HabitsCard({
+function HabitRows({
   habits,
   date,
   tickable,
@@ -328,36 +257,26 @@ function HabitsCard({
 
   return (
     <>
-      <SectionTitle>Habits</SectionTitle>
-      <Card className="overflow-hidden divide-y divide-line-divider">
-        {habits.map((habit) => (
-          <div key={idOf(habit)} className="flex items-center">
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={habit.done}
-              aria-busy={pending.has(idOf(habit))}
-              onClick={() => toggle(habit)}
-              disabled={!tickable}
-              className="min-w-0 flex-1 flex items-center gap-3 min-h-[50px] px-4 py-2 text-left hover:bg-paper-inset/50 active:bg-paper-inset transition-colors duration-150 disabled:cursor-default disabled:hover:bg-transparent"
-            >
-              <span className={ahead ? 'opacity-60' : undefined}>
-                <TickBox on={habit.done} />
-              </span>
-              <span className="min-w-0 text-sm text-ink break-words">{habit.name}</span>
-            </button>
-            {habit.origin === 'client' && (
-              <OverflowMenu
-                accessibilityLabel={`More for ${habit.name}`}
-                items={[{ label: 'Remove', destructive: true, onPress: () => onRemove(habit) }]}
-                className="mr-1.5"
-              />
-            )}
-          </div>
-        ))}
-      </Card>
+      {habits.map((habit) => (
+        <CheckRow
+          key={idOf(habit)}
+          name={habit.name}
+          done={habit.done}
+          faint={ahead}
+          role="checkbox"
+          aria-checked={habit.done}
+          aria-busy={pending.has(idOf(habit))}
+          onClick={() => toggle(habit)}
+          disabled={!tickable}
+          menu={
+            habit.origin === 'client' && (
+              <OverflowMenu accessibilityLabel={`More for ${habit.name}`} items={[{ label: 'Remove', destructive: true, onPress: () => onRemove(habit) }]} />
+            )
+          }
+        />
+      ))}
       {error && (
-        <p className="text-xs text-danger mx-0.5 mt-2.5" role="alert">
+        <p className="text-xs text-danger py-1.5" role="alert">
           {error}
         </p>
       )}

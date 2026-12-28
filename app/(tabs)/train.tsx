@@ -19,6 +19,7 @@ import SegmentedControl from '@/components/admin/SegmentedControl';
 import TopBar from '@/components/nav/TopBar';
 import Button from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { FoodSkeleton } from '@/components/training/TodayFood';
 import TrainToday from '@/components/training/TrainToday';
 import TrainCalendar from '@/components/training/TrainCalendar';
 import ProgressView from '@/components/training/ProgressView';
@@ -85,7 +86,7 @@ function ProgramScreen() {
   const [logger, setLogger] = useState<TrainingSession | null>(null);
   // The open workout is another day's, started from Calendar to be done today
   const [asToday, setAsToday] = useState(false);
-  // Its Start button was already pressed, on Day
+  // Opened from Day's checklist, which is the start of it
   const [begun, setBegun] = useState(false);
   const [moving, setMoving] = useState<TrainingSession | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -228,6 +229,20 @@ function ProgramScreen() {
       return true;
     } catch (err) {
       toast.error(trainingErrorMessage(err, "Couldn't remove it. Check your connection and try again."));
+      return false;
+    }
+  };
+
+  /** A removed workout goes back on its day */
+  const restore = async (session: TrainingSession) => {
+    try {
+      await db.training.restoreSession(session.id);
+      patchSession(session.id, { status: 'planned', removed_by_client: false });
+      toast.success(`${session.name} is back on ${dayShort(session.session_date)}`);
+      refresh();
+      return true;
+    } catch (err) {
+      toast.error(trainingErrorMessage(err, "Couldn't restore it. Check your connection and try again."));
       return false;
     }
   };
@@ -388,14 +403,15 @@ function ProgramScreen() {
                   onRemoveHabit={removeHabit}
                 />
               ) : !error ? (
-                <div className="mt-1" aria-label="Loading the day">
-                  <div className="rounded-card border border-line bg-paper-raised p-4">
-                    <Skeleton className="h-4 w-28" />
-                    <Skeleton className="h-3 w-36 mt-2" />
-                    <Skeleton className="h-3 w-full mt-4" />
-                    <Skeleton className="h-11 w-full rounded-full mt-4" />
-                  </div>
-                  <Skeleton className="h-4 w-28 mt-4" />
+                <div className="mt-3 pt-1" aria-label="Loading the day">
+                  <FoodSkeleton />
+                  <Skeleton className="h-3.5 w-16 mt-8 mb-3" />
+                  {[0, 1].map((i) => (
+                    <div key={i} className="flex items-center gap-[13px] h-[46px]">
+                      <Skeleton className="h-[22px] w-[22px]" />
+                      <Skeleton className="h-4 w-28" />
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </>
@@ -410,6 +426,7 @@ function ProgramScreen() {
               onOpen={(session) => openLogger(session)}
               onStart={(session) => openLogger(session, { asToday: true })}
               onDrop={dropOn}
+              onRestore={restore}
             />
           )}
 
